@@ -742,6 +742,11 @@ type Existing struct {
 	// row updating it would change them
 	FxFee            float64
 	OriginalCurrency string
+	// Updatable tells a row can update it (an expense, income or refund of
+	// the account); else Kind names what it is, e.g.
+	// "transfer", for telling why not.
+	Updatable bool
+	Kind      string
 }
 
 // Match is a row's status and, for a duplicate or an imported one, the

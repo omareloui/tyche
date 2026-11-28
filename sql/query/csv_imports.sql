@@ -141,7 +141,11 @@ SELECT
     CAST(COALESCE(c.name, '') AS TEXT) AS category_name,
     -- what updating it would change
     CAST(COALESCE(t.fx_fee, 0) AS FLOAT) AS fx_fee,
-    CAST(COALESCE(t.original_currency, '') AS TEXT) AS original_currency
+    CAST(COALESCE(t.original_currency, '') AS TEXT) AS original_currency,
+    -- a row can update it (the import's checks): an expense, income or
+    -- refund of the account itself
+    CAST(t.account_id = sqlc.arg(account_id) AND t.kind IN (1, 2, 5) AS BOOLEAN) AS updatable,
+    t.kind
 FROM transactions AS t
 LEFT JOIN counterparties AS cp ON cp.id = t.counterparty_id
 LEFT JOIN categories AS c ON c.id = t.category_id

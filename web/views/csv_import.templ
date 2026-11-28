@@ -602,28 +602,49 @@ templ csvSample(data CSVImportData, cols []string) {
 	</details>
 }
 
+// A preview row's action (sent as act_<line>): skipped, imported as a new
+// transaction or, for a likely / maybe duplicate, updating its transaction.
+const (
+	CSVActSkip   = "skip"
+	CSVActImport = "import"
+	CSVActUpdate = "update"
+)
+
 templ csvPreview(data CSVImportData) {
 	{{ counts := csvStatusCounts(data.Rows) }}
 	@components.GlassCard("p-5 sm:p-6 grid gap-4") {
 		<div
 			class="grid gap-4"
 			x-data={ fmt.Sprintf(`{
-				count: %d,
-				picked() { return this.$root.querySelectorAll('input[name=line]:checked, input[name=update]:checked').length },
-				// a row is imported or updates its transaction, not both
-				// checks the update boxes matching sel, unpicking their rows
-				pickUpdates(sel) {
-					this.$root.querySelectorAll('input[name=update]').forEach(i => i.checked = i.matches(sel))
-					this.$root.querySelectorAll('input[name=update]:checked').forEach(i => this.pickOne(i))
-					this.count = this.picked()
+				imports: %d,
+				updates: 0,
+				recount() {
+					this.imports = this.$root.querySelectorAll('input[data-act=import]:checked').length
+					this.updates = this.$root.querySelectorAll('input[data-act=update]:checked').length
 				},
-				pickOne(el) {
-					if (!el.checked) return
-					const other = el.closest('tr').querySelector(el.name === 'line' ? 'input[name=update]' : 'input[name=line]')
-					if (other) other.checked = false
+				// sets the rows matching sel (on their tr) to act, sends the
+				// other rows on act back to skip; rows on another action are
+				// only changed when they match
+				apply(act, sel) {
+					this.$root.querySelectorAll('tr[data-line]').forEach(tr => {
+						const want = tr.querySelector('input[data-act=' + act + ']')
+						if (!want) return
+						if (tr.matches(sel)) want.checked = true
+						else if (want.checked) tr.querySelector('input[data-act=skip]').checked = true
+					})
+					this.recount()
+				},
+				// scrolls to the row the server refused, lighting it up
+				flashRow(line) {
+					const tr = this.$root.querySelector('tr[data-line="' + line + '"]')
+					if (!tr) return
+					tr.scrollIntoView({ block: 'center', behavior: 'smooth' })
+					tr.classList.add('bg-red-400/15!')
+					setTimeout(() => tr.classList.remove('bg-red-400/15!'), 2500)
 				},
 			}`, counts[csvimport.RowNew]) }
-			@change="if (['line', 'update'].includes($event.target.name)) { pickOne($event.target); count = picked() }"
+			@change="if ($event.target.dataset.act) recount()"
+			@csv-row-error.window="flashRow($event.detail.line)"
 		>
 			<div class="flex flex-wrap items-center gap-2">
 				<h2 class="text-white font-semibold mr-auto">Rows</h2>
@@ -641,44 +662,52 @@ templ csvPreview(data CSVImportData) {
 					<span class="chip bg-red-400/10 text-red-300">{ strconv.Itoa(n) } can't be read</span>
 				}
 			</div>
-			<div class="flex flex-wrap gap-2 text-sm">
-				<button type="button" class="txd-action" @click="$root.querySelectorAll('input[name=line]').forEach(i => i.checked = i.dataset.status === 'new'); count = picked()">Pick the new ones</button>
-				<button type="button" class="txd-action" @click="$root.querySelectorAll('input[name=update]').forEach(i => i.checked = false); $root.querySelectorAll('input[name=line]').forEach(i => i.checked = true); count = picked()">Pick all</button>
-				<button type="button" class="txd-action" @click="$root.querySelectorAll('input[name=line], input[name=update]').forEach(i => i.checked = false); count = 0">Pick none</button>
-			</div>
-			if counts[csvimport.RowDuplicate]+counts[csvimport.RowMaybe] > 0 {
-				{{ differ := csvUpdateDiffCount(data.Rows) }}
-				<div class="flex flex-wrap items-center gap-2 text-sm">
-					<span class="text-zinc-400">Update their transactions:</span>
-					if differ > 0 {
-						<button type="button" class="txd-action" @click="pickUpdates('[data-differs]')" title="The likely or maybe there rows whose amount, fee or currency isn't their transaction's">
-							The ones that differ ({ strconv.Itoa(differ) })
-						</button>
-					}
-					if n := counts[csvimport.RowDuplicate]; n > 0 {
-						<button type="button" class="txd-action" @click="pickUpdates('[data-match=duplicate]')">The likely there ({ strconv.Itoa(n) })</button>
-					}
-					if n := counts[csvimport.RowMaybe]; n > 0 {
-						<button type="button" class="txd-action" @click="pickUpdates('[data-match=maybe]')">The maybe there ({ strconv.Itoa(n) })</button>
-					}
-					<button type="button" class="txd-action" @click="pickUpdates('*')">All matched</button>
-					<button type="button" class="txd-action" @click="pickUpdates(':not(*)')">None</button>
+			<div class="grid gap-2 p-3 rounded-2xl bg-white/5 text-sm">
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="w-16 text-emerald-300 font-medium">Import</span>
+					<button type="button" class="txd-action" @click="apply('import', '[data-status=new]')">New ({ strconv.Itoa(counts[csvimport.RowNew]) })</button>
+					<button type="button" class="txd-action" @click="apply('import', '*')">All</button>
+					<button type="button" class="txd-action" @click="apply('import', ':not(*)')">None</button>
 				</div>
-			}
+				if updatable := csvUpdatableCount(data.Rows, ""); updatable > 0 {
+					{{ differ := csvUpdateDiffCount(data.Rows) }}
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="w-16 text-sky-300 font-medium">Update</span>
+						if differ > 0 {
+							<button type="button" class="txd-action" @click="apply('update', '[data-differs]')" title="The likely or maybe there rows whose amount, fee or currency isn't their transaction's">
+								Differ ({ strconv.Itoa(differ) })
+							</button>
+						}
+						if n := csvUpdatableCount(data.Rows, csvimport.RowDuplicate); n > 0 {
+							<button type="button" class="txd-action" @click="apply('update', '[data-status=duplicate]')">Likely there ({ strconv.Itoa(n) })</button>
+						}
+						if n := csvUpdatableCount(data.Rows, csvimport.RowMaybe); n > 0 {
+							<button type="button" class="txd-action" @click="apply('update', '[data-status=maybe]')">Maybe there ({ strconv.Itoa(n) })</button>
+						}
+						<button type="button" class="txd-action" @click="apply('update', '*')">All matched ({ strconv.Itoa(updatable) })</button>
+						<button type="button" class="txd-action" @click="apply('update', ':not(*)')">None</button>
+					</div>
+					<p class="text-xs text-zinc-500">
+						Each row is skipped, imported as a new transaction or, when it's likely already there, updates that transaction's amount, fee and currency. A preset only changes its own action.
+					</p>
+				}
+			</div>
 			<div class="overflow-x-auto -mx-5 sm:mx-0">
 				<table class="min-w-full text-sm">
 					<thead>
 						<tr class="text-left text-zinc-500">
-							<th class="w-10 px-3 py-2"><span class="sr-only">Import</span></th>
 							<th class="px-3 py-2 font-medium">Date</th>
 							<th class="px-3 py-2 font-medium">Description</th>
 							<th class="px-3 py-2 font-medium text-right">Amount</th>
 							<th class="px-3 py-2 font-medium">Status</th>
+							<th class="px-3 py-2 font-medium">Action</th>
 						</tr>
 					</thead>
 					<tbody>
-						for _, pr := range data.Rows {
-							@csvPreviewRow(data.Account, pr)
+						for i, pr := range data.Rows {
+							// the last rows' popups open upward: below, even
+							// hidden, they'd stretch the scrolling box
+							@csvPreviewRow(data.Account, pr, i >= len(data.Rows)-3)
 						}
 					</tbody>
 				</table>
@@ -707,35 +736,26 @@ templ csvPreview(data CSVImportData) {
 	}
 }
 
-templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
-	{{ id := "csv-line-" + strconv.Itoa(pr.Row.Line) }}
+templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow, popupUp bool) {
 	{{ st := pr.Match.Status }}
 	// dimmed cell by cell, but the status: its popup isn't
 	{{ dim := templ.KV("opacity-60", st == csvimport.RowError || st == csvimport.RowImported) }}
-	<tr class="border-t border-zinc-800 align-top">
-		<td class={ "px-3 py-2", dim }>
-			<input
-				id={ id }
-				type="checkbox"
-				name="line"
-				value={ strconv.Itoa(pr.Row.Line) }
-				data-status={ string(st) }
-				checked?={ st == csvimport.RowNew }
-				disabled?={ pr.Tx == nil || st == csvimport.RowImported }
-				aria-label={ "Import row " + strconv.Itoa(pr.Row.Line) }
-			/>
-		</td>
+	<tr
+		class="border-t border-zinc-800 align-top transition-colors has-[input[data-act=import]:checked]:bg-emerald-400/[0.04] has-[input[data-act=update]:checked]:bg-sky-400/[0.06]"
+		data-line={ strconv.Itoa(pr.Row.Line) }
+		data-status={ string(st) }
+		data-differs?={ csvUpdatable(pr) && csvUpdateDiffers(pr) }
+		data-popup-up?={ popupUp }
+	>
 		<td class={ "px-3 py-2 whitespace-nowrap text-zinc-400", dim }>
-			<label for={ id }>
-				if !pr.Row.Date.IsZero() {
-					{ pr.Row.Date.Format("Jan 2, 2006") }
-				} else {
-					Row { strconv.Itoa(pr.Row.Line) }
-				}
-			</label>
+			if !pr.Row.Date.IsZero() {
+				{ pr.Row.Date.Format("Jan 2, 2006") }
+			} else {
+				Row { strconv.Itoa(pr.Row.Line) }
+			}
 		</td>
 		<td class={ "px-3 py-2 min-w-48 max-w-md", dim }>
-			<label for={ id } class="grid gap-1">
+			<div class="grid gap-1">
 				<span class="text-zinc-200 line-clamp-2 break-words">{ csvRowText(pr.Row) }</span>
 				if pr.Tx != nil && (pr.Tx.Counterparty != nil || pr.Tx.Category != nil) {
 					<span class="flex flex-wrap gap-1.5">
@@ -753,7 +773,7 @@ templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 						}
 					</span>
 				}
-			</label>
+			</div>
 		</td>
 		<td class={ "px-3 py-2 whitespace-nowrap text-right tabular-nums", dim, templ.KV("text-emerald-300", pr.Row.Amount > 0), templ.KV("text-zinc-200", pr.Row.Amount <= 0) }>
 			if pr.Tx != nil {
@@ -777,23 +797,17 @@ templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 				case csvimport.RowNew:
 					<span class="chip bg-emerald-400/10 text-emerald-300">New</span>
 				case csvimport.RowDuplicate:
-					<div class="flex flex-wrap items-center gap-1.5">
-						<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip bg-amber-400/10 text-amber-300 hover:bg-amber-400/20">
-							Likely there
-							@icons.ExternalLink("12")
-							@csvMatchPopup(acc, pr, "A transaction already has this day (or the next) and amount")
-						</a>
-						@csvUpdateBox(pr)
-					</div>
+					<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip bg-amber-400/10 text-amber-300 hover:bg-amber-400/20">
+						Likely there
+						@icons.ExternalLink("12")
+						@csvMatchPopup(acc, pr, "A transaction already has this day (or the next) and amount")
+					</a>
 				case csvimport.RowMaybe:
-					<div class="flex flex-wrap items-center gap-1.5">
-						<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip bg-amber-400/10 text-amber-200 hover:bg-amber-400/20">
-							Maybe there
-							@icons.ExternalLink("12")
-							@csvMatchPopup(acc, pr, "A transaction a few days apart (or paid in another currency, a little off) may be this row")
-						</a>
-						@csvUpdateBox(pr)
-					</div>
+					<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip bg-amber-400/10 text-amber-200 hover:bg-amber-400/20">
+						Maybe there
+						@icons.ExternalLink("12")
+						@csvMatchPopup(acc, pr, "A transaction a few days apart (or paid in another currency, a little off) may be this row")
+					</a>
 				case csvimport.RowImported:
 					<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip hover:bg-zinc-700">
 						Imported before
@@ -803,6 +817,9 @@ templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 				default:
 					<span class="chip bg-red-400/10 text-red-300">{ pr.Row.Err }</span>
 			}
+		</td>
+		<td class="px-3 py-2 whitespace-nowrap">
+			@csvRowAction(pr)
 		</td>
 	</tr>
 }
@@ -1007,29 +1024,100 @@ func csvSampleRows(recs [][]string, m csvimport.Mapping) [][]string {
 	return recs
 }
 
-// csvUpdateBox has a likely / maybe duplicate's transaction take the row's
-// amount, fee and what it was paid in, instead of importing it (sent as
-// "update").
-templ csvUpdateBox(pr CSVPreviewRow) {
-	if pr.Tx != nil {
-		<label
-			class="group tx-extra-pill has-checked:bg-sky-400/15 has-checked:text-sky-200 has-checked:ring-sky-400/50"
-			title="Its transaction takes this row's amount, fee and currency; the rest stays as it is"
-		>
-			<input
-				type="checkbox"
-				name="update"
-				value={ strconv.Itoa(pr.Row.Line) }
-				data-match={ string(pr.Match.Status) }
-				data-differs?={ csvUpdateDiffers(pr) }
-				class="sr-only"
-			/>
-			@icons.Retry("12", &templ.Attributes{"class": "group-has-checked:hidden"})
-			@icons.Check("12", &templ.Attributes{"class": "hidden group-has-checked:block"})
-			<span class="group-has-checked:hidden">Update it</span>
-			<span class="hidden group-has-checked:inline">Will update</span>
-		</label>
+// csvRowAction picks what a row does (act_<line>): skip, import it, or,
+// for a likely / maybe duplicate, update its transaction with the row's
+// amount, fee and what it was paid in. New rows start imported, matched
+// ones skipped; imported or unreadable rows have none.
+templ csvRowAction(pr CSVPreviewRow) {
+	if pr.Tx == nil || pr.Match.Status == csvimport.RowImported || pr.Match.Status == csvimport.RowError {
+		<span class="text-zinc-600">—</span>
+	} else {
+		{{ name := "act_" + strconv.Itoa(pr.Row.Line) }}
+		{{ initial := CSVActSkip }}
+		if pr.Match.Status == csvimport.RowNew {
+			{{ initial = CSVActImport }}
+		}
+		<div class="inline-flex items-center gap-1.5">
+			<div class="inline-flex rounded-full bg-white/5 p-0.5 ring-1 ring-white/10" role="radiogroup" aria-label={ "Row " + strconv.Itoa(pr.Row.Line) }>
+				@csvActOption(name, CSVActSkip, "Skip", initial, "has-checked:bg-zinc-600/60 has-checked:text-white", "")
+				@csvActOption(name, CSVActImport, "Import", initial, "has-checked:bg-emerald-400/20 has-checked:text-emerald-200", "Import it as a new transaction")
+				if csvUpdatable(pr) {
+					{{ title := "Its transaction takes this row's amount, fee and currency; the rest stays as it is" }}
+					if csvUpdateDiffers(pr) {
+						{{ title = "Its transaction's amount, fee or currency differs: update takes the row's, the rest stays as it is" }}
+					}
+					@csvActOption(name, CSVActUpdate, "Update", initial, "has-checked:bg-sky-400/20 has-checked:text-sky-200", title) {
+						if csvUpdateDiffers(pr) {
+							<span class="size-1.5 rounded-full bg-amber-300" aria-hidden="true"></span>
+						}
+					}
+				}
+			</div>
+			if csvMatched(pr) && !csvUpdatable(pr) && pr.Existing != nil {
+				{{ why := "No update: it matched a " + pr.Existing.Kind + ", and only an expense, income or refund of this account can take a row's amount. Import it as new or skip it." }}
+				<span class="group/popup relative inline-flex text-zinc-500 hover:text-zinc-200 focus:text-zinc-200 outline-none cursor-help" tabindex="0" aria-label={ why }>
+					@icons.Question("15")
+					@components.HoverPopup("w-64 max-w-[80vw] px-3 py-2 text-xs text-zinc-300 whitespace-normal text-left") {
+						{ why }
+					}
+				</span>
+			}
+		</div>
 	}
+}
+
+templ csvActOption(name, value, label, initial, checkedClass, title string) {
+	<label
+		class={ "flex items-center gap-1 px-2.5 py-1 rounded-full text-xs cursor-pointer text-zinc-400 hover:text-zinc-200 transition-colors", checkedClass }
+		if title != "" {
+			title={ title }
+		}
+	>
+		<input type="radio" name={ name } value={ value } data-act={ value } checked?={ value == initial } class="sr-only"/>
+		{ label }
+		{ children... }
+	</label>
+}
+
+// csvUpdatable tells a row can update the transaction it matched: a likely
+// / maybe duplicate.
+func csvUpdatable(pr CSVPreviewRow) bool {
+	return csvMatched(pr) && pr.Existing != nil && pr.Existing.Updatable
+}
+
+// csvMatched tells a row is a likely / maybe duplicate of a transaction.
+func csvMatched(pr CSVPreviewRow) bool {
+	return pr.Tx != nil && pr.Match.TxID != "" &&
+		(pr.Match.Status == csvimport.RowDuplicate || pr.Match.Status == csvimport.RowMaybe)
+}
+
+// csvUpdatableCount is how many rows of status can update their
+// transaction (any matched status when empty).
+func csvUpdatableCount(rows []CSVPreviewRow, status csvimport.RowStatus) int {
+	n := 0
+	for _, pr := range rows {
+		if csvUpdatable(pr) && (status == "" || pr.Match.Status == status) {
+			n++
+		}
+	}
+	return n
+}
+
+// CSVRowName names a preview row for messages: its day and the start of its
+// text, as the file's line numbers aren't shown.
+func CSVRowName(pr CSVPreviewRow) string {
+	text := []rune(csvRowText(pr.Row))
+	if len(text) > 40 {
+		text = append(text[:40], '…')
+	}
+	name := "Row " + strconv.Itoa(pr.Row.Line)
+	if !pr.Row.Date.IsZero() {
+		name = "The " + pr.Row.Date.Format("Jan 2, 2006") + " row"
+	}
+	if len(text) > 0 {
+		name += " (" + string(text) + ")"
+	}
+	return name
 }
 
 // csvUpdateDiffers tells a likely / maybe there row would change its
@@ -1050,7 +1138,7 @@ func csvUpdateDiffers(pr CSVPreviewRow) bool {
 func csvUpdateDiffCount(rows []CSVPreviewRow) int {
 	n := 0
 	for _, pr := range rows {
-		if (pr.Match.Status == csvimport.RowDuplicate || pr.Match.Status == csvimport.RowMaybe) && csvUpdateDiffers(pr) {
+		if csvUpdatable(pr) && csvUpdateDiffers(pr) {
 			n++
 		}
 	}
@@ -1083,6 +1171,10 @@ templ csvHistoricalNote(data CSVImportData) {
 // csvImportButton imports the picked rows, as past data when historical
 // (the clicked button's value is sent).
 templ csvImportButton(historical bool, class string) {
+	{{ as := "as new" }}
+	if historical {
+		{{ as = "as past data" }}
+	}
 	<button
 		type="submit"
 		if historical {
@@ -1090,14 +1182,13 @@ templ csvImportButton(historical bool, class string) {
 			value="1"
 		}
 		class={ class, "disabled:opacity-40 disabled:cursor-not-allowed max-sm:w-full" }
-		:disabled="count === 0"
-	>
-		Import <span x-text="count"></span>
 		if historical {
-			as past data
-		} else {
-			as new
+			x-show="imports > 0 || updates === 0"
 		}
+		:disabled="imports + updates === 0"
+		x-text={ fmt.Sprintf(`[imports ? 'Import ' + imports + ' %s' : '', updates ? (imports ? 'update ' : 'Update ') + updates : ''].filter(Boolean).join(' · ') || 'Import %s'`, as, as) }
+	>
+		Import { as }
 	</button>
 }
 

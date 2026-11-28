@@ -177,28 +177,20 @@ func (h *Handler) ImportCSV(w http.ResponseWriter, r *http.Request) (templ.Compo
 		return nil, resperr.New(http.StatusUnprocessableEntity, data.MappingErr)
 	}
 
-	lines := func(name string) map[int]bool {
-		set := map[int]bool{}
-		for _, v := range r.PostForm[name] {
-			if n, err := strconv.Atoi(v); err == nil {
-				set[n] = true
-			}
-		}
-		return set
-	}
-	// "update": a likely / maybe duplicate's transaction takes the row's
-	// amount, fee and what it was paid in, instead of a new one
-	picked, updates := lines("line"), lines("update")
+	// each row's action, act_<line>: "import" it, "update" (a likely / maybe
+	// duplicate's transaction takes the row's amount, fee and what it was
+	// paid in, instead of a new one) or anything else to skip it
 	historical := r.PostForm.Get("historical") != ""
 	var txs []repository.ImportedTx
 	for _, pr := range data.Rows {
-		update := updates[pr.Row.Line] && pr.Match.TxID != "" &&
+		act := r.PostForm.Get("act_" + strconv.Itoa(pr.Row.Line))
+		update := act == views.CSVActUpdate && pr.Match.TxID != "" &&
 			(pr.Match.Status == csvimport.RowDuplicate || pr.Match.Status == csvimport.RowMaybe)
-		if (!picked[pr.Row.Line] && !update) || pr.Tx == nil || pr.Match.Status == csvimport.RowImported {
+		if (act != views.CSVActImport && !update) || pr.Tx == nil || pr.Match.Status == csvimport.RowImported {
 			continue
 		}
 		if err := pr.Tx.SanitizeAndValidate(h.sani, h.valid); err != nil {
-			return nil, resperr.New(http.StatusUnprocessableEntity, fmt.Sprintf("Row %d can't be imported.", pr.Row.Line))
+			return nil, csvRowRefused(w, pr, "can't be imported.")
 		}
 		it := repository.ImportedTx{Tx: pr.Tx, Hash: pr.Row.Hash, Row: csvimport.RawRowOf(data.Records, &data.Mapping, pr.Row.Line)}
 		if update {
@@ -207,7 +199,7 @@ func (h *Handler) ImportCSV(w http.ResponseWriter, r *http.Request) (templ.Compo
 				return nil, err
 			}
 			if target.Kind.IsIncoming() != pr.Tx.Kind.IsIncoming() || target.FulfilledAt.IsZero() || target.BulkLock() != models.TxBulkLockNone {
-				return nil, resperr.New(http.StatusUnprocessableEntity, fmt.Sprintf("Row %d's transaction can't be updated, import it instead.", pr.Row.Line))
+				return nil, csvRowRefused(w, pr, "can't update its transaction, import or skip it.")
 			}
 			it.Target = target
 		} else {
@@ -216,7 +208,7 @@ func (h *Handler) ImportCSV(w http.ResponseWriter, r *http.Request) (templ.Compo
 		txs = append(txs, it)
 	}
 	if len(txs) == 0 {
-		return nil, resperr.New(http.StatusUnprocessableEntity, "Pick the rows to import.")
+		return nil, resperr.New(http.StatusUnprocessableEntity, "Pick the rows to import or update.")
 	}
 
 	imp.Mapping = m
@@ -400,4 +392,12 @@ func fileBaseName(name string) string {
 		name = strings.ToValidUTF8(name[:120], "")
 	}
 	return name
+}
+
+// csvRowRefused is the 422 of a preview row that can't be imported as
+// picked: named by its day and text, and the page scrolled to it
+// (csv-row-error, its file line).
+func csvRowRefused(w http.ResponseWriter, pr views.CSVPreviewRow, why string) error {
+	w.Header().Set("HX-Trigger", fmt.Sprintf(`{"csv-row-error":{"line":%d}}`, pr.Row.Line))
+	return resperr.New(http.StatusUnprocessableEntity, views.CSVRowName(pr)+" "+why)
 }

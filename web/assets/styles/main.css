@@ -1101,3 +1101,13 @@ a.nav-pending {
 .md-note table { @apply block w-max max-w-full overflow-x-auto border-collapse text-xs; }
 .md-note th, .md-note td { @apply px-2 py-1 border border-zinc-800; }
 .md-note th { @apply bg-zinc-800/60 font-semibold; }
+
+/* Hover popups of a table's last rows open upward (like main.js' flip):
+   below, even hidden, they'd stretch the table's scrolling box. */
+[data-popup-up] [data-hover-popup] {
+  top: auto;
+  bottom: 100%;
+  padding-top: 0;
+  padding-bottom: 0.5rem;
+  transform-origin: bottom right;
+}

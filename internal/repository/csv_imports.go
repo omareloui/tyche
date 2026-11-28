@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -211,6 +212,9 @@ func (r *Repository) GetCSVDupCandidates(ctx context.Context, accountID string, 
 
 			FxFee:            row.FxFee,
 			OriginalCurrency: row.OriginalCurrency,
+
+			Updatable: row.Updatable,
+			Kind:      csvExistingKind(models.TxKind(row.Kind)),
 		}
 	}
 	return res, nil
@@ -362,4 +366,13 @@ func (r *Repository) GetTxImportRow(ctx context.Context, id string) (*TxImportRo
 		}
 	}
 	return res, nil
+}
+
+// csvExistingKind names what a matched transaction is, for telling why a row
+// can't update it.
+func csvExistingKind(k models.TxKind) string {
+	if k == models.AdjustmentTxKind {
+		return "balance correction"
+	}
+	return strings.ToLower(k.String())
 }

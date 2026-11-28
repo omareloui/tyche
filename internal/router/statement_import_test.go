@@ -161,14 +161,14 @@ func TestStatementImport(t *testing.T) {
 	// import opened again for the last one
 	w := httptest.NewRecorder()
 	if _, err := callHandler(ctx, h.ImportCSV)(w, "POST", "/import/"+id, id,
-		pdfMappingForm(url.Values{"line": {"2", "3"}, "historical": {"1"}})); err != nil {
+		pdfMappingForm(url.Values{"act_2": {"import"}, "act_3": {"import"}, "historical": {"1"}})); err != nil {
 		t.Fatal(err)
 	}
 	if html := csvPreview(t, ctx, h, id, pdfMappingForm(nil)); strings.Count(html, `data-status="imported"`) != 2 || strings.Count(html, `data-status="new"`) != 1 {
 		t.Error("the import opened again doesn't tell the rows imported and the one left")
 	}
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+id, id,
-		pdfMappingForm(url.Values{"line": {"2", "3", "4"}, "historical": {"1"}})); err != nil {
+		pdfMappingForm(url.Values{"act_2": {"import"}, "act_3": {"import"}, "act_4": {"import"}, "historical": {"1"}})); err != nil {
 		t.Fatal(err)
 	}
 	if imp, err := repo.GetCSVImport(ctx, id); err != nil || imp.ImportedCount != 3 {
@@ -294,7 +294,7 @@ func TestCSVImportHistoricalNotSuggested(t *testing.T) {
 
 	// a regular import moves the balance
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+id, id,
-		csvMappingForm(url.Values{"line": {"3"}})); err != nil {
+		csvMappingForm(url.Values{"act_3": {"import"}})); err != nil {
 		t.Fatal(err)
 	}
 	assertBalance(t, ctx, repo, bank.ID, 1000-10-7)
@@ -343,7 +343,7 @@ func TestStatementImportForeignFees(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+id, id,
-		pdfMappingForm(url.Values{"line": {"2", "3", "4"}})); err != nil {
+		pdfMappingForm(url.Values{"act_2": {"import"}, "act_3": {"import"}, "act_4": {"import"}})); err != nil {
 		t.Fatal(err)
 	}
 	all, err := repo.GetTransactions(ctx)
@@ -383,7 +383,7 @@ func TestImportPageListsEveryFile(t *testing.T) {
 		id := uploadCSV(t, ctx, h, bank.ID, "Date,Description,Amount\n"+f+",ROW,-"+strconv.Itoa(i+1)+"\n")
 		if i < 11 {
 			if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+id, id,
-				csvMappingForm(url.Values{"line": {"2"}})); err != nil {
+				csvMappingForm(url.Values{"act_2": {"import"}})); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -448,13 +448,13 @@ func TestImportMergeIntoSMS(t *testing.T) {
 		t.Fatalf("likely there = %d, want 2", n)
 	}
 	// their fee isn't the transactions': both offered by "The ones that differ"
-	if n := strings.Count(html, ` data-differs`); n != 2 || !strings.Contains(html, "The ones that differ (2)") {
+	if n := strings.Count(html, ` data-differs`); n != 2 || !strings.Contains(html, "Differ (2)") {
 		t.Errorf("differing rows = %d, want 2", n)
 	}
 
 	// row 2 imported as past data, row 3 updating its transaction
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+id, id,
-		pdfMappingForm(url.Values{"line": {"2"}, "update": {"3"}, "historical": {"1"}})); err != nil {
+		pdfMappingForm(url.Values{"act_2": {"import"}, "act_3": {"update"}, "historical": {"1"}})); err != nil {
 		t.Fatal(err)
 	}
 	// row 3 updated one of the SMS' transactions: −5.7

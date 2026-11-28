@@ -142,7 +142,7 @@ func TestCSVImport(t *testing.T) {
 	}
 
 	// the new rows (2, 3, 5, 6), not the duplicate (4) nor the total (7)
-	form := csvMappingForm(url.Values{"line": {"2", "3", "5", "6"}, "save_mapping": {"1"}})
+	form := csvMappingForm(url.Values{"act_2": {"import"}, "act_3": {"import"}, "act_5": {"import"}, "act_6": {"import"}, "save_mapping": {"1"}})
 	w := httptest.NewRecorder()
 	if _, err := callHandler(ctx, h.ImportCSV)(w, "POST", "/import/"+id, id, form); err != nil {
 		t.Fatal(err)
@@ -209,19 +209,19 @@ func TestCSVImport(t *testing.T) {
 		t.Errorf("imported before = %d, want 4", n)
 	}
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+again, again,
-		csvMappingForm(url.Values{"line": {"2", "3", "5", "6"}})); !isStatus(err, 422) {
+		csvMappingForm(url.Values{"act_2": {"import"}, "act_3": {"import"}, "act_5": {"import"}, "act_6": {"import"}})); !isStatus(err, 422) {
 		t.Errorf("importing rows imported before: err = %v, want a 422", err)
 	}
 
 	// a transfer to the card, read off both accounts' exports, is paired
 	out := uploadCSV(t, ctx, h, bank.ID, "Date,Description,Amount\n"+f(d(2))+",CARD PAYMENT,-3000\n")
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+out, out,
-		csvMappingForm(url.Values{"line": {"2"}})); err != nil {
+		csvMappingForm(url.Values{"act_2": {"import"}})); err != nil {
 		t.Fatal(err)
 	}
 	in := uploadCSV(t, ctx, h, card.ID, "Date,Description,Amount\n"+f(d(2))+",PAYMENT RECEIVED,3000\n")
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+in, in,
-		csvMappingForm(url.Values{"line": {"2"}})); err != nil {
+		csvMappingForm(url.Values{"act_2": {"import"}})); err != nil {
 		t.Fatal(err)
 	}
 	if n := countTxs(t, ctx, repo, models.TxFilter{Source: models.TxSourceImport, Kind: models.TransferTxKind}); n != 1 {
