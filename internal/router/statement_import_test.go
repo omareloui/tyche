@@ -447,6 +447,10 @@ func TestImportMergeIntoSMS(t *testing.T) {
 	if n := strings.Count(html, `data-status="duplicate"`); n != 2 {
 		t.Fatalf("likely there = %d, want 2", n)
 	}
+	// their fee isn't the transactions': both offered by "The ones that differ"
+	if n := strings.Count(html, ` data-differs`); n != 2 || !strings.Contains(html, "The ones that differ (2)") {
+		t.Errorf("differing rows = %d, want 2", n)
+	}
 
 	// row 2 imported as past data, row 3 updating its transaction
 	if _, err := callHandler(ctx, h.ImportCSV)(httptest.NewRecorder(), "POST", "/import/"+id, id,

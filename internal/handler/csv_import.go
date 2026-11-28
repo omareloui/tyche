@@ -200,7 +200,7 @@ func (h *Handler) ImportCSV(w http.ResponseWriter, r *http.Request) (templ.Compo
 		if err := pr.Tx.SanitizeAndValidate(h.sani, h.valid); err != nil {
 			return nil, resperr.New(http.StatusUnprocessableEntity, fmt.Sprintf("Row %d can't be imported.", pr.Row.Line))
 		}
-		it := repository.ImportedTx{Tx: pr.Tx, Hash: pr.Row.Hash}
+		it := repository.ImportedTx{Tx: pr.Tx, Hash: pr.Row.Hash, Row: csvimport.RawRowOf(data.Records, &data.Mapping, pr.Row.Line)}
 		if update {
 			target, err := h.repo.GetTransaction(r.Context(), pr.Match.TxID)
 			if err != nil {
@@ -328,6 +328,14 @@ func (h *Handler) csvImportData(ctx context.Context, imp *csvimport.Import, acc 
 	data.Rows = make([]views.CSVPreviewRow, len(rows))
 	for i := range rows {
 		pr := views.CSVPreviewRow{Row: rows[i], Match: matches[i]}
+		if id := pr.Match.TxID; id != "" {
+			for j := range existing {
+				if existing[j].ID == id {
+					pr.Existing = &existing[j]
+					break
+				}
+			}
+		}
 		if pr.Row.Err == "" {
 			tx, err := csvimport.Build(&pr.Row, acc, cps, loc, fxrate.GetFxRate)
 			if err != nil {

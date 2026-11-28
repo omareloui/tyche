@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/omareloui/tyche/internal/csvimport"
 	"github.com/omareloui/tyche/internal/formatters"
 	"github.com/omareloui/tyche/internal/markdown"
 	"github.com/omareloui/tyche/internal/models"
@@ -716,10 +719,7 @@ templ txChips(tx *models.Transaction, v *txView) {
 				</span>
 			}
 			if tx.FromImport {
-				<span class="chip" title="Imported from a file">
-					@icons.Upload("12")
-					Imported
-				</span>
+				@txImportChip(tx, txSalaryLike(ctx, tx))
 			}
 			if tx.Historical {
 				<span class="chip" title="Past data: not counted in the account's balance">
@@ -917,6 +917,68 @@ templ txReviewPopup(tx *models.Transaction, hide bool) {
 		default:
 			@txReviewHint("Sent to review: check it, then mark it reviewed")
 	}
+}
+
+// txImportChip is an imported transaction's chip: hovering (or focusing)
+// it loads the file's row it was read from into its popup, once.
+templ txImportChip(tx *models.Transaction, hide bool) {
+	<span
+		tabindex="0"
+		class="group/popup relative chip outline-none"
+		hx-get={ txImportRowURL(tx.ID, hide) }
+		hx-trigger="mouseenter once, focusin once"
+		hx-target="find [data-import-row]"
+		hx-swap="innerHTML"
+	>
+		@icons.Upload("12")
+		Imported
+		@components.HoverPopup("w-80 max-w-[85vw] px-3 py-2 text-sm text-zinc-200 whitespace-normal text-left") {
+			<div data-import-row>
+				<p class="text-xs text-zinc-400">Imported from a file…</p>
+			</div>
+		}
+	</span>
+}
+
+func txImportRowURL(id string, hide bool) string {
+	u := "/transactions/" + url.PathEscape(id) + "/import-row"
+	if hide {
+		u += "?hide=1"
+	}
+	return u
+}
+
+// TxImportRow is an imported transaction's popup body: its file and the
+// row it was read from, its empty cells left out; row nil when it can't be
+// found (imported before rows were kept, the file gone or read otherwise).
+templ TxImportRow(imp *csvimport.Import, row *csvimport.RawRow, hide bool) {
+	<div class="flex items-baseline justify-between gap-3">
+		<p class="min-w-0 truncate font-semibold" title={ imp.FileName }>{ imp.FileName }</p>
+		if row != nil {
+			<p class="shrink-0 text-xs text-zinc-400">
+				if imp.Source == csvimport.SourcePDF {
+					Statement row { strconv.Itoa(row.Line) }
+				} else {
+					Row { strconv.Itoa(row.Line) }
+				}
+			</p>
+		}
+	</div>
+	if row != nil {
+		<dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+			for _, c := range row.Cells {
+				if c.Value != "" {
+					<dt class="text-zinc-400 truncate max-w-32" title={ c.Name }>{ c.Name }</dt>
+					<dd class={ "text-zinc-200 break-words tabular-nums", templ.KV("sensitive", hide) }>{ c.Value }</dd>
+				}
+			}
+		</dl>
+	} else {
+		<p class="mt-1 text-xs text-zinc-400">Its row wasn't kept: imported before rows were, or the file is gone.</p>
+	}
+	<a href={ templ.SafeURL("/transactions?" + url.Values{models.TxFilterImport: {imp.ID}}.Encode()) } class="mt-2 inline-block text-xs text-violet-300 hover:underline">
+		Everything from this file
+	</a>
 }
 
 templ txReviewHint(hint string) {

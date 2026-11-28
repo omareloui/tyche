@@ -733,6 +733,15 @@ type Existing struct {
 	// Foreign tells it was paid in another currency than the account's (its
 	// amount converted, the bank's billed one may differ a little).
 	Foreign bool
+
+	// shown with the row matching it
+	Description  string
+	Counterparty string
+	Category     string
+	// FxFee and OriginalCurrency are its fee and what it was paid in, as a
+	// row updating it would change them
+	FxFee            float64
+	OriginalCurrency string
 }
 
 // Match is a row's status and, for a duplicate or an imported one, the

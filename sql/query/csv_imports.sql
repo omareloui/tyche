@@ -83,8 +83,27 @@ SELECT EXISTS (
 
 -- name: SetTransactionImport :exec
 UPDATE transactions
-SET import_id = sqlc.arg(import_id), import_hash = sqlc.arg(import_hash)
+SET import_id = sqlc.arg(import_id), import_hash = sqlc.arg(import_hash), import_row = sqlc.narg(import_row)
 WHERE id = sqlc.arg(id);
+
+-- name: GetTransactionImportRowJSON :one
+SELECT import_row FROM transactions WHERE id = sqlc.arg(id);
+
+-- name: GetTransactionImportRow :one
+-- The import a transaction came from and its row (NULL when imported
+-- before rows were kept), with the import's file to find it again.
+SELECT
+    t.import_row,
+    CAST(COALESCE(t.import_hash, '') AS TEXT) AS import_hash,
+    i.id AS import_id,
+    i.account_id,
+    i.file_name,
+    i.source_kind,
+    i.mapping,
+    i.content
+FROM transactions AS t
+JOIN csv_imports AS i ON i.id = t.import_id
+WHERE t.id = sqlc.arg(id);
 
 -- name: GetCSVMapping :one
 SELECT mapping FROM csv_mappings
@@ -115,8 +134,17 @@ SELECT
     -- paid in another currency, or the received side of a transfer across
     -- currencies: its amount converted, the bank's may differ a little
     CAST(COALESCE(t.original_currency, '') != ''
-        OR (t.to_account_id = sqlc.arg(account_id) AND t.to_amount IS NOT NULL AND t.to_amount != t.amount) AS BOOLEAN) AS paid_foreign
+        OR (t.to_account_id = sqlc.arg(account_id) AND t.to_amount IS NOT NULL AND t.to_amount != t.amount) AS BOOLEAN) AS paid_foreign,
+    -- shown in the row's status popup
+    CAST(COALESCE(t.description, '') AS TEXT) AS description,
+    CAST(COALESCE(cp.name, '') AS TEXT) AS counterparty_name,
+    CAST(COALESCE(c.name, '') AS TEXT) AS category_name,
+    -- what updating it would change
+    CAST(COALESCE(t.fx_fee, 0) AS FLOAT) AS fx_fee,
+    CAST(COALESCE(t.original_currency, '') AS TEXT) AS original_currency
 FROM transactions AS t
+LEFT JOIN counterparties AS cp ON cp.id = t.counterparty_id
+LEFT JOIN categories AS c ON c.id = t.category_id
 WHERE (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
     AND t.fulfilled_at IS NOT NULL
     AND t.scheduled_to >= sqlc.arg(since)

@@ -204,6 +204,13 @@ func (r *Repository) GetCSVDupCandidates(ctx context.Context, accountID string, 
 			Moved:   row.Moved,
 			Hash:    row.ImportHash,
 			Foreign: row.PaidForeign,
+
+			Description:  row.Description,
+			Counterparty: row.CounterpartyName,
+			Category:     row.CategoryName,
+
+			FxFee:            row.FxFee,
+			OriginalCurrency: row.OriginalCurrency,
 		}
 	}
 	return res, nil
@@ -214,6 +221,8 @@ func (r *Repository) GetCSVDupCandidates(ctx context.Context, accountID string, 
 type ImportedTx struct {
 	Tx   *models.Transaction
 	Hash string
+	// Row is the file's row it was read from, kept on the transaction.
+	Row *csvimport.RawRow
 	// Target, when set, is the transaction the row updates (its amount, fee
 	// and what it was paid in, models.MergeImported) instead of a new one.
 	Target *models.Transaction
@@ -248,8 +257,9 @@ func (r *Repository) ImportCSV(ctx context.Context, imp *csvimport.Import, txs [
 				}
 			}
 			n++
+			raw := rawRowJSON(it.Row)
 			if it.Target != nil {
-				if err := r.applyImportedWithTxn(ctx, qtx, it.Target, it.Tx, imp.ID, it.Hash); err != nil {
+				if err := r.applyImportedWithTxn(ctx, qtx, it.Target, it.Tx, imp.ID, it.Hash, raw); err != nil {
 					return err
 				}
 				continue
@@ -261,6 +271,7 @@ func (r *Repository) ImportCSV(ctx context.Context, imp *csvimport.Import, txs [
 				ID:         it.Tx.ID,
 				ImportID:   sql.NullString{String: imp.ID, Valid: true},
 				ImportHash: sql.NullString{String: it.Hash, Valid: it.Hash != ""},
+				ImportRow:  raw,
 			}); err != nil {
 				l.Error("linking a transaction to its csv import", zap.Error(err), zap.String("id", it.Tx.ID))
 				return err
@@ -297,4 +308,58 @@ func purgePendingCSVImports(ctx context.Context, q *queries.Queries, now time.Ti
 	if n > 0 {
 		logger.FromCtx(ctx).Info("purged pending csv imports", zap.Int64("count", n))
 	}
+}
+
+// rawRowJSON is a row as stored in transactions.import_row.
+func rawRowJSON(row *csvimport.RawRow) sql.NullString {
+	if row == nil {
+		return sql.NullString{}
+	}
+	b, err := json.Marshal(row)
+	if err != nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(b), Valid: true}
+}
+
+// TxImportRow is the import a transaction came from and the file's row it
+// was read from.
+type TxImportRow struct {
+	Import *csvimport.Import
+	// Row is nil when imported before rows were kept: Hash finds it again
+	// in the import's file (Import.Content, nil when not kept).
+	Row  *csvimport.RawRow
+	Hash string
+}
+
+// GetTxImportRow is the import transaction id came from and its row,
+// sql.ErrNoRows when it wasn't imported.
+func (r *Repository) GetTxImportRow(ctx context.Context, id string) (*TxImportRow, error) {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := q.GetTransactionImportRow(ctx, id)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			logger.FromCtx(ctx).Error("getting a transaction's import row", zap.Error(err), zap.String("id", id))
+		}
+		return nil, err
+	}
+	res := &TxImportRow{
+		Import: dbCSVImport(ctx, &queries.CsvImport{
+			ID: row.ImportID, AccountID: row.AccountID, FileName: row.FileName,
+			SourceKind: row.SourceKind, Mapping: row.Mapping, Content: row.Content,
+		}),
+		Hash: row.ImportHash,
+	}
+	if row.ImportRow.Valid {
+		var raw csvimport.RawRow
+		if err := json.Unmarshal([]byte(row.ImportRow.String), &raw); err != nil {
+			logger.FromCtx(ctx).Warn("reading a transaction's import row", zap.Error(err), zap.String("id", id))
+		} else {
+			res.Row = &raw
+		}
+	}
+	return res, nil
 }

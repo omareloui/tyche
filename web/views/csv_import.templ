@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -36,6 +37,8 @@ type CSVPreviewRow struct {
 	Row   csvimport.Row
 	Match csvimport.Match
 	Tx    *models.Transaction
+	// Existing is the transaction Match.TxID is, shown on hovering its status
+	Existing *csvimport.Existing
 }
 
 // CSVImportData is a pending import read with Mapping: its records and rows,
@@ -608,6 +611,12 @@ templ csvPreview(data CSVImportData) {
 				count: %d,
 				picked() { return this.$root.querySelectorAll('input[name=line]:checked, input[name=update]:checked').length },
 				// a row is imported or updates its transaction, not both
+				// checks the update boxes matching sel, unpicking their rows
+				pickUpdates(sel) {
+					this.$root.querySelectorAll('input[name=update]').forEach(i => i.checked = i.matches(sel))
+					this.$root.querySelectorAll('input[name=update]:checked').forEach(i => this.pickOne(i))
+					this.count = this.picked()
+				},
 				pickOne(el) {
 					if (!el.checked) return
 					const other = el.closest('tr').querySelector(el.name === 'line' ? 'input[name=update]' : 'input[name=line]')
@@ -637,6 +646,25 @@ templ csvPreview(data CSVImportData) {
 				<button type="button" class="txd-action" @click="$root.querySelectorAll('input[name=update]').forEach(i => i.checked = false); $root.querySelectorAll('input[name=line]').forEach(i => i.checked = true); count = picked()">Pick all</button>
 				<button type="button" class="txd-action" @click="$root.querySelectorAll('input[name=line], input[name=update]').forEach(i => i.checked = false); count = 0">Pick none</button>
 			</div>
+			if counts[csvimport.RowDuplicate]+counts[csvimport.RowMaybe] > 0 {
+				{{ differ := csvUpdateDiffCount(data.Rows) }}
+				<div class="flex flex-wrap items-center gap-2 text-sm">
+					<span class="text-zinc-400">Update their transactions:</span>
+					if differ > 0 {
+						<button type="button" class="txd-action" @click="pickUpdates('[data-differs]')" title="The likely or maybe there rows whose amount, fee or currency isn't their transaction's">
+							The ones that differ ({ strconv.Itoa(differ) })
+						</button>
+					}
+					if n := counts[csvimport.RowDuplicate]; n > 0 {
+						<button type="button" class="txd-action" @click="pickUpdates('[data-match=duplicate]')">The likely there ({ strconv.Itoa(n) })</button>
+					}
+					if n := counts[csvimport.RowMaybe]; n > 0 {
+						<button type="button" class="txd-action" @click="pickUpdates('[data-match=maybe]')">The maybe there ({ strconv.Itoa(n) })</button>
+					}
+					<button type="button" class="txd-action" @click="pickUpdates('*')">All matched</button>
+					<button type="button" class="txd-action" @click="pickUpdates(':not(*)')">None</button>
+				</div>
+			}
 			<div class="overflow-x-auto -mx-5 sm:mx-0">
 				<table class="min-w-full text-sm">
 					<thead>
@@ -682,8 +710,10 @@ templ csvPreview(data CSVImportData) {
 templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 	{{ id := "csv-line-" + strconv.Itoa(pr.Row.Line) }}
 	{{ st := pr.Match.Status }}
-	<tr class={ "border-t border-zinc-800 align-top", templ.KV("opacity-60", st == csvimport.RowError || st == csvimport.RowImported) }>
-		<td class="px-3 py-2">
+	// dimmed cell by cell, but the status: its popup isn't
+	{{ dim := templ.KV("opacity-60", st == csvimport.RowError || st == csvimport.RowImported) }}
+	<tr class="border-t border-zinc-800 align-top">
+		<td class={ "px-3 py-2", dim }>
 			<input
 				id={ id }
 				type="checkbox"
@@ -695,7 +725,7 @@ templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 				aria-label={ "Import row " + strconv.Itoa(pr.Row.Line) }
 			/>
 		</td>
-		<td class="px-3 py-2 whitespace-nowrap text-zinc-400">
+		<td class={ "px-3 py-2 whitespace-nowrap text-zinc-400", dim }>
 			<label for={ id }>
 				if !pr.Row.Date.IsZero() {
 					{ pr.Row.Date.Format("Jan 2, 2006") }
@@ -704,7 +734,7 @@ templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 				}
 			</label>
 		</td>
-		<td class="px-3 py-2 min-w-48 max-w-md">
+		<td class={ "px-3 py-2 min-w-48 max-w-md", dim }>
 			<label for={ id } class="grid gap-1">
 				<span class="text-zinc-200 line-clamp-2 break-words">{ csvRowText(pr.Row) }</span>
 				if pr.Tx != nil && (pr.Tx.Counterparty != nil || pr.Tx.Category != nil) {
@@ -725,7 +755,7 @@ templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 				}
 			</label>
 		</td>
-		<td class={ "px-3 py-2 whitespace-nowrap text-right tabular-nums", templ.KV("text-emerald-300", pr.Row.Amount > 0), templ.KV("text-zinc-200", pr.Row.Amount <= 0) }>
+		<td class={ "px-3 py-2 whitespace-nowrap text-right tabular-nums", dim, templ.KV("text-emerald-300", pr.Row.Amount > 0), templ.KV("text-zinc-200", pr.Row.Amount <= 0) }>
 			if pr.Tx != nil {
 				if pr.Row.Amount > 0 {
 					+{ acc.Currency.Format(pr.Tx.Amount) }
@@ -748,30 +778,111 @@ templ csvPreviewRow(acc *models.Account, pr CSVPreviewRow) {
 					<span class="chip bg-emerald-400/10 text-emerald-300">New</span>
 				case csvimport.RowDuplicate:
 					<div class="flex flex-wrap items-center gap-1.5">
-						<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="chip bg-amber-400/10 text-amber-300 hover:bg-amber-400/20" title="A transaction already has this day (or the next) and amount">
+						<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip bg-amber-400/10 text-amber-300 hover:bg-amber-400/20">
 							Likely there
 							@icons.ExternalLink("12")
+							@csvMatchPopup(acc, pr, "A transaction already has this day (or the next) and amount")
 						</a>
 						@csvUpdateBox(pr)
 					</div>
 				case csvimport.RowMaybe:
 					<div class="flex flex-wrap items-center gap-1.5">
-						<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="chip bg-amber-400/10 text-amber-200 hover:bg-amber-400/20" title="A transaction a few days apart (or paid in another currency, a little off) may be this row">
+						<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip bg-amber-400/10 text-amber-200 hover:bg-amber-400/20">
 							Maybe there
 							@icons.ExternalLink("12")
+							@csvMatchPopup(acc, pr, "A transaction a few days apart (or paid in another currency, a little off) may be this row")
 						</a>
 						@csvUpdateBox(pr)
 					</div>
 				case csvimport.RowImported:
-					<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="chip hover:bg-zinc-700">
+					<a href={ csvTxURL(pr.Match.TxID) } target="_blank" class="group/popup relative chip hover:bg-zinc-700">
 						Imported before
 						@icons.ExternalLink("12")
+						@csvMatchPopup(acc, pr, "This row was imported before")
 					</a>
 				default:
 					<span class="chip bg-red-400/10 text-red-300">{ pr.Row.Err }</span>
 			}
 		</td>
 	</tr>
+}
+
+// csvMatchPopup sums up the transaction a row matched (pr.Existing) and
+// how far its day and amount are from the row's.
+templ csvMatchPopup(acc *models.Account, pr CSVPreviewRow, hint string) {
+	@components.HoverPopup("w-72 max-w-[80vw] px-3 py-2 text-sm text-zinc-200 whitespace-normal text-left") {
+		if e := pr.Existing; e != nil {
+			{{ title := csvExistingTitle(e) }}
+			<div class="flex items-baseline justify-between gap-3">
+				<p class={ "min-w-0 truncate font-semibold", templ.KV("text-zinc-400 italic font-normal", title == "") }>
+					if title != "" {
+						{ title }
+					} else {
+						No description
+					}
+				</p>
+				<p class={ "shrink-0 font-semibold tabular-nums", templ.KV("text-emerald-400", !e.Out) }>
+					if e.Out {
+						−{ acc.Currency.Format(e.Moved) }
+					} else {
+						+{ acc.Currency.Format(e.Moved) }
+					}
+				</p>
+			</div>
+			if e.Description != "" && e.Counterparty != "" {
+				<p class="mt-0.5 text-xs text-zinc-400 line-clamp-2 break-words">{ e.Description }</p>
+			}
+			<p class="mt-1 text-xs text-zinc-400">
+				{ e.Day.Format("Mon, Jan 2, 2006") }
+				if e.Category != "" {
+					· { e.Category }
+				}
+			</p>
+			if pr.Tx != nil {
+				{{ days, amount := csvMatchDeltas(acc, pr) }}
+				<div class="mt-2 flex flex-wrap gap-1.5 text-xs">
+					<span class={ "chip", templ.KV("bg-amber-400/10 text-amber-300", days != "Same day") }>{ days }</span>
+					<span class={ "chip", templ.KV("bg-amber-400/10 text-amber-300", amount != "Same amount") }>{ amount }</span>
+				</div>
+			}
+		}
+		<p class="mt-2 text-xs text-zinc-500">{ hint }</p>
+	}
+}
+
+// csvExistingTitle names a matched transaction: its counterparty, else its
+// description.
+func csvExistingTitle(e *csvimport.Existing) string {
+	if e.Counterparty != "" {
+		return e.Counterparty
+	}
+	return e.Description
+}
+
+// csvMatchDeltas tell how far the matched transaction is from the row: its
+// day ("2 days after", "1 day before", "Same day") and the amount it moved
+// the account by ("EGP 3.20 more", "… less", "Same amount").
+func csvMatchDeltas(acc *models.Account, pr CSVPreviewRow) (string, string) {
+	e := pr.Existing
+	days := "Same day"
+	if d := int(math.Round(e.Day.Sub(dateOf(pr.Row.Date)).Hours() / 24)); d != 0 {
+		n, side := d, "after"
+		if d < 0 {
+			n, side = -d, "before"
+		}
+		unit := "days"
+		if n == 1 {
+			unit = "day"
+		}
+		days = fmt.Sprintf("%d %s %s", n, unit, side)
+	}
+	amount := "Same amount"
+	if d := acc.Currency.Round(e.Moved - math.Abs(pr.Tx.Amount)); d > 0 {
+		amount = acc.Currency.Format(d) + " more"
+	} else if d < 0 {
+		amount = acc.Currency.Format(-d) + " less"
+	}
+	return days, amount
 }
 
 // csvAccountOptions are the accounts a file can be imported into.
@@ -905,13 +1016,45 @@ templ csvUpdateBox(pr CSVPreviewRow) {
 			class="group tx-extra-pill has-checked:bg-sky-400/15 has-checked:text-sky-200 has-checked:ring-sky-400/50"
 			title="Its transaction takes this row's amount, fee and currency; the rest stays as it is"
 		>
-			<input type="checkbox" name="update" value={ strconv.Itoa(pr.Row.Line) } class="sr-only"/>
+			<input
+				type="checkbox"
+				name="update"
+				value={ strconv.Itoa(pr.Row.Line) }
+				data-match={ string(pr.Match.Status) }
+				data-differs?={ csvUpdateDiffers(pr) }
+				class="sr-only"
+			/>
 			@icons.Retry("12", &templ.Attributes{"class": "group-has-checked:hidden"})
 			@icons.Check("12", &templ.Attributes{"class": "hidden group-has-checked:block"})
 			<span class="group-has-checked:hidden">Update it</span>
 			<span class="hidden group-has-checked:inline">Will update</span>
 		</label>
 	}
+}
+
+// csvUpdateDiffers tells a likely / maybe there row would change its
+// transaction: another amount, or a fee or paid currency the row has.
+func csvUpdateDiffers(pr CSVPreviewRow) bool {
+	if pr.Tx == nil || pr.Existing == nil {
+		return false
+	}
+	e := pr.Existing
+	if _, amount := csvMatchDeltas(&pr.Tx.Account, pr); amount != "Same amount" {
+		return true
+	}
+	return pr.Tx.Account.Currency.Round(pr.Row.FxFee-e.FxFee) != 0 ||
+		(pr.Row.OriginalCurrency != "" && !strings.EqualFold(pr.Row.OriginalCurrency, e.OriginalCurrency))
+}
+
+// csvUpdateDiffCount is how many rows csvUpdateDiffers.
+func csvUpdateDiffCount(rows []CSVPreviewRow) int {
+	n := 0
+	for _, pr := range rows {
+		if (pr.Match.Status == csvimport.RowDuplicate || pr.Match.Status == csvimport.RowMaybe) && csvUpdateDiffers(pr) {
+			n++
+		}
+	}
+	return n
 }
 
 // csvHistoricalNote tells the two ways to import the rows: as new

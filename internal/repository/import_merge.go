@@ -67,16 +67,20 @@ func (r *Repository) MergeImportedInto(ctx context.Context, imported, target *mo
 		return err
 	}
 	return r.transact(ctx, func(qtx *queries.Queries) error {
+		raw, err := qtx.GetTransactionImportRowJSON(ctx, imported.ID)
+		if err != nil {
+			return err
+		}
 		if err := r.deleteTransactionWithTxn(ctx, qtx, imported); err != nil {
 			return err
 		}
-		return r.applyImportedWithTxn(ctx, qtx, target, imported, imported.ImportID, imported.ImportHash)
+		return r.applyImportedWithTxn(ctx, qtx, target, imported, imported.ImportID, imported.ImportHash, raw)
 	})
 }
 
 // applyImportedWithTxn saves target with what the imported row (a saved
 // transaction or one built from a row) knows best, linked to its import.
-func (r *Repository) applyImportedWithTxn(ctx context.Context, qtx *queries.Queries, target, imported *models.Transaction, importID, hash string) error {
+func (r *Repository) applyImportedWithTxn(ctx context.Context, qtx *queries.Queries, target, imported *models.Transaction, importID, hash string, raw sql.NullString) error {
 	merged := models.MergeImported(imported, target)
 	if err := r.updateTransactionWithTxn(ctx, qtx, target, merged); err != nil {
 		return err
@@ -85,6 +89,7 @@ func (r *Repository) applyImportedWithTxn(ctx context.Context, qtx *queries.Quer
 		ID:         target.ID,
 		ImportID:   sql.NullString{String: importID, Valid: importID != ""},
 		ImportHash: sql.NullString{String: hash, Valid: hash != ""},
+		ImportRow:  raw,
 	}); err != nil {
 		logger.FromCtx(ctx).Error("linking a merged transaction to its import", zap.Error(err), zap.String("id", target.ID))
 		return err

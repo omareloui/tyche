@@ -206,13 +206,32 @@ document.addEventListener("click", (e) => {
 
 // components.HoverPopup hangs right-aligned under its group (group/popup), so on narrow
 // screens it can overflow the left edge (or the right one): shift it back in
-// when its group is hovered or focused.
+// when its group is hovered or focused. In a scrolling box (e.g. a table's
+// overflow-x-auto) that would cut its bottom off, it opens above its group.
 (() => {
   const margin = 8;
+  const flipStyles = { top: "auto", bottom: "100%", paddingTop: "0", paddingBottom: "0.5rem", transformOrigin: "bottom right" };
+  const clipper = (el) => {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(p);
+      if (overflowX !== "visible" || overflowY !== "visible") return p;
+    }
+    return null;
+  };
+  const flip = (group, popup) => {
+    for (const k in flipStyles) popup.style[k] = "";
+    const box = clipper(group);
+    if (!box) return;
+    const g = group.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    const h = popup.offsetHeight;
+    if (g.bottom + h > b.bottom && g.top - h >= Math.max(b.top, 0)) Object.assign(popup.style, flipStyles);
+  };
   const fit = (e) => {
     const group = e.target.closest?.(".group\\/popup");
     const popup = group?.querySelector(":scope [data-hover-popup]");
     if (!popup || popup.closest(".group\\/popup") !== group) return;
+    flip(group, popup);
     popup.style.translate = "";
     // Measured unscaled: it may be mid scale-in, pinned at its top-right.
     const right = popup.getBoundingClientRect().right;
