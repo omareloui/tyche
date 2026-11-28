@@ -754,6 +754,12 @@ templ Counterparty(cp *models.Counterparty) {
 						if signs := models.PriceLevelSigns(cp.PriceLevel); signs != "" {
 							<span title={ "Price level: " + models.PriceLevelName(cp.PriceLevel) } class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-xs font-semibold text-emerald-400">{ signs }</span>
 						}
+						if cp.IsMerchant && cp.ReturnDays > 0 {
+							<span title="Return window" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800 text-xs text-zinc-400">
+								@icons.RotateCcw("12")
+								{ returnDaysLabel(cp.ReturnDays) }
+							</span>
+						}
 						if n := len(cp.Locations); n > 0 {
 							<span title={ counterpartyLocationLabels(cp) } class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800 text-xs text-zinc-400">
 								@icons.MapPin("12")
@@ -944,6 +950,14 @@ func starButtonClass(on bool) string {
 		return "text-amber-400 [&_svg]:fill-amber-400"
 	}
 	return "text-zinc-600"
+}
+
+// returnDaysLabel is a merchant's return window, "14 days".
+func returnDaysLabel(n int) string {
+	if n == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", n)
 }
 
 func counterpartyLocationLabels(cp *models.Counterparty) string {

@@ -89,6 +89,19 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 						@txDetailsRow("Category", icons.Tag("15")) {
 							@CounterpartyCategoryPick(cp)
 						}
+						@txDetailsRow("Return window", icons.RotateCcw("15")) {
+							if cp.ReturnDays > 0 {
+								<span>{ returnDaysLabel(cp.ReturnDays) }</span>
+							} else {
+								<button
+									type="button"
+									hx-get={ fmt.Sprintf("/counterparties/%s/edit", cp.ID) }
+									hx-target={ "#" + components.DrawerSlot }
+									hx-swap="innerHTML"
+									class="text-zinc-500 hover:text-zinc-300 cursor-pointer"
+								>Not set</button>
+							}
+						}
 					</dl>
 				}
 				@CounterpartyDetailsLabels(cp, d.LabelsInUse, "")
