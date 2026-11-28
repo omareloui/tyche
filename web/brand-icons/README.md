@@ -27,3 +27,8 @@ kept (`+` → `plus`, `.` → `dot`, `&` → `and`).
 
 Each entry's `source` records where its svg came from (old simple-icons
 releases, Wikimedia Commons, Iconify or the brand's own site).
+
+The svg's alpha is the icon (a CSS mask), so a logo drawn as white text on a
+colored box shows as a plain box. Such logos (and Commons files only reachable
+as rendered PNGs) are retraced: rendered, everything opaque and not near white
+kept as ink, then `potrace -s --flat`, so the white parts become holes.

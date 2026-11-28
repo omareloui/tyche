@@ -1,5 +1,35 @@
 [
 	{
+		"title": "Adobe",
+		"hex": "FF0000",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@13/icons/adobe.svg"
+	},
+	{
+		"title": "Agoda",
+		"hex": "5392F9",
+		"source": "https://commons.wikimedia.org/wiki/File:Agoda_Logo_2022.svg"
+	},
+	{
+		"title": "Air Arabia",
+		"hex": "E30613",
+		"source": "https://commons.wikimedia.org/wiki/File:Air_Arabia_Logo.svg"
+	},
+	{
+		"title": "Aldi Nord",
+		"hex": "2490D7",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@15/icons/aldinord.svg"
+	},
+	{
+		"title": "Aldi Süd",
+		"hex": "00005F",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@15/icons/aldisud.svg",
+		"aliases": {
+			"aka": [
+				"Aldi"
+			]
+		}
+	},
+	{
 		"title": "Amazon",
 		"hex": "FF9900",
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@14/icons/amazon.svg"
@@ -20,9 +50,115 @@
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@14/icons/amazonprime.svg"
 	},
 	{
+		"title": "American Eagle",
+		"hex": "00205B",
+		"source": "https://commons.wikimedia.org/wiki/File:American_Eagle_Outfitters_wordmark.svg",
+		"aliases": {
+			"aka": [
+				"American Eagle Outfitters",
+				"AEO"
+			]
+		}
+	},
+	{
+		"title": "Anghami",
+		"hex": "8E2DE2",
+		"source": "https://commons.wikimedia.org/wiki/File:Anghami_Icon.svg"
+	},
+	{
+		"title": "Bath & Body Works",
+		"hex": "005EB8",
+		"source": "https://commons.wikimedia.org/wiki/File:Bath_%26_Body_Works_logo.svg",
+		"aliases": {
+			"aka": [
+				"Bath and Body Works"
+			]
+		}
+	},
+	{
+		"title": "Bershka",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Bershka_logo_2023.svg"
+	},
+	{
+		"title": "Best Buy",
+		"hex": "0046BE",
+		"source": "https://commons.wikimedia.org/wiki/File:Best_Buy_logo_2018.svg"
+	},
+	{
+		"title": "Bolt",
+		"hex": "34D186",
+		"source": "https://commons.wikimedia.org/wiki/File:Bolt_Technology_Logo_2019.svg"
+	},
+	{
 		"title": "Breadfast",
 		"hex": "AA0082",
 		"source": "https://www.breadfast.com/wp-content/themes/breadfast/website/images/bf-menu-logo.svg"
+	},
+	{
+		"title": "Calvin Klein",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Calvin_klein_logo.svg"
+	},
+	{
+		"title": "Canva",
+		"hex": "00C4CC",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@15/icons/canva.svg"
+	},
+	{
+		"title": "Careem",
+		"hex": "37B44E",
+		"source": "https://commons.wikimedia.org/wiki/File:Careem_Logo.svg"
+	},
+	{
+		"title": "Chanel",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Chanel_logo.svg"
+	},
+	{
+		"title": "Chili's",
+		"hex": "EE3124",
+		"source": "https://commons.wikimedia.org/wiki/File:Chili%27s_Logo.svg",
+		"aliases": {
+			"aka": [
+				"Chilis"
+			]
+		}
+	},
+	{
+		"title": "Cinnabon",
+		"hex": "1E4799",
+		"source": "https://commons.wikimedia.org/wiki/File:Cinnabon_logo.svg"
+	},
+	{
+		"title": "Converse",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Converse_logo.svg"
+	},
+	{
+		"title": "Costco",
+		"hex": "E31837",
+		"source": "https://commons.wikimedia.org/wiki/File:Costco_Wholesale_logo_2010-10-26.svg",
+		"aliases": {
+			"aka": [
+				"Costco Wholesale"
+			]
+		}
+	},
+	{
+		"title": "Crocs",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Crocs_wordmark.svg"
+	},
+	{
+		"title": "Decathlon",
+		"hex": "3643BA",
+		"source": "https://commons.wikimedia.org/wiki/File:Decathlon_-_logo_(France,_2024).svg"
+	},
+	{
+		"title": "DeFacto",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:DeFacto_logo.svg"
 	},
 	{
 		"title": "DiDi",
@@ -51,14 +187,325 @@
 		}
 	},
 	{
+		"title": "Domino's",
+		"hex": "006491",
+		"source": "https://api.iconify.design/thesvg-color/dominos-pizza.svg",
+		"aliases": {
+			"aka": [
+				"Dominos",
+				"Domino's Pizza"
+			]
+		}
+	},
+	{
+		"title": "Dunkin'",
+		"hex": "FF671F",
+		"source": "https://commons.wikimedia.org/wiki/File:Dunkin%27_2022.svg",
+		"aliases": {
+			"aka": [
+				"Dunkin Donuts",
+				"Dunkin' Donuts"
+			]
+		}
+	},
+	{
+		"title": "Dyson",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Dyson_logo.svg"
+	},
+	{
+		"title": "EgyptAir",
+		"hex": "0F2C6C",
+		"source": "https://commons.wikimedia.org/wiki/File:Egyptair-Logo-2010.svg",
+		"aliases": {
+			"aka": [
+				"Egypt Air"
+			]
+		}
+	},
+	{
+		"title": "Etihad Airways",
+		"hex": "BD8B13",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@15/icons/etihadairways.svg",
+		"aliases": {
+			"aka": [
+				"Etihad"
+			]
+		}
+	},
+	{
+		"title": "Etisalat",
+		"hex": "E00800",
+		"source": "https://commons.wikimedia.org/wiki/File:Eand_Logo_EN.svg",
+		"aliases": {
+			"aka": [
+				"Etisalat by e&",
+				"e&",
+				"eand",
+				"Etisalat Misr"
+			]
+		}
+	},
+	{
+		"title": "Five Guys",
+		"hex": "D21033",
+		"source": "https://api.iconify.design/thesvg-color/five-guys.svg"
+	},
+	{
+		"title": "flydubai",
+		"hex": "F26B21",
+		"source": "https://commons.wikimedia.org/wiki/File:Fly_Dubai_logo_2010_03.svg",
+		"aliases": {
+			"aka": [
+				"Fly Dubai"
+			]
+		}
+	},
+	{
+		"title": "Gap",
+		"hex": "002A5C",
+		"source": "https://commons.wikimedia.org/wiki/File:Gap_logo.svg"
+	},
+	{
+		"title": "Gucci",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Gucci_logo.svg"
+	},
+	{
+		"title": "Hardee's",
+		"hex": "F0C640",
+		"source": "https://commons.wikimedia.org/wiki/File:Hardee_brand_logo.svg",
+		"aliases": {
+			"aka": [
+				"Hardees"
+			]
+		}
+	},
+	{
+		"title": "Hulu",
+		"hex": "1CE783",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@10/icons/hulu.svg"
+	},
+	{
+		"title": "inDrive",
+		"hex": "C1F11D",
+		"source": "https://commons.wikimedia.org/wiki/File:InDrive_Logo.svg",
+		"aliases": {
+			"aka": [
+				"inDriver"
+			]
+		}
+	},
+	{
+		"title": "Krispy Kreme",
+		"hex": "006341",
+		"source": "https://commons.wikimedia.org/wiki/File:Krispy_Kreme_logo.svg",
+		"aliases": {
+			"aka": [
+				"Krispy Kreme Doughnuts"
+			]
+		}
+	},
+	{
+		"title": "L'Oréal",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:L%27Or%C3%A9al_logo.svg",
+		"aliases": {
+			"aka": [
+				"Loreal",
+				"L'Oreal"
+			]
+		}
+	},
+	{
+		"title": "Lacoste",
+		"hex": "004526",
+		"source": "https://commons.wikimedia.org/wiki/File:Logo_Lacoste_2026.svg"
+	},
+	{
+		"title": "LC Waikiki",
+		"hex": "0047BA",
+		"source": "https://commons.wikimedia.org/wiki/File:LC_Waikiki_logo.svg",
+		"aliases": {
+			"aka": [
+				"LC",
+				"LCW"
+			]
+		}
+	},
+	{
+		"title": "Levi's",
+		"hex": "C41230",
+		"source": "https://commons.wikimedia.org/wiki/File:Levi%27s_logo.svg",
+		"aliases": {
+			"aka": [
+				"Levis",
+				"Levi Strauss"
+			]
+		}
+	},
+	{
+		"title": "LinkedIn",
+		"hex": "0A66C2",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@13/icons/linkedin.svg"
+	},
+	{
+		"title": "Little Caesars",
+		"hex": "F58025",
+		"source": "https://commons.wikimedia.org/wiki/File:Little_Caesars_wordmark.svg"
+	},
+	{
+		"title": "Louis Vuitton",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Louis_Vuitton_logo_and_wordmark.svg",
+		"aliases": {
+			"aka": [
+				"LV"
+			]
+		}
+	},
+	{
+		"title": "Lush",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Lush_logo.svg"
+	},
+	{
+		"title": "Mango",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Logo_of_Mango_(new).svg"
+	},
+	{
+		"title": "Marks & Spencer",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:M%26S_logo.svg",
+		"aliases": {
+			"aka": [
+				"M&S",
+				"Marks and Spencer"
+			]
+		}
+	},
+	{
+		"title": "Massimo Dutti",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Massimo_Dutti_logo_2024.svg"
+	},
+	{
 		"title": "Microsoft",
 		"hex": "5E5E5E",
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@12/icons/microsoft.svg"
 	},
 	{
+		"title": "Mobil",
+		"hex": "0046AD",
+		"source": "https://commons.wikimedia.org/wiki/File:Mobil_logo.svg",
+		"aliases": {
+			"aka": [
+				"ExxonMobil"
+			]
+		}
+	},
+	{
+		"title": "Nintendo",
+		"hex": "E60012",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@13/icons/nintendo.svg"
+	},
+	{
+		"title": "Nivea",
+		"hex": "0B3B8C",
+		"source": "https://commons.wikimedia.org/wiki/File:NIVEA_logo_2021.svg"
+	},
+	{
+		"title": "Noon",
+		"hex": "FEEE00",
+		"source": "https://commons.wikimedia.org/wiki/File:Noon_Website_Logo.svg",
+		"aliases": {
+			"aka": [
+				"noon.com"
+			]
+		}
+	},
+	{
+		"title": "OpenAI",
+		"hex": "412991",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@15/icons/openai.svg",
+		"aliases": {
+			"aka": [
+				"ChatGPT"
+			]
+		}
+	},
+	{
+		"title": "OSN+",
+		"hex": "5B2D90",
+		"source": "https://commons.wikimedia.org/wiki/File:OSN%2B_logo.svg",
+		"aliases": {
+			"aka": [
+				"OSN",
+				"OSN Plus"
+			]
+		}
+	},
+	{
+		"title": "Oysho",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Logo_oysho.svg"
+	},
+	{
+		"title": "Papa John's",
+		"hex": "006D3C",
+		"source": "https://commons.wikimedia.org/wiki/File:Papa_John%27s_2019_logo.svg",
+		"aliases": {
+			"aka": [
+				"Papa Johns"
+			]
+		}
+	},
+	{
+		"title": "Philips",
+		"hex": "0B5ED7",
+		"source": "https://commons.wikimedia.org/wiki/File:Philips_logo_new.svg"
+	},
+	{
+		"title": "Pizza Hut",
+		"hex": "EE3A43",
+		"source": "https://commons.wikimedia.org/wiki/File:Pizza_Hut_2025.svg"
+	},
+	{
+		"title": "Popeyes",
+		"hex": "F25600",
+		"source": "https://commons.wikimedia.org/wiki/File:Popeyes_logo.svg",
+		"aliases": {
+			"aka": [
+				"Popeyes Louisiana Kitchen"
+			]
+		}
+	},
+	{
+		"title": "Prada",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Prada-Logo.svg"
+	},
+	{
+		"title": "Primark",
+		"hex": "00A7E1",
+		"source": "https://commons.wikimedia.org/wiki/File:Primark_Logo_2024.svg"
+	},
+	{
 		"title": "Prime Video",
 		"hex": "1F2E3E",
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@14/icons/primevideo.svg"
+	},
+	{
+		"title": "Pull&Bear",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Pull%26Bear_logo_2023.svg",
+		"aliases": {
+			"aka": [
+				"Pull and Bear",
+				"Pull & Bear"
+			]
+		}
 	},
 	{
 		"title": "PwC",
@@ -67,6 +514,27 @@
 		"aliases": {
 			"aka": [
 				"PricewaterhouseCoopers"
+			]
+		}
+	},
+	{
+		"title": "Ray-Ban",
+		"hex": "E31B23",
+		"source": "https://commons.wikimedia.org/wiki/File:Ray-Ban_logo.svg",
+		"aliases": {
+			"aka": [
+				"Rayban",
+				"Ray Ban"
+			]
+		}
+	},
+	{
+		"title": "Sainsbury's",
+		"hex": "F06C00",
+		"source": "https://commons.wikimedia.org/wiki/File:Sainsbury%27s_Logo.svg",
+		"aliases": {
+			"aka": [
+				"Sainsburys"
 			]
 		}
 	},
@@ -82,6 +550,57 @@
 		}
 	},
 	{
+		"title": "Sephora",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Sephora_logo.svg"
+	},
+	{
+		"title": "Shahid",
+		"hex": "00B140",
+		"source": "https://commons.wikimedia.org/wiki/File:Mbc_Shahid_logo.svg",
+		"aliases": {
+			"aka": [
+				"MBC Shahid",
+				"شاهد"
+			]
+		}
+	},
+	{
+		"title": "Shake Shack",
+		"hex": "6CB33F",
+		"source": "https://commons.wikimedia.org/wiki/File:Shake_Shack_logo.svg"
+	},
+	{
+		"title": "Shein",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Shein_Logo_2017.svg"
+	},
+	{
+		"title": "Skechers",
+		"hex": "0033A0",
+		"source": "https://commons.wikimedia.org/wiki/File:Skechers_wordmark.svg"
+	},
+	{
+		"title": "Stradivarius",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Stradivarius_logo_2017.svg"
+	},
+	{
+		"title": "Subway",
+		"hex": "008938",
+		"source": "https://api.iconify.design/thesvg-color/subway.svg"
+	},
+	{
+		"title": "Swarovski",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Swarovski_new_logo.svg"
+	},
+	{
+		"title": "Swvl",
+		"hex": "FC153B",
+		"source": "https://commons.wikimedia.org/wiki/File:Swvl_logo.svg"
+	},
+	{
 		"title": "Talabat",
 		"hex": "FF5A00",
 		"source": "https://commons.wikimedia.org/wiki/File:Talabat_logo.svg"
@@ -90,5 +609,83 @@
 		"title": "Temu",
 		"hex": "FB7701",
 		"source": "https://commons.wikimedia.org/wiki/File:Temu_logo.svg"
+	},
+	{
+		"title": "TGI Fridays",
+		"hex": "E4002B",
+		"source": "https://commons.wikimedia.org/wiki/File:TGI_Fridays_2003_logo.svg",
+		"aliases": {
+			"aka": [
+				"TGI Friday's",
+				"Fridays"
+			]
+		}
+	},
+	{
+		"title": "Tim Hortons",
+		"hex": "C8102E",
+		"source": "https://commons.wikimedia.org/wiki/File:Tim_Hortons_logo.svg"
+	},
+	{
+		"title": "Tommy Hilfiger",
+		"hex": "002F6C",
+		"source": "https://commons.wikimedia.org/wiki/File:Tommy_hilfig_vectorlogo.svg"
+	},
+	{
+		"title": "TotalEnergies",
+		"hex": "ED0000",
+		"source": "https://commons.wikimedia.org/wiki/File:TotalEnergies_wordmark_(2021-present).svg",
+		"aliases": {
+			"aka": [
+				"Total Energies",
+				"Total"
+			]
+		}
+	},
+	{
+		"title": "Trendyol",
+		"hex": "F27A1A",
+		"source": "https://commons.wikimedia.org/wiki/File:Trendyol_logo.svg"
+	},
+	{
+		"title": "Vans",
+		"hex": "C8102E",
+		"source": "https://commons.wikimedia.org/wiki/File:Vans_(brand)_logo.svg"
+	},
+	{
+		"title": "Victoria's Secret",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Victoria%E2%80%99s_Secret_(logo,_2021).svg",
+		"aliases": {
+			"aka": [
+				"Victorias Secret"
+			]
+		}
+	},
+	{
+		"title": "Walmart",
+		"hex": "0071CE",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@15/icons/walmart.svg"
+	},
+	{
+		"title": "WE",
+		"hex": "5C2D91",
+		"source": "https://commons.wikimedia.org/wiki/File:We_logo.svg",
+		"aliases": {
+			"aka": [
+				"Telecom Egypt",
+				"TE Data"
+			]
+		}
+	},
+	{
+		"title": "Xbox",
+		"hex": "107C10",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@12/icons/xbox.svg"
+	},
+	{
+		"title": "Zara Home",
+		"hex": "000000",
+		"source": "https://commons.wikimedia.org/wiki/File:Zara_Home_logo_2023.svg"
 	}
 ]
