@@ -21,8 +21,10 @@ release: prebuild
 
 prebuild: templ css sqlgen
 
+# make test PKG=./internal/models RUN='TestFoo|TestBar' (defaults: everything)
+PKG ?= ./...
 test:
-	@go test ./...
+	@go test $(PKG) $(if $(RUN),-run '$(RUN)')
 
 start:
 	@./tmp/main

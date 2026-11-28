@@ -36,6 +36,19 @@ npm install
 
 The sqlite3 driver is built with SQLCipher (go.mod replaces `mattn/go-sqlite3` with `jgiannuzzi/go-sqlite3`, sqlcipher branch), needing the `sqlcipher` build tag and OpenSSL's libcrypto (headers + `pkg-config`). The Makefile sets them (`GOFLAGS`, `CGO_CFLAGS`/`CGO_LDFLAGS` from pkg-config, rpath for NixOS), so build and test through it (`make test`, `make build`); a plain `go test` without the tag panics in `internal/sqlite`. A static `make release` needs a static libcrypto (`libcrypto.a`).
 
+### Running tests: only what the change touches
+The full suite is slow; never run `make test` (all packages) after a change by default. Run only the packages you changed, narrowed to the relevant tests:
+```bash
+make test PKG=./internal/models                       # one package
+make test PKG='./internal/models ./internal/handler'  # several
+make test PKG=./internal/handler RUN='TestQuickAdd|TestBulkEdit'  # matching tests only
+```
+- Changed `internal/X` → test `./internal/X`; add a direct caller's package only when the change alters its behavior (e.g. a repository change used by a handler test you know covers it).
+- `internal/handler` is the slowest package: always pass `RUN` with the tests for the feature touched (`grep -l` its `_test.go` files for the function/route names).
+- Template-only (`.templ`), CSS or JS changes: `make templ` + `go build ./...` (via `make build`) is enough unless a test asserts on that markup.
+- SQL query changes: `make sqlgen`, then the repository tests of that resource (`RUN`).
+- Run the whole suite only when asked, or for cross-cutting changes (migrations, `models` types used everywhere, middleware, `internal/sqlite`).
+
 ### Development
 ```bash
 # Start dev server with hot reload (runs 3 parallel processes)
