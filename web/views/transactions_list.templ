@@ -659,7 +659,7 @@ templ txTile(tx *models.Transaction, v *txView) {
 
 templ txChips(tx *models.Transaction, v *txView) {
 	{{ isRefund := tx.Kind == models.RefundTxKind }}
-	{{ hasChips := isRefund || tx.Category != nil || v.isScheduled || tx.FromSMS || tx.FromImport || tx.QuickAddID != "" || tx.RecurrentTxID != "" || tx.Goal != nil || len(tx.Reimbursements) > 0 || len(tx.BoughtBy) > 0 || tx.ForOthers || tx.ItemsCount > 0 || tx.Receipt != nil || len(tx.Wishes) > 0 || tx.Note != "" || len(tx.Tags) > 0 }}
+	{{ hasChips := isRefund || tx.Category != nil || v.isScheduled || tx.FromSMS || tx.FromImport || tx.Historical || tx.QuickAddID != "" || tx.RecurrentTxID != "" || tx.Goal != nil || len(tx.Reimbursements) > 0 || len(tx.BoughtBy) > 0 || tx.ForOthers || tx.ItemsCount > 0 || tx.Receipt != nil || len(tx.Wishes) > 0 || tx.Note != "" || len(tx.Tags) > 0 }}
 	if hasChips {
 		<div class="flex flex-wrap items-center gap-1.5 mt-1.5">
 			if isRefund {

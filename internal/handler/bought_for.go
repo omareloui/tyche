@@ -74,6 +74,7 @@ func boughtByDebt(r *http.Request, expense *models.Transaction, accs []models.Ac
 		Description: boughtByDescription(expense),
 		ScheduledTo: expense.ScheduledTo,
 		FulfilledAt: expense.FulfilledAt,
+		Historical:  expense.Historical,
 		CreatedAt:   expense.CreatedAt,
 	}, nil
 }

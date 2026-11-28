@@ -41,8 +41,9 @@ type Transaction struct {
 	ImportID   string
 	// ImportHash is its row's (csvimport.Row.Hash).
 	ImportHash string
-	// Historical is past data imported without moving the account's
-	// balance, which already holds it: applying / undoing it is a no-op.
+	// Historical is past data (imported, or added as such by hand) not
+	// moving the account's balance, which already holds it: applying /
+	// undoing it is a no-op.
 	Historical bool
 	// MerchantGuessID is the AI merchant guess (MerchantGuess) giving an sms
 	// transaction its counterparty, only set when creating it.
@@ -229,6 +230,14 @@ func (t *Transaction) IsGoalPurchase() bool {
 // of the user's (not locked, a reimbursement or a transfer's leg).
 func (t *Transaction) CanHoldWishes() bool {
 	return t.Kind == ExpenseTxKind && !t.IsLocked() && !t.IsTransferLeg() && !t.IsReimbursement() && !t.IsLoanPayment() && !t.ForOthers
+}
+
+// CanBeHistorical tells it can be marked past data (or counted in the
+// balance again): fulfilled, not locked, not a balance correction nor a
+// recurrent transaction's occurrence (those follow their schedule).
+func (t *Transaction) CanBeHistorical() bool {
+	return !t.FulfilledAt.IsZero() && !t.IsLocked() && t.Kind != AdjustmentTxKind &&
+		t.RecurrentTxID == "" && t.RecurrentTx == nil && !t.IsLoanPayment()
 }
 
 func (t *Transaction) IsLocked() bool {

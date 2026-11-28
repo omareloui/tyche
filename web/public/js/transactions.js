@@ -2142,6 +2142,8 @@ document.addEventListener("alpine:init", () => {
     error: "",
     // skipped is what the last quick add left out, with why.
     skipped: [],
+    // past adds everything as past data (not moving the balances).
+    past: false,
     // busy while the text is being read (the submit shows a spinner).
     busy: false,
     ...dictation(),
@@ -2175,7 +2177,10 @@ document.addEventListener("alpine:init", () => {
       this.skipped = d.skipped ?? [];
       this.text = this.skipped.map((s) => s.text).filter(Boolean).join(", ");
       Alpine.store("quickAdd").show(d);
-      if (!this.skipped.length) quickAddClose(this.$root);
+      if (!this.skipped.length) {
+        this.past = false;
+        quickAddClose(this.$root);
+      }
       // HX-Trigger fires before the list is swapped
       const ids = new Set(d.ids ?? []);
       const flash = () => {

@@ -156,6 +156,9 @@ type Answer struct {
 	Note            string  `json:"note"`
 	// Tags are the text's #tags written with it, without the #.
 	Tags []string `json:"tags"`
+	// Historical tells the text says it's past data, already in the
+	// account's balance.
+	Historical bool `json:"historical"`
 	// Text is the part of the text it was read from, to tell a skipped one.
 	Text string `json:"text"`
 }
@@ -186,7 +189,10 @@ type Guess struct {
 	Note        string
 	// Tags are tag names, from the text's #tags only.
 	Tags []string
-	Text string
+	// Historical is past data: recorded without moving the balance (never
+	// ahead of today).
+	Historical bool
+	Text       string
 }
 
 // Skipped is an answer left out, with why.
@@ -238,6 +244,7 @@ var responseSchema = map[string]any{
 					"description":      map[string]any{"type": "string"},
 					"note":             map[string]any{"type": "string"},
 					"tags":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"historical":       map[string]any{"type": "boolean"},
 					"text":             map[string]any{"type": "string"},
 				},
 				"required": []string{"kind", "amount", "account", "category", "counterparty", "new_counterparty", "date", "description", "text"},
@@ -297,6 +304,7 @@ For each transaction:
 - "date": YYYY-MM-DD, worked out from today ("yesterday", "last friday", "on the 3rd"); today's when the text doesn't tell. "time": HH:MM (24h) only when the text tells one, else empty.
 - "description": a short description (a few words, the text's language) of what it was, e.g. "Coffee", "Lunch"; empty when the category and counterparty say it all. "note": anything else worth keeping the text told, else empty.
 - "tags": the text's #words (e.g. "#work", "#دبي") written with the transaction, without the "#"; a # standing apart from any transaction (e.g. at the end) goes on every one. Never put a #word in the description or note, never make up tags.
+- "historical": true only when the text says it's past data the account's balance already holds, recorded just to keep track of it (e.g. "old", "past data", "for the record", "already in the balance", "don't change the balance", "قديم", "للتسجيل بس"), for that transaction (or all of them when said of all); else false. A transaction merely in the past ("yesterday") isn't historical.
 - "text": the part of the text the transaction was read from, as typed.
 Only refs listed below are valid. Leave out what isn't a transaction (no amount).
 
@@ -466,6 +474,8 @@ func Parse(in In, answers []Answer) ([]Guess, []Skipped) {
 		if c, ok := parseClock(a.Time); ok {
 			g.HasTime, g.Clock = true, c
 		}
+		// past data is never ahead
+		g.Historical = a.Historical && !g.Day.After(in.Today)
 		g.Description = clip(strings.Join(strings.Fields(StripHashTags(a.Description)), " "), maxDescriptionLen)
 		g.Note = clip(strings.TrimSpace(StripHashTags(a.Note)), maxNoteLen)
 		for _, t := range a.Tags {

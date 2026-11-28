@@ -210,3 +210,19 @@ func TestTooLong(t *testing.T) {
 		t.Error("over MaxTextLen isn't too long")
 	}
 }
+
+func TestParseHistorical(t *testing.T) {
+	in := testIn()
+	got, _ := Parse(in, []Answer{
+		{Kind: "expense", Amount: 10, Date: "2026-10-01", Historical: true},
+		// never ahead of today
+		{Kind: "expense", Amount: 10, Date: "2026-12-01", Historical: true},
+		{Kind: "expense", Amount: 10},
+	})
+	if len(got) != 3 || !got[0].Historical || got[1].Historical || got[2].Historical {
+		t.Errorf("got %+v", got)
+	}
+	if !strings.Contains(Prompt(in), `"historical"`) {
+		t.Error("the prompt doesn't ask for past data")
+	}
+}

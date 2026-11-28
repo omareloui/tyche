@@ -263,6 +263,9 @@ templ txDetailsActions(tx *models.Transaction) {
 				Send to review
 			</button>
 		}
+		if !tx.Historical && tx.CanBeHistorical() {
+			@txHistoricalButton(tx, true)
+		}
 		// Adjustments are signed, which the form can't edit; goals' and
 		// deleted accounts' transactions are locked.
 		if tx.Kind != models.AdjustmentTxKind && !tx.IsLocked() {
@@ -661,11 +664,53 @@ templ txDetailsQuickAdd(d *models.TxDetails) {
 	}
 }
 
+// TxHistoricalURL marks a transaction past data (on=1) or counts it in the
+// balance again (on=0).
+func TxHistoricalURL(id string) string {
+	return fmt.Sprintf("/transactions/%s/historical", id)
+}
+
+func txHistoricalVals(on bool) string {
+	if on {
+		return `{"on": "1"}`
+	}
+	return `{"on": "0"}`
+}
+
+// txHistoricalButton marks the transaction past data (on), or counts it in
+// its account's balance again.
+templ txHistoricalButton(tx *models.Transaction, on bool) {
+	<button
+		type="button"
+		hx-put={ TxHistoricalURL(tx.ID) }
+		hx-vals={ txHistoricalVals(on) }
+		hx-target="#txd-panel"
+		hx-swap="innerHTML"
+		hx-disabled-elt="this"
+		if on {
+			title="Already counted in the account's balance: keep it without moving the balance"
+			class="txd-action busy-swap"
+		} else {
+			title="Move the account's balance by it, like any other transaction"
+			class="txd-more busy-swap"
+		}
+	>
+		if on {
+			@icons.Clock("14")
+			Mark as past data
+		} else {
+			@icons.RotateCcw("14")
+			Count it in the balance
+		}
+	</button>
+}
+
 // txDetailsImport is the file the transaction was imported from, linking
-// the import's transactions, and whether it moved the balance.
+// the import's transactions, and whether it moved the balance (past data,
+// imported or added by hand).
 templ txDetailsImport(d *models.TxDetails) {
 	if d.ImportFile != "" || d.Tx.Historical {
-		@txDetailsSection("Imported") {
+		@txDetailsSection(txDetailsImportTitle(d)) {
 			<div class="txd-card grid gap-2">
 				if d.ImportFile != "" {
 					<a href={ ImportTxsURL(d.Tx.ImportID) } class="flex items-center gap-2 min-w-0 text-sm text-zinc-200 hover:text-white">
@@ -700,10 +745,20 @@ templ txDetailsImport(d *models.TxDetails) {
 						@icons.Clock("12")
 						Past data: not counted in { d.Tx.Account.Name }'s balance, which already held it.
 					</p>
+					if d.Tx.CanBeHistorical() {
+						@txHistoricalButton(d.Tx, false)
+					}
 				}
 			</div>
 		}
 	}
+}
+
+func txDetailsImportTitle(d *models.TxDetails) string {
+	if d.ImportFile != "" {
+		return "Imported"
+	}
+	return "Past data"
 }
 
 // txDetailsMini is a related transaction, opening its own details on click.

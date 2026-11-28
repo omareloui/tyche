@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -712,6 +713,38 @@ func (r *Repository) updateTransactionWithTxn(ctx context.Context, qtx *queries.
 	}
 
 	return nil
+}
+
+// ErrTxNotHistorical is marking past data a transaction that can't be
+// (models.Transaction.CanBeHistorical).
+var ErrTxNotHistorical = errors.New("this transaction can't be past data")
+
+// SetTransactionHistorical marks a fulfilled transaction past data (on: its
+// balance effect undone, the account already holding it) or counts it in
+// the balance again (off: applied).
+func (r *Repository) SetTransactionHistorical(ctx context.Context, id string, on bool) error {
+	return r.transact(ctx, func(qtx *queries.Queries) error {
+		l := logger.FromCtx(ctx)
+		tx, err := r.getTransactionWithTxn(ctx, qtx, id)
+		if err != nil {
+			return err
+		}
+		if tx.Historical == on {
+			return nil
+		}
+		if !tx.CanBeHistorical() {
+			return ErrTxNotHistorical
+		}
+		if err := r.undoTxToAccountWithTxn(qtx, ctx, tx); err != nil {
+			return err
+		}
+		if err := qtx.SetTransactionHistorical(ctx, queries.SetTransactionHistoricalParams{ID: id, Historical: on}); err != nil {
+			l.Error("setting transaction historical", zap.Error(err), zap.String("id", id))
+			return err
+		}
+		tx.Historical = on
+		return r.applyTxToAccountWithTxn(qtx, ctx, tx)
+	})
 }
 
 func (r *Repository) FulfillTransaction(ctx context.Context, tx *models.Transaction) error {

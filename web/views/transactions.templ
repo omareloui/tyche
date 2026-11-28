@@ -32,6 +32,9 @@ type TransactionFD struct {
 	BoughtBy BoughtByFD
 	// ForOthers is the create form's "I bought it for someone".
 	ForOthers ForOthersFD
+	// Historical is the create form's "Past data": saved without moving
+	// the account's balance, which already holds it.
+	Historical form.FDInput
 	// Windows are its return / warranty days, nil when it can't have any
 	// (e.g. a recurrent occurrence).
 	Windows *TxWindowsFD
@@ -200,8 +203,22 @@ templ TxFormFields(
 	if fd.RecurrenceFD != nil {
 		@boughtByField(id, fd.BoughtBy, accs)
 		@forOthersField(id, fd.ForOthers, cps)
+		@historicalField(id, fd.Historical)
 		@RecurrenceFormBody(id, fd.RecurrenceFD)
 	}
+}
+
+// historicalField saves a transaction as past data: recorded (lists,
+// analyses) without moving the account's balance, which already holds it
+// (only on creating one, not with Repeat).
+templ historicalField(id string, fd form.FDInput) {
+	<div class="[form:has(input[name=is_recurrent]:checked)_&]:hidden grid gap-2 rounded-2xl border border-zinc-800 bg-zinc-800/20 p-4">
+		@form.Toggle("Past data", "historical", id, icons.Clock("18"), fd, nil)
+		if fd.Error != "" {
+			<p class="text-xs text-red-400">{ fd.Error }</p>
+		}
+		<p class="text-xs text-zinc-500">Already counted in the account's balance: it's recorded without moving it.</p>
+	</div>
 }
 
 // boughtByField saves an expense someone bought for the user with the debt

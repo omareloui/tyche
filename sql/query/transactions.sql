@@ -495,6 +495,12 @@ SET
     fulfilled_at = DATETIME('now')
 WHERE id = sqlc.arg(id);
 
+-- name: SetTransactionHistorical :exec
+UPDATE transactions
+SET
+    historical = sqlc.arg(historical)
+WHERE id = sqlc.arg(id);
+
 -- name: DeleteTransaction :exec
 DELETE FROM transactions
 WHERE id = sqlc.arg(id);

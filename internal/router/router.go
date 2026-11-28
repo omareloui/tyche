@@ -141,6 +141,7 @@ func New(h *handler.Handler) Router {
 	mux.Handle("PUT /transactions/{id}/items/{itemID}", handle(h.UpdateTxItem, middleware.HTMXOnly))
 	mux.Handle("PUT /transactions/{id}/items/{itemID}/warranty", handle(h.SetTxItemWarranty, middleware.HTMXOnly))
 	mux.Handle("PUT /transactions/{id}/windows", handle(h.SetTransactionWindows, middleware.HTMXOnly))
+	mux.Handle("PUT /transactions/{id}/historical", handle(h.SetTransactionHistorical, middleware.HTMXOnly))
 	mux.Handle("GET /transactions/{id}/wishes", handle(h.GetTxWishes))
 	mux.Handle("PUT /transactions/{id}/wishes", handle(h.AddTxWish, middleware.HTMXOnly))
 	mux.Handle("DELETE /transactions/{id}/wishes/{wishID}", handle(h.DeleteTxWish, middleware.HTMXOnly))

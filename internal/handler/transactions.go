@@ -151,6 +151,8 @@ func (h Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) (temp
 	if !tx.ScheduledTo.After(h.userToday(r.Context())) {
 		tx.FulfilledAt = time.Now()
 	}
+	// Past data: recorded without moving the balance.
+	tx.Historical = r.FormValue("historical") != ""
 
 	accs, knds, cats, cps, err := h.getTxDeps(r.Context())
 	if err != nil {
@@ -194,6 +196,14 @@ func (h Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) (temp
 			l.Error("sanitizing recurrent transaction", zap.Error(err))
 			return nil, err
 		}
+	}
+
+	if tag := historicalRefusal(tx, wishlistID != ""); tag != "" {
+		fd := h.mapTransactionToFD(r.Context(), tx, &errs.ValidationError{Errors: errs.ValidationErrors{"Historical": {Tag: tag}}})
+		fd.WishlistID = wishlistID
+		fd.BoughtBy = boughtByFD(r)
+		fd.ForOthers = forOthersFD(r)
+		return views.CreateTransactionForm(fd, accs, knds, cats, cps, &claims.DefaultCurrency), nil
 	}
 
 	// Someone bought it for the user: the debt borrowed from them, saved
@@ -257,7 +267,7 @@ func (h Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) (temp
 		return nil, err
 	}
 
-	if !tx.FulfilledAt.IsZero() {
+	if !tx.FulfilledAt.IsZero() && !tx.Historical {
 		if err := h.getAndRenderBalancesOOB(w, r); err != nil {
 			return nil, err
 		}
@@ -265,6 +275,22 @@ func (h Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) (temp
 
 	fd = h.mapTransactionToFD(r.Context(), defaultTransaction(accs), new(errs.ValidationError))
 	return views.CreateTransactionForm(fd, accs, knds, cats, cps, &claims.DefaultCurrency), nil
+}
+
+// historicalRefusal is why the create form's tx can't be past data (an
+// errs tag), "" when it can or isn't.
+func historicalRefusal(tx *models.Transaction, wish bool) string {
+	switch {
+	case !tx.Historical:
+		return ""
+	case tx.RecurrentTx != nil:
+		return "historical_repeat"
+	case wish:
+		return "historical_wish"
+	case tx.FulfilledAt.IsZero():
+		return "historical_ahead"
+	}
+	return ""
 }
 
 func (h Handler) GetEditTransaction(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
@@ -737,6 +763,7 @@ func (h Handler) mapTransactionToFD(ctx context.Context, t *models.Transaction, 
 		ItemsCurrency: h.itemsCurrencyFD(ctx, t.Items),
 		Receipt:       views.ReceiptFD{Enabled: h.ocr != nil, ID: t.ReceiptID},
 		Tags:          h.txTagsFD(ctx, t.Tags, tagsError(err)),
+		Historical:    form.FDInput{Value: onIf(t.Historical), Error: err.Errors.MsgFor("Historical")},
 	}
 	fd.Foreign = h.txForeignFD(ctx, t)
 	// Lines not typed yet go in what it was paid in, like its receipt.

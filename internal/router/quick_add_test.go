@@ -322,6 +322,50 @@ func TestQuickAdd(t *testing.T) {
 			t.Errorf("cheap path: %d, %d txs", res.StatusCode, len(txs))
 		}
 	})
+
+	t.Run("past data", func(t *testing.T) {
+		balanceOf := func(id string) float64 {
+			t.Helper()
+			a, err := repo.GetAccount(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a.Amount
+		}
+		balance := func() float64 { return balanceOf(cib.ID) }
+		before := balance()
+		lastMonth := today.AddDate(0, -1, 0).Format(time.DateOnly)
+		g := &fakeTxGuesser{answer: func(in txguess.In) []txguess.Answer {
+			return []txguess.Answer{
+				{Kind: "expense", Amount: 9000, Account: accRef(in, "CIB"), Date: lastMonth, Description: "Rent", Historical: true, Text: "old: rent 9000 cib last month"},
+				{Kind: "expense", Amount: 50, Account: accRef(in, "CIB"), Description: "Coffee", Text: "coffee 50 cib"},
+			}
+		}}
+		srv := newServer(g, 200)
+		res, _, txs := quick(srv, "old: rent 9000 cib last month, coffee 50 cib")
+		if res.StatusCode != http.StatusOK || len(txs) != 2 {
+			t.Fatalf("status %d, txs %d", res.StatusCode, len(txs))
+		}
+		for _, tx := range txs {
+			if want := tx.Description == "Rent"; tx.Historical != want {
+				t.Errorf("%s historical = %v", tx.Description, tx.Historical)
+			}
+		}
+		if got := balance(); got != before-50 {
+			t.Errorf("balance = %v, want %v", got, before-50)
+		}
+
+		// the drawer's switch: every one, the cheap path too
+		calls := g.calls
+		before = balanceOf(cash.ID)
+		form := url.Values{"text": {"70"}, "historical": {"on"}}
+		if res, _ := do(srv, http.MethodPost, "/transactions/quick", form); res.StatusCode != http.StatusOK || g.calls != calls {
+			t.Fatalf("switch: status %d, calls %d", res.StatusCode, g.calls-calls)
+		}
+		if got := balanceOf(cash.ID); got != before {
+			t.Errorf("past data moved the balance: %v, want %v", got, before)
+		}
+	})
 }
 
 // TestQuickAddPaysOccurrence checks a quick add paying a scheduled

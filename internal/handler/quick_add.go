@@ -131,8 +131,11 @@ func (h Handler) QuickAdd(w http.ResponseWriter, r *http.Request) (templ.Compone
 		}
 	}
 
+	// The drawer's "Past data": every one is, cheap ones included.
+	past := r.FormValue("historical") != ""
 	var txs []*models.Transaction
 	for _, g := range guesses {
+		g.Historical = g.Historical || past
 		tx, reason, err := h.quickAddTx(ctx, d, g)
 		if err != nil {
 			return nil, err
@@ -341,6 +344,13 @@ func (h Handler) quickAddTx(ctx context.Context, d *quickDeps, g txguess.Guess) 
 	}
 	if !day.After(d.today) {
 		tx.FulfilledAt = at
+	}
+	if g.Historical {
+		if tx.FulfilledAt.IsZero() {
+			return nil, "Past data can't be ahead of today", nil
+		}
+		// recorded without moving the balance, which already holds it
+		tx.Historical = true
 	}
 
 	rate := func(from, to string) (float64, error) {

@@ -87,6 +87,12 @@ func (v ValidationField) String() string {
 		return fmt.Sprintf("Exceeds what's left of the expense it paid for (%s)", v.Param)
 	case "bought_by_person":
 		return "Pick who bought it, or type a new name"
+	case "historical_ahead":
+		return "Past data can't be ahead of today"
+	case "historical_repeat":
+		return "Past data can't repeat"
+	case "historical_wish":
+		return "A wishlist item bought now isn't past data"
 	case "bought_by_once":
 		return "Can't be bought by someone and repeat"
 	case "months_or_amount":
