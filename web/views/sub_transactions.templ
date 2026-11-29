@@ -214,7 +214,7 @@ func subForPersonValue(v string) string {
 // subPickLine is a line of the purchase to pick, with how many of its units
 // for one with a whole quantity (all of them by default).
 templ subPickLine(it *models.TxItem, cur *models.Currency) {
-	<li class="grid gap-2 px-3 py-2.5 rounded-xl bg-tx-row" x-data="{picked: false}">
+	<li class="grid grid-cols-1 gap-2 px-3 py-2.5 rounded-xl bg-tx-row" x-data="{picked: false}">
 		<label class="flex items-start gap-3 cursor-pointer">
 			<input type="checkbox" name="pick" value={ it.ID } x-model="picked" class="mt-1 accent-violet-400"/>
 			<span class="flex-1 min-w-0">
@@ -223,7 +223,7 @@ templ subPickLine(it *models.TxItem, cur *models.Currency) {
 					<span class="block text-xs text-zinc-500 tabular-nums">{ fmt.Sprintf("%s × %s", strconv.FormatFloat(it.Quantity, 'f', -1, 64), cur.Format(it.UnitPrice)) }</span>
 				}
 			</span>
-			<span class="text-sm sensitive tabular-nums">{ cur.Format(it.Total) }</span>
+			<span class="shrink-0 text-sm sensitive tabular-nums">{ cur.Format(it.Total) }</span>
 		</label>
 		if models.ItemByUnits(it) {
 			<label x-show="picked" x-cloak class="flex items-center justify-end gap-2 text-xs text-zinc-400">
@@ -250,27 +250,27 @@ templ SubMovePreviewBody(p *SubPreview) {
 	} else if p.Error != "" {
 		<p class="text-sm text-amber-300" role="alert">{ p.Error }</p>
 	} else {
-		<div class="grid gap-2 rounded-2xl bg-zinc-800/40 ring-1 ring-zinc-800 px-4 py-3">
-			<ul class="grid gap-1 text-sm">
+		<div class="grid grid-cols-1 gap-2 rounded-2xl bg-zinc-800/40 ring-1 ring-zinc-800 px-4 py-3">
+			<ul class="grid grid-cols-1 gap-1 text-sm">
 				for _, ln := range p.Lines {
-					<li class={ "flex justify-between gap-3", templ.KV("text-zinc-400", ln.Kind.IsCharge()) }>
-						<span class="min-w-0 truncate">
+					<li class={ "flex items-start justify-between gap-3", templ.KV("text-zinc-400", ln.Kind.IsCharge()) }>
+						<span class="min-w-0 [overflow-wrap:anywhere]">
 							{ ln.Label() }
 							if ln.Kind.IsCharge() && ln.Included {
 								<span class="text-zinc-500">· in the prices</span>
 							}
 						</span>
-						<span class={ "sensitive tabular-nums", templ.KV("line-through decoration-zinc-600 text-zinc-500", ln.Included) }>{ p.Cur.Format(ln.Total) }</span>
+						<span class={ "shrink-0 sensitive tabular-nums", templ.KV("line-through decoration-zinc-600 text-zinc-500", ln.Included) }>{ p.Cur.Format(ln.Total) }</span>
 					</li>
 				}
 			</ul>
 			<div class="flex justify-between gap-3 pt-2 border-t border-zinc-800 font-semibold">
 				<span>The new transaction</span>
-				<span class="sensitive tabular-nums">{ p.Acc.Format(p.Amount) }</span>
+				<span class="shrink-0 sensitive tabular-nums">{ p.Acc.Format(p.Amount) }</span>
 			</div>
 			<div class="flex justify-between gap-3 text-sm text-zinc-400">
 				<span>Left on this one</span>
-				<span class="sensitive tabular-nums">{ p.Acc.Format(p.Left) }</span>
+				<span class="shrink-0 sensitive tabular-nums">{ p.Acc.Format(p.Left) }</span>
 			</div>
 		</div>
 	}
