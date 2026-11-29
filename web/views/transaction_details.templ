@@ -57,7 +57,9 @@ templ TxDetails(d *models.TxDetails, def *models.Currency) {
 templ TxDetailsPanel(d *models.TxDetails, def *models.Currency) {
 	{{ tx := d.Tx }}
 	{{ v := newTxView(ctx, tx) }}
-	<div class="drawer-panel flex flex-col flex-1 min-h-0" x-init={ fmt.Sprintf("show(%q, 'view')", tx.ID) }>
+	// Keyed (data-patch) so answering it again after a change patches only
+	// what changed (patch.js); its other modes' panels aren't, swapped whole.
+	<div class="drawer-panel flex flex-col flex-1 min-h-0" data-patch={ "tx:" + tx.ID } x-init={ fmt.Sprintf("show(%q, 'view')", tx.ID) }>
 		<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
 			@txTile(tx, &v)
 			<div class="flex-1 min-w-0">

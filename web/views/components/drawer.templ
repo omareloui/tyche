@@ -22,6 +22,8 @@ type DrawerProps struct {
 	// URLParam and URLValue, for a details drawer, are kept in the page's url
 	// while it's open (e.g. ?cp=<id>), so reloading opens it again
 	// (DrawerOnLoad). The param must be in drawer.js' DRAWER_URL_PARAMS.
+	// They also key it (data-patch), so answering it again in place patches
+	// only what changed (patch.js).
 	URLParam, URLValue string
 }
 
@@ -52,6 +54,7 @@ templ Drawer(p DrawerProps) {
 		if p.URLParam != "" {
 			data-url-param={ p.URLParam }
 			data-url-value={ p.URLValue }
+			data-patch={ p.URLParam + ":" + p.URLValue }
 		}
 		if p.Bind != "" {
 			data-drawer-static
