@@ -43,6 +43,7 @@ func dbItemToTxItem(it queries.TransactionItem) models.TxItem {
 		ItemID:      it.ItemID.String,
 		// A charge never has one (NormalizeTxItems).
 		WarrantyUntil: dayPtr(it.WarrantyUntil),
+		OriginID:      it.OriginID.String,
 	}
 	if it.Rate.Valid {
 		r := it.Rate.Float64
@@ -145,6 +146,7 @@ func createItemWithTxn(ctx context.Context, qtx *queries.Queries, res *itemResol
 		CurrencyID:    curID,
 		ItemID:        sql.NullString{String: it.ItemID, Valid: it.ItemID != ""},
 		WarrantyUntil: itemWarrantyParam(it, owner),
+		OriginID:      sql.NullString{String: it.OriginID, Valid: it.OriginID != "" && owner.txID != ""},
 	}); err != nil {
 		logger.FromCtx(ctx).Error("creating item", zap.Error(err), zap.Any("owner", owner))
 		return err
@@ -371,6 +373,9 @@ func writeRecurrentItemsWithTxn(ctx context.Context, qtx *queries.Queries, rt *m
 // its lines when its recurrent transaction is edited.
 func (r *Repository) AddTxItem(ctx context.Context, txID string, it *models.TxItem) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
+		if err := r.ownLinesWithTxn(ctx, qtx, txID); err != nil {
+			return err
+		}
 		items, err := qtx.GetTransactionItemsOf(ctx, sql.NullString{String: txID, Valid: true})
 		if err != nil {
 			return err
@@ -382,13 +387,19 @@ func (r *Repository) AddTxItem(ctx context.Context, txID string, it *models.TxIt
 		if err := linkOwnerItemsWithTxn(ctx, qtx, owner); err != nil {
 			return err
 		}
-		return qtx.MarkTransactionOverridden(ctx, txID)
+		if err := qtx.MarkTransactionOverridden(ctx, txID); err != nil {
+			return err
+		}
+		return r.resyncSubsWithTxn(ctx, qtx, txID)
 	})
 }
 
 // DeleteTxItem deletes one of the transaction's lines.
 func (r *Repository) DeleteTxItem(ctx context.Context, txID, itemID string) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
+		if err := r.ownLinesWithTxn(ctx, qtx, txID); err != nil {
+			return err
+		}
 		n, err := qtx.DeleteTransactionItem(ctx, queries.DeleteTransactionItemParams{
 			ID: itemID, TransactionID: sql.NullString{String: txID, Valid: true},
 		})
@@ -398,7 +409,10 @@ func (r *Repository) DeleteTxItem(ctx context.Context, txID, itemID string) erro
 		if n == 0 {
 			return ErrItemNotFound
 		}
-		return qtx.MarkTransactionOverridden(ctx, txID)
+		if err := qtx.MarkTransactionOverridden(ctx, txID); err != nil {
+			return err
+		}
+		return r.resyncSubsWithTxn(ctx, qtx, txID)
 	})
 }
 
@@ -406,6 +420,19 @@ func (r *Repository) DeleteTxItem(ctx context.Context, txID, itemID string) erro
 // linking the receipt when receiptID is set.
 func (r *Repository) SetTxItems(ctx context.Context, txID string, items []models.TxItem, receiptID string) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
+		if err := r.ownLinesWithTxn(ctx, qtx, txID); err != nil {
+			return err
+		}
+		if receiptID != "" {
+			// A new scan's lines would count the moved ones again.
+			has, err := hasSubsWithTxn(ctx, qtx, txID)
+			if err != nil {
+				return err
+			}
+			if has {
+				return models.ErrSubRescan
+			}
+		}
 		if items != nil {
 			if err := replaceItemsWithTxn(ctx, qtx, itemOwner{txID: txID}, items); err != nil {
 				return err
@@ -415,9 +442,11 @@ func (r *Repository) SetTxItems(ctx context.Context, txID string, items []models
 			}
 		}
 		if receiptID != "" {
-			return linkReceiptWithTxn(ctx, qtx, txID, receiptID)
+			if err := linkReceiptWithTxn(ctx, qtx, txID, receiptID); err != nil {
+				return err
+			}
 		}
-		return nil
+		return r.resyncSubsWithTxn(ctx, qtx, txID)
 	})
 }
 
@@ -565,4 +594,17 @@ func purgeOrphanReceipts(ctx context.Context, q *queries.Queries, now time.Time)
 	if n > 0 {
 		logger.FromCtx(ctx).Info("purged orphan receipts", zap.Int64("count", n))
 	}
+}
+
+// ownLinesWithTxn refuses writing the lines of a sub transaction: they're
+// its amount, only moved back to its parent (MoveSubLinesBack).
+func (r *Repository) ownLinesWithTxn(ctx context.Context, qtx *queries.Queries, txID string) error {
+	tx, err := r.getTransactionWithTxn(ctx, qtx, txID)
+	if err != nil {
+		return err
+	}
+	if tx.IsSub() {
+		return models.ErrSubLines
+	}
+	return nil
 }

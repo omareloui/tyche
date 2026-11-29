@@ -1,0 +1,531 @@
+package views
+
+import (
+	"fmt"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// SubIntoNew is the "Move into" value of a new sub transaction.
+const SubIntoNew = "new"
+
+// SubMoveFD is the "Move items out" panel's form: where the lines go (Into,
+// a new sub transaction or one of the purchase's) and a new one's fields.
+type SubMoveFD struct {
+	Into                       string
+	CategoryID, CounterpartyID string
+	Description                string
+	// ForPerson is who it was bought for: "" / ForOthersMe for the user,
+	// ForOthersSomeone, or a person's id.
+	ForPerson string
+	Error     string
+	Preview   *SubPreview
+}
+
+// NewSubMoveFD is the panel's form as it opens: a new sub transaction at the
+// purchase's counterparty.
+func NewSubMoveFD(tx *models.Transaction) SubMoveFD {
+	fd := SubMoveFD{Into: SubIntoNew}
+	if tx.Counterparty != nil {
+		fd.CounterpartyID = tx.Counterparty.ID
+	}
+	return fd
+}
+
+// SubPreview is what moving the picked lines makes: the sub transaction's
+// lines (in Cur) and amount, and what's left for the purchase (in its
+// account's currency, Acc).
+type SubPreview struct {
+	Lines        []models.TxItem
+	Amount, Left float64
+	Cur, Acc     *models.Currency
+	Error        string
+}
+
+func txSubURL(id string) string {
+	return fmt.Sprintf("/transactions/%s/separate", url.PathEscape(id))
+}
+
+func subMoveBackURL(id, itemID string) string {
+	return fmt.Sprintf("/transactions/%s/items/%s/move-back", url.PathEscape(id), url.PathEscape(itemID))
+}
+
+// subTitle names a sub transaction: its description, else its category's
+// name.
+func subTitle(s *models.Transaction) string {
+	switch {
+	case s.Description != "":
+		return s.Description
+	case s.Category != nil && s.Category.Name != "":
+		return s.Category.Name
+	case s.Counterparty != nil && s.Counterparty.Name != "":
+		return s.Counterparty.Name
+	}
+	return "Separated items"
+}
+
+// SubMoveDrawer is the "Move items out" panel opened right in the drawer.
+templ SubMoveDrawer(tx *models.Transaction, cats []models.Category, cps []models.Counterparty, fd SubMoveFD) {
+	@txDrawer() {
+		@SubMovePanel(tx, cats, cps, fd)
+	}
+}
+
+// SubMovePanel moves item lines of a purchase out to a sub transaction of
+// their own (or into one of its), e.g. the electronics of a supermarket
+// receipt, in their own category: the rated charges follow them, the
+// purchase keeps the money moved. The preview follows every change.
+templ SubMovePanel(tx *models.Transaction, cats []models.Category, cps []models.Counterparty, fd SubMoveFD) {
+	{{ v := newTxView(ctx, tx) }}
+	{{ cur := models.TxItemsCurrency(tx.Items, &tx.Account.Currency) }}
+	{{ fid := "sub-move-" + tx.ID }}
+	<form
+		id={ fid }
+		hx-post={ txSubURL(tx.ID) }
+		hx-target="#txd-panel"
+		hx-swap="innerHTML"
+		x-init={ fmt.Sprintf("show(%q, 'separate', 'details', %q)", tx.ID, txSubURL(tx.ID)) }
+		x-data={ fmt.Sprintf("{into: %q}", fd.Into) }
+		class="drawer-panel flex flex-col flex-1 min-h-0"
+	>
+		<header class="flex items-center gap-3 px-5 sm:px-6 pt-5 pb-4">
+			<button type="button" @click="cancel()" aria-label="Back to the details" class="grid place-items-center shrink-0 w-9 h-9 -ml-2 rounded-full text-zinc-400 cursor-pointer transition-colors hover:bg-zinc-800 hover:text-white">
+				@icons.ArrowLeft("18")
+			</button>
+			<div class="flex-1 min-w-0">
+				<h2 class="text-lg font-bold leading-snug">Move items out</h2>
+				<p class="text-sm text-zinc-400 truncate">
+					{ v.title } · <span class="sensitive tabular-nums">{ tx.ViewAmount() }</span>
+				</p>
+			</div>
+			@components.DrawerClose()
+		</header>
+		<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-6 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain">
+			<p class="text-sm text-zinc-400">
+				Pick the items to count apart, in their own category or bought for someone. Charges by percentage (VAT, service…) follow them; this transaction keeps the money moved and counts only what's left.
+			</p>
+			if fd.Error != "" {
+				<p class="text-sm text-red-400" role="alert">{ fd.Error }</p>
+			}
+			@txDetailsSection("Items") {
+				<ul class="grid grid-cols-1 gap-2">
+					for i := range tx.Items {
+						if !tx.Items[i].Kind.IsCharge() {
+							@subPickLine(&tx.Items[i], cur)
+						}
+					}
+				</ul>
+			}
+			if len(tx.Subs) > 0 {
+				@txDetailsSection("Move into") {
+					<div class="flex flex-wrap gap-1.5" role="radiogroup">
+						<label class="split-chip">
+							<input type="radio" name="into" value={ SubIntoNew } x-model="into" checked?={ fd.Into == SubIntoNew || fd.Into == "" } class="sr-only"/>
+							@icons.Plus("12")
+							A new transaction
+						</label>
+						for i := range tx.Subs {
+							<label class="split-chip">
+								<input type="radio" name="into" value={ tx.Subs[i].ID } x-model="into" checked?={ fd.Into == tx.Subs[i].ID } class="sr-only"/>
+								<span class="truncate max-w-40">{ subTitle(&tx.Subs[i]) }</span>
+							</label>
+						}
+					</div>
+				}
+			} else {
+				<input type="hidden" name="into" value={ SubIntoNew }/>
+			}
+			<div x-show={ fmt.Sprintf("into === %q || into === ''", SubIntoNew) } class="grid grid-cols-1 gap-4">
+				@form.Field("Category", "category_id", fid, icons.Tag("15"), "") {
+					@form.Combobox(form.ComboboxProps{
+						Name: "category_id", ID: fid, Label: "Category", Placeholder: "Select Category",
+						Options:  categoryComboOptions(getCategoriesOfKinds(cats, models.ExpenseTxKind)),
+						Data:     form.FDInput{Value: fd.CategoryID}, Nullable: true, Searchable: true,
+						CreateURL: categoryCreateURL(models.ExpenseTxKind),
+					})
+				}
+				@form.Field("Counterparty", "counterparty_id", fid, icons.User("15"), "") {
+					@form.Combobox(form.ComboboxProps{
+						Name: "counterparty_id", ID: fid, Label: "Counterparty", Placeholder: "Select Counterparty",
+						Options:   counterpartyComboOptions(cps, fd.CounterpartyID),
+						Data:      form.FDInput{Value: fd.CounterpartyID}, Nullable: true, Searchable: true,
+						CreateURL: "/counterparties/quick",
+					})
+				}
+				@form.Field("Description", "description", fid, icons.StickyNote("15"), "") {
+					<input
+						type="text"
+						id={ "description-" + fid }
+						name="description"
+						value={ fd.Description }
+						maxlength="500"
+						placeholder="The items' names"
+						autocomplete="off"
+						dir="auto"
+						class="input-field"
+					/>
+				}
+				@form.Field("Bought for", "for_person", fid, icons.Gift("15"), "") {
+					@form.Combobox(form.ComboboxProps{
+						Name: "for_person", ID: "sub-for-" + tx.ID, Label: "Bought for", Placeholder: "Me",
+						Options: append([]form.ComboOption{
+							{Value: ForOthersMe, Label: "Me"},
+							{Value: ForOthersSomeone, Label: "Someone else"},
+						}, forOthersPeopleOptions(cps, fd.ForPerson)...),
+						Data: form.FDInput{Value: subForPersonValue(fd.ForPerson)}, Searchable: true,
+						CreateURL: "/counterparties/quick?person",
+					})
+				}
+			</div>
+			<div
+				id={ "sub-preview-" + tx.ID }
+				hx-post={ txSubURL(tx.ID) + "/preview" }
+				hx-trigger={ fmt.Sprintf("change from:#%s", fid) }
+				hx-include={ "#" + fid }
+				hx-target="this"
+				hx-swap="innerHTML"
+				hx-sync="this:replace"
+			>
+				@SubMovePreviewBody(fd.Preview)
+			</div>
+		</div>
+		<footer class="flex flex-wrap items-center justify-end gap-2 px-5 sm:px-6 py-4 border-t border-zinc-800">
+			<button type="button" @click="cancel()" class="btn-ghost">Cancel</button>
+			<button type="submit" hx-disabled-elt="this" class="btn-primary busy-swap">
+				@icons.Basket("16")
+				Move items
+			</button>
+		</footer>
+	</form>
+}
+
+func subForPersonValue(v string) string {
+	if v == "" {
+		return ForOthersMe
+	}
+	return v
+}
+
+// subPickLine is a line of the purchase to pick, with how many of its units
+// for one with a whole quantity (all of them by default).
+templ subPickLine(it *models.TxItem, cur *models.Currency) {
+	<li class="grid gap-2 px-3 py-2.5 rounded-xl bg-tx-row" x-data="{picked: false}">
+		<label class="flex items-start gap-3 cursor-pointer">
+			<input type="checkbox" name="pick" value={ it.ID } x-model="picked" class="mt-1 accent-violet-400"/>
+			<span class="flex-1 min-w-0">
+				<span class="block text-sm [overflow-wrap:anywhere]">{ it.Label() }</span>
+				if it.Quantity != 1 {
+					<span class="block text-xs text-zinc-500 tabular-nums">{ fmt.Sprintf("%s × %s", strconv.FormatFloat(it.Quantity, 'f', -1, 64), cur.Format(it.UnitPrice)) }</span>
+				}
+			</span>
+			<span class="text-sm sensitive tabular-nums">{ cur.Format(it.Total) }</span>
+		</label>
+		if models.ItemByUnits(it) {
+			<label x-show="picked" x-cloak class="flex items-center justify-end gap-2 text-xs text-zinc-400">
+				Units to move
+				<input
+					type="number"
+					name={ "units_" + it.ID }
+					value={ strconv.FormatFloat(it.Quantity, 'f', -1, 64) }
+					min="1"
+					max={ strconv.FormatFloat(it.Quantity, 'f', -1, 64) }
+					step="1"
+					inputmode="numeric"
+					class="input-field w-20! py-1! text-right tabular-nums"
+				/>
+			</label>
+		}
+	</li>
+}
+
+// SubMovePreviewBody is what the picked lines make.
+templ SubMovePreviewBody(p *SubPreview) {
+	if p == nil || (len(p.Lines) == 0 && p.Error == "") {
+		<p class="text-sm text-zinc-500">Pick the items to move.</p>
+	} else if p.Error != "" {
+		<p class="text-sm text-amber-300" role="alert">{ p.Error }</p>
+	} else {
+		<div class="grid gap-2 rounded-2xl bg-zinc-800/40 ring-1 ring-zinc-800 px-4 py-3">
+			<ul class="grid gap-1 text-sm">
+				for _, ln := range p.Lines {
+					<li class={ "flex justify-between gap-3", templ.KV("text-zinc-400", ln.Kind.IsCharge()) }>
+						<span class="min-w-0 truncate">
+							{ ln.Label() }
+							if ln.Kind.IsCharge() && ln.Included {
+								<span class="text-zinc-500">· in the prices</span>
+							}
+						</span>
+						<span class={ "sensitive tabular-nums", templ.KV("line-through decoration-zinc-600 text-zinc-500", ln.Included) }>{ p.Cur.Format(ln.Total) }</span>
+					</li>
+				}
+			</ul>
+			<div class="flex justify-between gap-3 pt-2 border-t border-zinc-800 font-semibold">
+				<span>The new transaction</span>
+				<span class="sensitive tabular-nums">{ p.Acc.Format(p.Amount) }</span>
+			</div>
+			<div class="flex justify-between gap-3 text-sm text-zinc-400">
+				<span>Left on this one</span>
+				<span class="sensitive tabular-nums">{ p.Acc.Format(p.Left) }</span>
+			</div>
+		</div>
+	}
+}
+
+// txDetailsParts is a purchase's sub transactions in its details: each one
+// opening its details, then what it counts itself.
+templ txDetailsParts(tx *models.Transaction) {
+	@txDetailsSection(fmt.Sprintf("Separated items (%d)", len(tx.Subs))) {
+		for i := range tx.Subs {
+			@txDetailsMini(&tx.Subs[i])
+		}
+		<div class="flex items-center justify-between gap-3 px-3 text-sm text-zinc-400">
+			<span class="min-w-0 truncate">
+				Left here
+				if tx.Category != nil && tx.Category.Name != "" {
+					{ " · " + tx.Category.Name }
+				}
+			</span>
+			<span class="sensitive tabular-nums">{ tx.Account.Currency.Format(tx.AnalysisAmount()) }</span>
+		</div>
+		if tx.CanHaveSubs() && hasSplitItems(tx.Items) {
+			<button
+				type="button"
+				hx-get={ txSubURL(tx.ID) }
+				hx-target="#txd-panel"
+				hx-swap="innerHTML"
+				class="txd-action justify-self-start"
+			>
+				@icons.Basket("14")
+				Move more items
+			</button>
+		}
+	}
+}
+
+// txDetailsParent is a sub transaction's purchase in its details.
+templ txDetailsParent(tx *models.Transaction) {
+	if p := tx.Parent; p != nil {
+		@txDetailsSection("Part of") {
+			@txDetailsMini(p)
+			<p class="px-3 text-xs text-zinc-500">
+				Its items were moved out of this purchase. Its account and date follow the purchase, its amount its items; merge it back to undo.
+			</p>
+			<button
+				type="button"
+				hx-delete={ txPathURL(tx.ID) }
+				hx-confirm="Merge it back into its purchase? Its items go back; its tags, note and windows go."
+				hx-target="#tx-list"
+				hx-swap="outerHTML"
+				@htmx:after-request={ fmt.Sprintf("$event.detail.successful && panel(%q)", txDetailsURL(p.ID)) }
+				hx-disabled-elt="this"
+				class="txd-action justify-self-start busy-swap"
+			>
+				@icons.Merge("14")
+				Merge back
+			</button>
+		}
+	}
+}
+
+// SubEditFD is a sub transaction's edit form: only what's its own.
+type SubEditFD struct {
+	CategoryID, CounterpartyID string
+	Description, Tags          string
+	TagSuggestions             []string
+	Error                      string
+}
+
+// SubEditFDOf is the edit form of the sub transaction tx.
+func SubEditFDOf(tx *models.Transaction, suggestions []string) SubEditFD {
+	fd := SubEditFD{Description: tx.Description, TagSuggestions: suggestions}
+	if tx.Category != nil {
+		fd.CategoryID = tx.Category.ID
+	}
+	if tx.Counterparty != nil {
+		fd.CounterpartyID = tx.Counterparty.ID
+	}
+	names := make([]string, len(tx.Tags))
+	for i, t := range tx.Tags {
+		names[i] = t.Name
+	}
+	fd.Tags = strings.Join(names, ", ")
+	return fd
+}
+
+// SubEditDrawer is a sub transaction's edit form opened right in the
+// drawer.
+templ SubEditDrawer(tx *models.Transaction, fd SubEditFD, cats []models.Category, cps []models.Counterparty) {
+	@txDrawer() {
+		@SubEditPanel(tx, fd, cats, cps, TxEditFromRow)
+	}
+}
+
+// SubEditPanel edits a sub transaction: its kind, amount, account and date
+// are its purchase's and its items', so only the rest.
+templ SubEditPanel(tx *models.Transaction, fd SubEditFD, cats []models.Category, cps []models.Counterparty, from string) {
+	{{ id := tx.ID }}
+	@form.DrawerForm(form.DrawerFormProps{
+		Title: "Edit separated items", Method: "put", URL: txPathURL(tx.ID),
+		Submit: "Save changes", Target: "#txd-panel", Swap: "innerHTML", CancelClick: "cancel()",
+		Class: "tx-form",
+		Attrs: templ.Attributes{"x-init": fmt.Sprintf("show(%q, 'edit', %q)", tx.ID, from)},
+	}) {
+		<input type="hidden" name="from" value={ from }/>
+		<p class="text-sm text-zinc-400">
+			<span class="sensitive tabular-nums">{ tx.ViewAmount() }</span>
+			{ " · " + tx.Account.Name + " · " + formatTxDay(tx.ScheduledTo) }
+			<span class="block text-xs text-zinc-500">The amount is its items', the account and date its purchase's.</span>
+		</p>
+		if fd.Error != "" {
+			<p class="text-sm text-red-400" role="alert">{ fd.Error }</p>
+		}
+		@form.Field("Category", "category_id", id, icons.Tag("15"), "") {
+			@form.Combobox(form.ComboboxProps{
+				Name: "category_id", ID: id, Label: "Category", Placeholder: "Select Category",
+				Options:  categoryComboOptions(getCategoriesOfKinds(cats, models.ExpenseTxKind)),
+				Data:     form.FDInput{Value: fd.CategoryID}, Nullable: true, Searchable: true,
+				CreateURL: categoryCreateURL(models.ExpenseTxKind),
+			})
+		}
+		@form.Field("Counterparty", "counterparty_id", id, icons.User("15"), "") {
+			@form.Combobox(form.ComboboxProps{
+				Name: "counterparty_id", ID: id, Label: "Counterparty", Placeholder: "Select Counterparty",
+				Options:   counterpartyComboOptions(cps, fd.CounterpartyID),
+				Data:      form.FDInput{Value: fd.CounterpartyID}, Nullable: true, Searchable: true,
+				CreateURL: "/counterparties/quick",
+			})
+		}
+		@form.Field("Description", "description", id, icons.StickyNote("15"), "") {
+			<input type="text" id={ "description-" + id } name="description" value={ fd.Description } maxlength="500" autocomplete="off" dir="auto" class="input-field"/>
+		}
+		@form.Field("Tags", "tags", id, icons.Tag("15"), "") {
+			@form.TagsInputSuggest("tags", "e.g. Dubai trip, Wedding", id, form.FDInput{Value: fd.Tags}, fd.TagSuggestions)
+		}
+	}
+}
+
+func txPathURL(id string) string {
+	return "/transactions/" + url.PathEscape(id)
+}
+
+// txSubChips are a row's chips about separated items: a purchase's (opening
+// them when nested under it) or a separated transaction's, opening its
+// purchase.
+templ txSubChips(tx *models.Transaction) {
+	if len(tx.Subs) > 0 {
+		<button
+			type="button"
+			@click="openSubs = !openSubs"
+			:aria-expanded="openSubs"
+			title="Show the items counted apart"
+			class="chip cursor-pointer bg-violet-400/10 text-violet-300 transition-colors hover:bg-violet-400/20"
+		>
+			@icons.Basket("12")
+			{ subsLabel(len(tx.Subs)) }
+			@icons.ChevronDown("12", &templ.Attributes{":class": "openSubs && 'rotate-180'", "class": "transition-transform"})
+		</button>
+	} else if tx.HasSubs() {
+		<span class="chip bg-violet-400/10 text-violet-300" title="Some of its items are counted apart, as transactions of their own">
+			@icons.Basket("12")
+			{ subsLabel(tx.SubsCount) }
+		</span>
+	}
+	if tx.IsSub() {
+		<button
+			type="button"
+			@click={ fmt.Sprintf("openDetails(%q)", tx.ParentID) }
+			title="Items moved out of a purchase: open it"
+			class="chip cursor-pointer bg-violet-400/10 text-violet-300 transition-colors hover:bg-violet-400/20"
+		>
+			@icons.Basket("12")
+			Part of a purchase
+		</button>
+	}
+}
+
+func subsLabel(n int) string {
+	if n == 1 {
+		return "1 separated"
+	}
+	return strconv.Itoa(n) + " separated"
+}
+
+// subsBreakdown is a purchase's separated items under it, then what it
+// counts itself.
+templ subsBreakdown(tx *models.Transaction, def *models.Currency) {
+	{{ hide := txSalaryLike(ctx, tx) }}
+	<div x-cloak x-show="openSubs" x-transition class="ml-6 md:ml-16 mt-2 grid grid-cols-1 gap-2 border-l-2 border-violet-400/20 pl-4">
+		for i := range tx.Subs {
+			@subRow(&tx.Subs[i], def)
+		}
+		<div class="flex justify-between gap-3 px-4 text-sm text-zinc-400">
+			<span class="min-w-0 truncate">
+				Left here
+				if tx.Category != nil && tx.Category.Name != "" {
+					{ " · " + tx.Category.Name }
+				}
+			</span>
+			<span class={ "tabular-nums", templ.KV("sensitive", hide) }>{ "-" + tx.Account.Currency.Format(tx.NetAmount() - tx.SubsTotal) }</span>
+		</div>
+	</div>
+}
+
+// subRow is a separated transaction nested under its purchase.
+templ subRow(tx *models.Transaction, def *models.Currency) {
+	{{ v := newTxView(ctx, tx) }}
+	<div
+		{ txRowAttrs(tx, &v)... }
+		hx-target="this"
+		hx-swap="outerHTML"
+		class="relative"
+		x-data="txRow"
+	>
+		@components.EntryMenuAt("openMenu", txMenuSmall, getSubMenuItems(tx))
+		<div
+			data-tx-row
+			data-details={ tx.ID }
+			tabindex="0"
+			class="relative flex items-center gap-3 px-4 py-2 rounded-xl bg-tx-row cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+		>
+			@txSelTile(true) {
+				<div class="grid place-items-center shrink-0 w-9 h-9 rounded-lg bg-violet-400/10 text-violet-300">
+					@icons.Basket("18")
+				</div>
+			}
+			<div class="flex-1 min-w-0">
+				<p class="truncate">{ v.title }</p>
+				<div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+					if tx.ForOthers {
+						<span class="chip max-w-48 bg-pink-400/10 text-pink-300">
+							@icons.Users("12")
+							<span class="truncate">{ tx.ForOthersLabel() }</span>
+						</span>
+					}
+					@txCategoryChip(tx)
+					for i := range tx.Tags {
+						@txTagChip(&tx.Tags[i])
+					}
+				</div>
+			</div>
+			<div class={ "shrink-0 text-right tabular-nums", templ.KV("sensitive", v.sensitive) }>
+				if v.original != "" {
+					<p class="text-xs text-zinc-500 line-through">{ v.original }</p>
+				}
+				<p class="font-semibold">{ v.amount }</p>
+				{{ conv := txConverted(tx, def) }}
+				if conv != "" {
+					<p class="text-xs text-zinc-500">{ conv }</p>
+				}
+			</div>
+			@components.EntryMenuTrigger("openMenu", "Separated items' actions")
+		</div>
+		if tx.NeedsReview {
+			@txReviewStrip(tx)
+		}
+	</div>
+}

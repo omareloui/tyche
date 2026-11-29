@@ -233,15 +233,25 @@ func (h Handler) AddTxItem(w http.ResponseWriter, r *http.Request) (templ.Compon
 	if err != nil {
 		return nil, err
 	}
+	if tx.IsSub() {
+		return nil, resperr.New(http.StatusUnprocessableEntity, models.ErrSubLines.Error())
+	}
 	it, fd := parseTxItemFD(r)
 	if !h.validateTxItem(it, fd) {
 		return h.txItemsAnswer(w, r, tx.ID, fd, nil)
 	}
 	it.Currency = models.TxItemsCurrency(tx.Items, nil)
+	if len(tx.Items) == 0 && len(tx.Subs) > 0 {
+		// Every line of the purchase is in one currency.
+		it.Currency = models.TxItemsCurrency(tx.Subs[0].Items, nil)
+	}
 	items := append(tx.Items, *it)
 	models.NormalizeTxItems(items, models.TxItemsCurrency(items, &tx.Account.Currency))
 	*it = items[len(items)-1]
 	if err := h.repo.AddTxItem(r.Context(), tx.ID, it); err != nil {
+		if msg := subRefusal(err); msg != "" {
+			return nil, resperr.New(http.StatusUnprocessableEntity, msg)
+		}
 		logger.FromCtx(r.Context()).Error("adding a line", zap.Error(err))
 		return nil, err
 	}
@@ -254,9 +264,15 @@ func (h Handler) DeleteTxItem(w http.ResponseWriter, r *http.Request) (templ.Com
 	if err != nil {
 		return nil, err
 	}
+	if tx.IsSub() {
+		return nil, resperr.New(http.StatusUnprocessableEntity, models.ErrSubLines.Error())
+	}
 	err = h.repo.DeleteTxItem(r.Context(), tx.ID, r.PathValue("itemID"))
 	if errors.Is(err, repository.ErrItemNotFound) {
 		return nil, resperr.New(http.StatusNotFound, "Line not found")
+	}
+	if msg := subRefusal(err); msg != "" {
+		return nil, resperr.New(http.StatusUnprocessableEntity, msg)
 	}
 	if err != nil {
 		return nil, err
@@ -294,6 +310,9 @@ func (h Handler) UpdateTxItem(w http.ResponseWriter, r *http.Request) (templ.Com
 	if err != nil {
 		return nil, err
 	}
+	if tx.IsSub() {
+		return nil, resperr.New(http.StatusUnprocessableEntity, models.ErrSubLines.Error())
+	}
 	items, fd, err := h.editedItems(r, tx.Items, &tx.Account.Currency)
 	if err != nil {
 		return nil, err
@@ -302,6 +321,9 @@ func (h Handler) UpdateTxItem(w http.ResponseWriter, r *http.Request) (templ.Com
 		return h.txItemsAnswer(w, r, tx.ID, fd, nil)
 	}
 	if err := h.repo.SetTxItems(r.Context(), tx.ID, items, ""); err != nil {
+		if msg := subRefusal(err); msg != "" {
+			return nil, resperr.New(http.StatusUnprocessableEntity, msg)
+		}
 		logger.FromCtx(r.Context()).Error("editing a line", zap.Error(err))
 		return nil, err
 	}

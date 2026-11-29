@@ -19,7 +19,8 @@ INSERT INTO transactions (
     original_amount,
     original_currency,
     fx_fee,
-    historical
+    historical,
+    parent_id
 )
 VALUES (
     sqlc.arg(id),
@@ -43,7 +44,8 @@ VALUES (
     IIF(sqlc.arg(kind) = 1 OR sqlc.arg(kind) = 2 OR sqlc.arg(kind) = 5, sqlc.narg(original_amount), NULL),
     IIF(sqlc.arg(kind) = 1 OR sqlc.arg(kind) = 2 OR sqlc.arg(kind) = 5, sqlc.narg(original_currency), NULL),
     IIF(sqlc.arg(kind) = 1, sqlc.narg(fx_fee), NULL),
-    sqlc.arg(historical)
+    sqlc.arg(historical),
+    sqlc.narg(parent_id)
 );
 
 -- name: GetTransactions :many
@@ -98,7 +100,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -119,6 +127,9 @@ LEFT JOIN currencies AS gc ON g.currency_id = gc.id
 WHERE
     t.reimburses_id IS NULL
     AND NOT (t.transfer_pair_id IS NOT NULL AND t.kind = 2)
+    -- Sub transactions come nested under their parent (GetSubTransactionsOfMany)
+    -- unless the filter can tell them apart (models.TxFilter.NestsSubs).
+    AND (t.parent_id IS NULL OR NOT CAST(sqlc.arg(nest_subs) AS BOOLEAN))
     -- A debt for something bought for the user comes nested under its expense
     -- (GetBoughtByOfMany), unless filtering by an account its expense isn't in.
     AND (t.bought_for_id IS NULL OR (sqlc.narg(account_id) IS NOT NULL AND NOT EXISTS (
@@ -236,11 +247,15 @@ LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 SELECT
     sqlc.embed(c),
     CAST(t.fulfilled_at IS NOT NULL AS BOOLEAN) AS fulfilled,
-    COUNT(*) AS count,
+    -- The rows the list shows (nested sub transactions aren't), while the
+    -- sums are of every row: a sub counts on its own, its parent net of it.
+    CAST(TOTAL(IIF(t.parent_id IS NULL OR NOT CAST(sqlc.arg(nest_subs) AS BOOLEAN), 1, 0)) AS INTEGER) AS count,
     CAST(TOTAL(IIF(t.kind = 2 AND t.transfer_pair_id IS NULL, t.amount, 0)) AS FLOAT) AS income,
     CAST(TOTAL(CASE WHEN t.transfer_pair_id IS NOT NULL OR t.for_others THEN 0 ELSE CASE t.kind
         WHEN 1 THEN t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         )
         WHEN 5 THEN -t.amount
         ELSE 0
@@ -443,7 +458,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -547,6 +568,8 @@ SELECT
         t.kind = 1,
         t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         ),
         -t.amount
     )) AS total
@@ -597,6 +620,8 @@ SELECT
         t.kind = 1,
         t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         ),
         -t.amount
     )) AS FLOAT) AS total
@@ -691,7 +716,10 @@ WHERE id = sqlc.arg(id);
 -- account (its purchase) nor a deleted one.
 SELECT
     t.id,
-    t.amount,
+    -- What's the expense's own: its sub transactions are reimbursed apart.
+    CAST(t.amount - (
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS amount,
     t.description,
     t.scheduled_to,
     a.name AS account_name,
@@ -736,6 +764,8 @@ WHERE
     AND t.amount - (
         SELECT TOTAL(rt.amount) FROM transactions AS rt
         WHERE rt.reimburses_id = t.id AND rt.fulfilled_at IS NOT NULL
+    ) - (
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
     ) >= CAST(sqlc.arg(min_left) AS FLOAT)
 ORDER BY t.scheduled_to DESC, t.created_at DESC
 LIMIT 50;
@@ -811,7 +841,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -881,7 +917,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -982,7 +1024,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -1054,7 +1102,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -1136,7 +1190,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -1187,7 +1247,9 @@ JOIN currencies AS cur ON a.currency_id = cur.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
 LEFT JOIN categories AS cat ON t.category_id = cat.id
 WHERE
-    t.kind = 1
+    -- Sub transactions move no money (see sub_transactions.sql).
+    t.parent_id IS NULL
+    AND t.kind = 1
     AND a.kind_id NOT IN (SELECT id FROM account_kinds WHERE enum = 6) -- models.AccKindGoal
     AND a.deleted_at IS NULL
     AND t.transfer_pair_id IS NULL
@@ -1258,7 +1320,13 @@ SELECT
     ), '') AS TEXT) AS quick_add_text,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total
 FROM transactions AS t
 LEFT JOIN accounts AS a ON t.account_id = a.id
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
@@ -1273,7 +1341,10 @@ LEFT JOIN categories AS cat ON t.category_id = cat.id
 LEFT JOIN goals AS g ON g.id IN (a.goal_id, ta.goal_id) OR g.id = t.loan_goal_id
 LEFT JOIN currencies AS gc ON g.currency_id = gc.id
 WHERE
-    t.kind = sqlc.arg(kind)
+    -- Sub transactions move no money (see sub_transactions.sql).
+    t.parent_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM transactions AS st WHERE st.parent_id = t.id)
+    AND t.kind = sqlc.arg(kind)
     AND t.account_id != sqlc.arg(account_id)
     AND t.id != sqlc.arg(id)
     AND t.transfer_pair_id IS NULL
@@ -1296,7 +1367,10 @@ SELECT t.id
 FROM transactions AS t
 LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
 WHERE
-    t.kind IN (1, 2)
+    -- Sub transactions move no money (see sub_transactions.sql).
+    t.parent_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM transactions AS st WHERE st.parent_id = t.id)
+    AND t.kind IN (1, 2)
     AND t.transfer_pair_id IS NULL
     AND t.reimburses_id IS NULL
     AND t.fulfilled_at IS NOT NULL
@@ -1330,6 +1404,8 @@ SELECT
     CAST(TOTAL(CASE t.kind
         WHEN 1 THEN t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         )
         WHEN 5 THEN -t.amount
         ELSE 0
@@ -1363,9 +1439,13 @@ SELECT
         t.kind = 1,
         t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         ),
         -t.amount
-    ) AS FLOAT) AS amount
+    ) AS FLOAT) AS amount,
+    -- A sub transaction is part of a charge (its parent), not one.
+    CAST(t.parent_id IS NOT NULL AS BOOLEAN) AS is_sub
 FROM transactions AS t
 JOIN accounts AS a ON t.account_id = a.id
 JOIN currencies AS cur ON a.currency_id = cur.id
@@ -1391,6 +1471,8 @@ SELECT
         t.kind = 1,
         t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         ),
         -t.amount
     )) AS FLOAT) AS total
@@ -1418,6 +1500,8 @@ SELECT
         t.kind = 1,
         t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         ),
         -t.amount
     )) AS FLOAT) AS total

@@ -131,7 +131,10 @@ SELECT
     t.warranty_until AS tx_warranty_until,
     t.id AS transaction_id,
     t.scheduled_to,
-    t.amount,
+    -- A parent's own lines stand for its amount less its sub transactions'.
+    CAST(t.amount - (
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS amount,
     CAST((
         SELECT TOTAL(lt.total) FROM transaction_items AS lt
         WHERE lt.transaction_id = t.id AND (lt.kind = 0 OR NOT lt.included)
@@ -172,7 +175,10 @@ SELECT
     ti.currency_id AS lines_currency_id,
     t.id AS transaction_id,
     t.scheduled_to,
-    t.amount,
+    -- A parent's own lines stand for its amount less its sub transactions'.
+    CAST(t.amount - (
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS amount,
     CAST((
         SELECT TOTAL(lt.total) FROM transaction_items AS lt
         WHERE lt.transaction_id = t.id AND (lt.kind = 0 OR NOT lt.included)

@@ -185,7 +185,9 @@ FROM (
         END AS effect
     FROM transactions AS t
     WHERE
-        (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
+        -- Sub transactions move no money (see sub_transactions.sql).
+        t.parent_id IS NULL
+        AND (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
         AND (
             (t.fulfilled_at IS NOT NULL AND JULIANDAY(t.fulfilled_at) >= JULIANDAY(sqlc.arg(since)))
             OR (t.fulfilled_at IS NULL AND JULIANDAY(t.scheduled_to) < JULIANDAY(sqlc.arg(until)))
@@ -274,7 +276,9 @@ FROM (
         END AS effect
     FROM transactions AS t
     WHERE
-        (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
+        -- Sub transactions move no money (see sub_transactions.sql).
+        t.parent_id IS NULL
+        AND (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
         AND t.fulfilled_at IS NOT NULL
         AND JULIANDAY(t.scheduled_to) >= JULIANDAY(sqlc.arg(since))
 ) AS e
@@ -299,7 +303,9 @@ FROM (
         END AS effect
     FROM transactions AS t
     WHERE
-        (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
+        -- Sub transactions move no money (see sub_transactions.sql).
+        t.parent_id IS NULL
+        AND (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
         AND t.fulfilled_at IS NULL
         AND JULIANDAY(t.scheduled_to) < JULIANDAY(sqlc.arg(until))
 ) AS e
@@ -322,7 +328,9 @@ FROM (
         IIF(t.kind IN (2, 5, 6), t.amount, -t.amount) AS effect
     FROM transactions AS t
     WHERE
-        t.fulfilled_at IS NOT NULL
+        -- Sub transactions move no money (see sub_transactions.sql).
+        t.parent_id IS NULL
+        AND t.fulfilled_at IS NOT NULL
         AND JULIANDAY(t.scheduled_to) >= JULIANDAY(sqlc.arg(since))
     UNION ALL
     SELECT
@@ -331,7 +339,9 @@ FROM (
         COALESCE(t.to_amount, t.amount) AS effect
     FROM transactions AS t
     WHERE
-        t.kind IN (3, 4)
+        -- Sub transactions move no money (see sub_transactions.sql).
+        t.parent_id IS NULL
+        AND t.kind IN (3, 4)
         AND t.to_account_id IS NOT NULL
         AND t.fulfilled_at IS NOT NULL
         AND JULIANDAY(t.scheduled_to) >= JULIANDAY(sqlc.arg(since))
@@ -354,7 +364,9 @@ FROM (
         IIF(t.kind IN (2, 5, 6), t.amount, -t.amount) AS effect
     FROM transactions AS t
     WHERE
-        t.fulfilled_at IS NULL
+        -- Sub transactions move no money (see sub_transactions.sql).
+        t.parent_id IS NULL
+        AND t.fulfilled_at IS NULL
         AND JULIANDAY(t.scheduled_to) < JULIANDAY(sqlc.arg(until))
     UNION ALL
     SELECT
@@ -363,7 +375,9 @@ FROM (
         COALESCE(t.to_amount, t.amount) AS effect
     FROM transactions AS t
     WHERE
-        t.kind IN (3, 4)
+        -- Sub transactions move no money (see sub_transactions.sql).
+        t.parent_id IS NULL
+        AND t.kind IN (3, 4)
         AND t.to_account_id IS NOT NULL
         AND t.fulfilled_at IS NULL
         AND JULIANDAY(t.scheduled_to) < JULIANDAY(sqlc.arg(until))
@@ -380,7 +394,9 @@ SELECT
     CAST(IFNULL(MAX(t.scheduled_to), '') AS TEXT) AS last_at
 FROM transactions AS t
 WHERE
-    (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
+    -- Sub transactions move no money (see sub_transactions.sql).
+    t.parent_id IS NULL
+    AND (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
     AND t.fulfilled_at IS NOT NULL;
 
 -- name: SetAccountNote :exec
@@ -435,6 +451,8 @@ LEFT JOIN transactions AS p ON t.transfer_pair_id = p.id
 LEFT JOIN accounts AS pa ON p.account_id = pa.id
 LEFT JOIN currencies AS pc ON pa.currency_id = pc.id
 WHERE
-    t.fulfilled_at IS NOT NULL
+    -- Sub transactions move no money (see sub_transactions.sql).
+    t.parent_id IS NULL
+    AND t.fulfilled_at IS NOT NULL
     AND (a.currency_id != sqlc.arg(def_currency_id) OR (ta.id IS NOT NULL AND ta.currency_id != sqlc.arg(def_currency_id)))
 ORDER BY t.scheduled_to, t.created_at, t.id;

@@ -312,6 +312,9 @@ func (h Handler) GetEditTransaction(w http.ResponseWriter, r *http.Request) (tem
 	if tx.IsLocked() {
 		return nil, errTxLocked
 	}
+	if tx.IsSub() {
+		return h.getEditSub(r, tx)
+	}
 
 	accs, knds, cats, cps, err := h.getTxDeps(r.Context())
 	if err != nil {
@@ -346,6 +349,14 @@ func (h Handler) EditTransaction(w http.ResponseWriter, r *http.Request) (templ.
 	}
 
 	l := logger.FromCtx(r.Context())
+
+	// A sub transaction's form has only what's its own.
+	if old, err := h.repo.GetTransaction(r.Context(), id); err == nil && old.IsSub() {
+		if old.IsLocked() {
+			return nil, errTxLocked
+		}
+		return h.editSub(w, r, old)
+	}
 
 	tx, err := h.mapFDToTransaction(r, r.FormValue("is_recurrent") != "")
 	if err != nil {
@@ -428,6 +439,10 @@ func (h Handler) FulfillTransaction(w http.ResponseWriter, r *http.Request) (tem
 	if err != nil {
 		l.Error("fetching transaction", zap.Error(err))
 		return nil, err
+	}
+
+	if tx.IsSub() {
+		return nil, resperr.New(http.StatusUnprocessableEntity, models.ErrSubFollows.Error())
 	}
 
 	tx.FulfilledAt = time.Now()
@@ -573,6 +588,10 @@ func (h Handler) DuplicateTransaction(w http.ResponseWriter, r *http.Request) (t
 	if tx.IsLocked() {
 		return nil, errTxLocked
 	}
+	asRefund := r.URL.Query().Get("as") == "refund" && tx.Kind == models.ExpenseTxKind
+	if tx.IsSub() && !asRefund {
+		return nil, resperr.New(http.StatusUnprocessableEntity, "A separated transaction is part of a purchase: duplicate the purchase instead.")
+	}
 
 	accs, knds, cats, cps, err := h.getTxDeps(r.Context())
 	if err != nil {
@@ -580,15 +599,25 @@ func (h Handler) DuplicateTransaction(w http.ResponseWriter, r *http.Request) (t
 	}
 
 	dup := *tx
+	// The copy is a purchase of its own, its lines all of the original's.
+	dup.ParentID, dup.Parent, dup.Subs, dup.SubsCount, dup.SubsTotal = "", nil, nil, 0, 0
+	items := tx.Items
+	if tx.HasSubs() {
+		subLines := make([][]models.TxItem, len(tx.Subs))
+		for i := range tx.Subs {
+			subLines[i] = tx.Subs[i].Items
+		}
+		items = models.FlattenSubs(tx.Items, subLines, models.TxItemsCurrency(tx.Items, &tx.Account.Currency))
+	}
 	dup.ScheduledTo = time.Now()
 	dup.FulfilledAt = time.Time{}
 	dup.RecurrentTx = nil
-	dup.Items = models.CopyTxItems(tx.Items)
+	dup.Items = models.CopyTxItems(items)
 	dup.Receipt, dup.ReceiptID = nil, ""
 	// The copy is another purchase, with windows of its own.
 	dup.ReturnUntil, dup.WarrantyUntil, dup.ReturnedAt = nil, nil, nil
 	// ?as=refund: the purchase's refund (it was returned), at today.
-	if r.URL.Query().Get("as") == "refund" && tx.Kind == models.ExpenseTxKind {
+	if asRefund {
 		dup.Kind = models.RefundTxKind
 		dup.Items, dup.Note, dup.Wishes = nil, "", nil
 		dup.ScheduledTo = h.userToday(r.Context())

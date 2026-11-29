@@ -96,6 +96,10 @@ type TxItem struct {
 	// WarrantyUntil is the item line's own warranty's last day, else its
 	// transaction's applies (EffectiveWarranty); never a charge's.
 	WarrantyUntil *time.Time `validate:"-"`
+	// OriginID is, on a sub transaction's line, the parent's line it came
+	// from (a part of its units, a rated charge's share), so moving it back
+	// merges into it (see sub_transactions.go).
+	OriginID string `validate:"-"`
 }
 
 // Label is its name, else its kind's with the rate (e.g. "VAT 14%").
@@ -259,6 +263,7 @@ func CopyTxItems(items []TxItem) []TxItem {
 		it.SharedByAll, it.SharedWith, it.SplitMode = false, nil, ChargeSplitDefault
 		// So is a warranty: the copy is another purchase.
 		it.WarrantyUntil = nil
+		it.OriginID = ""
 		if it.Rate != nil {
 			r := *it.Rate
 			it.Rate = &r

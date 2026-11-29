@@ -113,7 +113,7 @@ func (r *Repository) syncReimbursementsOnUpdateWithTxn(qtx *queries.Queries, ctx
 				return err
 			}
 			l.Debug("cleared reimbursements", zap.String("id", tx.ID))
-		} else if oldTx.Reimbursed > tx.Amount+amountEpsilon {
+		} else if oldTx.Reimbursed > tx.Amount-oldTx.SubsTotal+amountEpsilon {
 			return reimbursedAmountError("lt_reimbursed", formatters.FormatAmount(oldTx.Reimbursed, oldTx.Account.Currency.Symbol))
 		}
 	}
@@ -140,7 +140,8 @@ func (r *Repository) syncReimbursementsOnUpdateWithTxn(qtx *queries.Queries, ctx
 		l.Error("querying reimbursed total", zap.Error(err), zap.String("id", oldTx.ReimbursesID))
 		return err
 	}
-	if left := expense.Transaction.Amount - reimbursed; tx.Amount > left+amountEpsilon {
+	// Its sub transactions are reimbursed apart.
+	if left := expense.Transaction.Amount - expense.SubsTotal - reimbursed; tx.Amount > left+amountEpsilon {
 		return reimbursedAmountError("gt_reimbursable", formatters.FormatAmount(left, expense.Currency.Symbol))
 	}
 	return nil

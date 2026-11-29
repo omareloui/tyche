@@ -161,7 +161,8 @@ templ TxDatePicker(tx *models.Transaction) {
 // TxAccountEditable tells the details can move the transaction to another
 // account: an expense, income or refund whose refs are editable.
 func TxAccountEditable(tx *models.Transaction) bool {
-	return TxRefsEditable(tx) && tx.ToAccount == nil
+	// A separated transaction's account is its purchase's.
+	return TxRefsEditable(tx) && tx.ToAccount == nil && !tx.IsSub()
 }
 
 // TxAccountOptions are the accounts the transaction can move to: the ones

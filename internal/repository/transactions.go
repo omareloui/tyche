@@ -92,6 +92,7 @@ func (r *Repository) createTransactionWithTxn(qtx *queries.Queries, ctx context.
 		OriginalCurrency: originalCurrencyArg(tx),
 		FxFee:            fxFeeArg(tx),
 		Historical:       tx.Historical,
+		ParentID:         sql.NullString{String: tx.ParentID, Valid: tx.ParentID != ""},
 	}); err != nil {
 		l.Error("create transaction", zap.Error(err), zap.String("id", tx.ID))
 		return err
@@ -209,6 +210,11 @@ func (r *Repository) GetTransactionsPage(ctx context.Context, f models.TxFilter,
 	if err := r.loadReimbursements(ctx, q, page.Upcoming, page.History); err != nil {
 		return nil, err
 	}
+	if base.NestSubs {
+		if err := r.loadSubs(ctx, q, page.Upcoming, page.History); err != nil {
+			return nil, err
+		}
+	}
 	if err := r.loadBoughtBy(ctx, q, page.Upcoming, page.History); err != nil {
 		return nil, err
 	}
@@ -257,7 +263,8 @@ func (r *Repository) GetTransactionsSummary(ctx context.Context, f models.TxFilt
 	r.setFilterToday(ctx, &f)
 	lp := txFilterParams(&f)
 	p := queries.GetTransactionsSummaryParams{
-		Q: lp.Q, Kind: lp.Kind, AccountID: lp.AccountID, CategoryID: lp.CategoryID,
+		NestSubs: lp.NestSubs,
+		Q:        lp.Q, Kind: lp.Kind, AccountID: lp.AccountID, CategoryID: lp.CategoryID,
 		CounterpartyID: lp.CounterpartyID, GoalID: lp.GoalID, ItemID: lp.ItemID, ImportID: lp.ImportID, TagID: lp.TagID, NeedsReview: lp.NeedsReview,
 		FromSms: lp.FromSms, FromImport: lp.FromImport, FromQuick: lp.FromQuick, HasReceipt: lp.HasReceipt, ForOthers: lp.ForOthers, HasNote: lp.HasNote, Foreign: lp.Foreign, Window: lp.Window, WindowToday: lp.WindowToday, FromDate: lp.FromDate, ToDate: lp.ToDate,
 		MinAmount: lp.MinAmount, MaxAmount: lp.MaxAmount,
@@ -312,7 +319,7 @@ func (r *Repository) setFilterToday(ctx context.Context, f *models.TxFilter) {
 
 // txFilterParams is the list query for the filter, all of it (no limit).
 func txFilterParams(f *models.TxFilter) queries.GetTransactionsParams {
-	p := queries.GetTransactionsParams{Lim: -1}
+	p := queries.GetTransactionsParams{Lim: -1, NestSubs: f.NestsSubs()}
 	if f.Q != "" {
 		p.Q = strings.ToLower(f.Q)
 	}
@@ -549,6 +556,32 @@ func (r *Repository) GetTransaction(ctx context.Context, id string) (*models.Tra
 		}
 		tx.TransferPair = txs[0].TransferPair
 	}
+
+	if tx.HasSubs() {
+		if err := r.loadSubs(ctx, q, one); err != nil {
+			return nil, err
+		}
+		tx.Subs = one[0].Subs
+		// Fetched alone it stands for the whole purchase, its subs with it.
+		tx.SubsNested = true
+		// Fetched alone, their lines too (e.g. to duplicate the purchase).
+		if err := loadTxItems(ctx, q, tx.Subs); err != nil {
+			return nil, err
+		}
+	}
+	if tx.IsSub() {
+		row, err := q.GetTransaction(ctx, tx.ParentID)
+		if err != nil {
+			l.Error("querying parent transaction", zap.Error(err), zap.String("id", id))
+			return nil, err
+		}
+		parent := []models.Transaction{*dbTransactionRowToTransaction(&row)}
+		parent[0].SubsNested = true
+		if err := loadTxItems(ctx, q, parent); err != nil {
+			return nil, err
+		}
+		tx.Parent = &parent[0]
+	}
 	return tx, nil
 }
 
@@ -559,7 +592,7 @@ func (r *Repository) DeleteTransaction(ctx context.Context, tx *models.Transacti
 // DeleteTransactions deletes txs at once, all or none.
 func (r *Repository) DeleteTransactions(ctx context.Context, txs []*models.Transaction) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
-		for _, tx := range txs {
+		for _, tx := range dropCascadedSubs(txs) {
 			if err := r.deleteTransactionWithTxn(ctx, qtx, tx); err != nil {
 				return err
 			}
@@ -572,6 +605,10 @@ func (r *Repository) DeleteTransactions(ctx context.Context, txs []*models.Trans
 // fulfilled.
 func (r *Repository) deleteTransactionWithTxn(ctx context.Context, qtx *queries.Queries, tx *models.Transaction) error {
 	l := logger.FromCtx(ctx)
+	if tx.IsSub() {
+		// Part of a purchase: its lines go back to it.
+		return r.mergeSubBackWithTxn(ctx, qtx, tx.ID)
+	}
 	if tx.MatchedPayback != nil && tx.ReimbursesID != "" {
 		// A payment deleted: what it paid back is pending again.
 		if err := r.unlinkReimbursementWithTxn(ctx, qtx, tx.ID); err != nil {
@@ -656,6 +693,19 @@ func (r *Repository) updateTransactionWithTxn(ctx context.Context, qtx *queries.
 	l := logger.FromCtx(ctx)
 	// Fixed at import: an edit never makes past data move the balance.
 	tx.Historical = oldTx.Historical
+	if oldTx.IsSub() {
+		// Its amount is its lines', the rest its parent's.
+		models.LockSubFields(oldTx, tx)
+	} else if tx.ReceiptID != "" {
+		// A new scan's lines would count the moved ones again.
+		has, err := hasSubsWithTxn(ctx, qtx, tx.ID)
+		if err != nil {
+			return err
+		}
+		if has {
+			return subsFieldError("Amount", "rescan_subs", "")
+		}
+	}
 
 	var catID, cpID, toAccID sql.NullString
 
@@ -718,7 +768,12 @@ func (r *Repository) updateTransactionWithTxn(ctx context.Context, qtx *queries.
 		}
 	}
 
-	return nil
+	if tx.IsSub() {
+		// A new category or counterparty may change nothing of its parent's,
+		// but its reimbursements must still fit.
+		return r.resyncSubsWithTxn(ctx, qtx, tx.ParentID)
+	}
+	return r.syncSubsOnUpdateWithTxn(ctx, qtx, oldTx, tx)
 }
 
 // ErrTxNotHistorical is marking past data a transaction that can't be
@@ -749,11 +804,18 @@ func (r *Repository) SetTransactionHistorical(ctx context.Context, id string, on
 			return err
 		}
 		tx.Historical = on
-		return r.applyTxToAccountWithTxn(qtx, ctx, tx)
+		if err := r.applyTxToAccountWithTxn(qtx, ctx, tx); err != nil {
+			return err
+		}
+		// Its sub transactions mirror it.
+		return r.resyncSubsWithTxn(ctx, qtx, id)
 	})
 }
 
 func (r *Repository) FulfillTransaction(ctx context.Context, tx *models.Transaction) error {
+	if tx.IsSub() {
+		return models.ErrSubFollows
+	}
 	return r.transact(ctx, func(qtx *queries.Queries) error {
 		l := logger.FromCtx(ctx)
 		if err := qtx.FulfillTransaction(ctx, tx.ID); err != nil {
@@ -823,6 +885,7 @@ func dbTransactionToTransaction(
 		TransferPairID: dbTx.TransferPairID.String,
 		BoughtForID:    dbTx.BoughtForID.String,
 		ForOthers:      dbTx.ForOthers,
+		ParentID:       dbTx.ParentID.String,
 		RecurrentTxID:  dbTx.RecurrentID.String,
 		LoanGoalID:     dbTx.LoanGoalID.String,
 		FromImport:     dbTx.ImportID.Valid,
@@ -873,7 +936,7 @@ func dbTransactionToTransaction(
 	return &tx
 }
 
-func dbTransactionRowToTransaction[T queries.GetTransactionRow | queries.GetTransactionsRow | queries.GetReimbursementsOfManyRow | queries.GetTransferPairsOfManyRow | queries.GetTransferPairCandidatesRow | queries.GetBoughtByOfManyRow | queries.GetBoughtByCandidatesRow | queries.GetPaybackCandidatesRow](dbTx *T) *models.Transaction {
+func dbTransactionRowToTransaction[T queries.GetTransactionRow | queries.GetTransactionsRow | queries.GetReimbursementsOfManyRow | queries.GetTransferPairsOfManyRow | queries.GetTransferPairCandidatesRow | queries.GetBoughtByOfManyRow | queries.GetBoughtByCandidatesRow | queries.GetPaybackCandidatesRow | queries.GetSubTransactionsOfManyRow](dbTx *T) *models.Transaction {
 	_dbTx := queries.GetTransactionsRow(*dbTx)
 
 	var cp *queries.Counterparty
@@ -957,6 +1020,8 @@ func dbTransactionRowToTransaction[T queries.GetTransactionRow | queries.GetTran
 	tx.QuickAddText = _dbTx.QuickAddText
 	tx.FromSMS = tx.SMSBody != ""
 	tx.Reimbursed = _dbTx.Reimbursed
+	tx.SubsCount = int(_dbTx.SubsCount)
+	tx.SubsTotal = _dbTx.SubsTotal
 	return tx
 }
 

@@ -71,7 +71,7 @@ func ValidateTransferPair(out, in *Transaction) error {
 		if t.FulfilledAt.IsZero() {
 			return ErrTransferPairNotDone
 		}
-		if t.Goal != nil || t.IsReimbursement() || t.Reimbursed > 0 {
+		if t.Goal != nil || t.IsReimbursement() || t.Reimbursed > 0 || t.IsSub() || t.HasSubs() {
 			return ErrTransferPairLinked
 		}
 		if t.IsTransferLeg() {

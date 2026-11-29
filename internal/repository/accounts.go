@@ -364,8 +364,9 @@ func balanceFixDiff(ctx context.Context, qtx *queries.Queries, f models.BalanceF
 
 func (r *Repository) applyTxToAccountWithTxn(qtx *queries.Queries, ctx context.Context, tx *models.Transaction) error {
 	l := logger.FromCtx(ctx)
-	if tx.Historical {
-		// Past data: the balance already holds it.
+	if tx.Historical || tx.IsSub() {
+		// Past data: the balance already holds it. A sub transaction's
+		// money is its parent's.
 		return nil
 	}
 
@@ -402,7 +403,7 @@ func (r *Repository) applyTxToAccountWithTxn(qtx *queries.Queries, ctx context.C
 
 func (r *Repository) undoTxToAccountWithTxn(qtx *queries.Queries, ctx context.Context, tx *models.Transaction) error {
 	l := logger.FromCtx(ctx)
-	if tx.Historical {
+	if tx.Historical || tx.IsSub() {
 		return nil
 	}
 	if tx.Kind == models.TransferTxKind || tx.Kind == models.DebtTxKind {

@@ -1400,7 +1400,7 @@ document.addEventListener("alpine:init", () => {
       show(id, mode, from = null, form = null) {
         // A form answered with its errors keeps the values it was opened with;
         // the split's are saved on every change.
-        const opening = (mode === "edit" && this.mode !== "edit") || mode === "split";
+        const opening = (mode === "edit" && this.mode !== "edit") || mode === "split" || mode === "separate";
         // Back closes the drawer, or leaves the form opened from the details
         // (its own entry) for them.
         const root = this.drawerRoot();
@@ -1570,6 +1570,7 @@ document.addEventListener("alpine:init", () => {
     openReimbursements: false,
     openBoughtBy: false,
     openTransferPair: false,
+    openSubs: false,
     dx: 0,
     x0: null,
     y0: null,

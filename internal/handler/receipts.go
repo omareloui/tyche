@@ -432,6 +432,11 @@ func (h Handler) ScanReceiptIntoTx(w http.ResponseWriter, r *http.Request) (temp
 	if err != nil {
 		return nil, err
 	}
+	// Its lines would count the separated ones again (a separated
+	// transaction's lines are its amount).
+	if tx.IsSub() || tx.HasSubs() {
+		return nil, resperr.New(http.StatusUnprocessableEntity, models.ErrSubRescan.Error())
+	}
 	scan, err := h.scanReceipt(w, r)
 	if err != nil {
 		return nil, scanError(w, "#txd-scan-error-"+tx.ID, err)

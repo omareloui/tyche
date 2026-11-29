@@ -109,6 +109,21 @@ type Transaction struct {
 	// account's foreign currency fee took (see foreign.go).
 	Original *ForeignAmount
 	FxFee    float64
+	// ParentID is, on a sub transaction, the expense its lines were moved
+	// out of (see sub_transactions.go): it never moves a balance and
+	// mirrors its parent's account and dates. Parent is that expense, set
+	// when fetched alone.
+	ParentID string
+	Parent   *Transaction
+	// SubsCount and SubsTotal are, on a parent, how many sub transactions
+	// it has and their amounts' total; Subs are those, nested under it in
+	// lists and its details.
+	SubsCount int
+	SubsTotal float64
+	Subs      []Transaction
+	// SubsNested tells it was listed with its subs nested under it (its row
+	// then stands for the whole purchase), not as rows of their own.
+	SubsNested bool
 }
 
 type commonFieldsForTxAndRtx struct {
@@ -151,15 +166,16 @@ func (t *Transaction) NetAmount() float64 {
 }
 
 // AnalysisAmount is the amount every analysis (spending, income, charts) must
-// use: expenses count net of their reimbursements and the reimbursements
-// themselves count as 0, as they're already netted from their expense. Both
-// legs of a transfer pair count as 0, the money stays the user's, and so does
-// what the user bought for others.
+// use: expenses count net of their reimbursements and of their sub
+// transactions (counted on their own), and the reimbursements themselves
+// count as 0, as they're already netted from their expense. Both legs of a
+// transfer pair count as 0, the money stays the user's, and so does what the
+// user bought for others.
 func (t *Transaction) AnalysisAmount() float64 {
 	if t.IsReimbursement() || t.IsTransferLeg() || t.ForOthers {
 		return 0
 	}
-	return t.NetAmount()
+	return t.NetAmount() - t.SubsTotal
 }
 
 func (t *Transaction) ViewToAmount() string {
@@ -240,7 +256,7 @@ func (t *Transaction) CanHoldWishes() bool {
 // recurrent transaction's occurrence (those follow their schedule).
 func (t *Transaction) CanBeHistorical() bool {
 	return !t.FulfilledAt.IsZero() && !t.IsLocked() && t.Kind != AdjustmentTxKind &&
-		t.RecurrentTxID == "" && t.RecurrentTx == nil && !t.IsLoanPayment()
+		t.RecurrentTxID == "" && t.RecurrentTx == nil && !t.IsLoanPayment() && !t.IsSub()
 }
 
 func (t *Transaction) IsLocked() bool {

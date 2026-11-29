@@ -211,6 +211,9 @@ ORDER BY t.scheduled_to;
 SELECT t.*
 FROM transactions AS t
 WHERE t.account_id = sqlc.arg(account_id)
+    -- Neither a sub transaction nor a parent (a sub mirrors it).
+    AND t.parent_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM transactions AS st WHERE st.parent_id = t.id)
     AND t.recurrent_id IS NULL
     AND t.fulfilled_at IS NOT NULL
     AND t.scheduled_to >= sqlc.arg(since)

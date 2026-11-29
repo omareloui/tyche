@@ -16,7 +16,9 @@ SELECT
 FROM transactions AS t
 JOIN accounts AS a ON t.account_id = a.id
 WHERE
-    t.kind = 1
+    -- Sub transactions move no money (see sub_transactions.sql).
+    t.parent_id IS NULL
+    AND t.kind = 1
     AND t.counterparty_id IS NOT NULL
     AND t.recurrent_id IS NULL
     AND t.reimburses_id IS NULL

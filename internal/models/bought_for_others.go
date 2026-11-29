@@ -21,7 +21,7 @@ var (
 // someone (or is already).
 func (t *Transaction) CanBeForOthers() bool {
 	return t.Kind == ExpenseTxKind && !t.IsLocked() && t.Goal == nil &&
-		!t.IsTransferLeg() && !t.IsLoanPayment() && !t.IsReimbursement()
+		!t.IsTransferLeg() && !t.IsLoanPayment() && !t.IsReimbursement() && !t.HasSubs()
 }
 
 // ValidateForOthers checks the expense can be marked bought for someone.

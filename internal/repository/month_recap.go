@@ -194,6 +194,7 @@ func recapExpense(row queries.GetRecapExpensesRow) models.Transaction {
 		Kind:           models.ExpenseTxKind,
 		Amount:         row.Amount,
 		Reimbursed:     row.Reimbursed,
+		SubsTotal:      row.SubsTotal,
 		Description:    row.Description.String,
 		ScheduledTo:    row.ScheduledTo,
 		TransferPairID: row.TransferPairID.String,

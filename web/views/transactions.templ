@@ -1393,7 +1393,8 @@ templ TransferPairPicker(tx *models.Transaction, cands []models.Transaction, err
 func CanMatchRecurrent(tx *models.Transaction) bool {
 	return tx.FromSMS && tx.RecurrentTxID == "" && !tx.FulfilledAt.IsZero() &&
 		(tx.Kind == models.ExpenseTxKind || tx.Kind == models.IncomeTxKind) &&
-		!tx.IsTransferLeg() && !tx.IsReimbursement() && tx.Reimbursed == 0
+		!tx.IsTransferLeg() && !tx.IsReimbursement() && tx.Reimbursed == 0 &&
+		!tx.IsSub() && !tx.HasSubs()
 }
 
 // RecurrentMatchPicker matches an SMS transaction by hand with the scheduled

@@ -58,7 +58,8 @@ func (r *Repository) matchPaybackWithTxn(ctx context.Context, qtx *queries.Queri
 		l.Error("querying reimbursed total", zap.Error(err), zap.String("id", expenseID))
 		return err
 	}
-	if received+income.Transaction.Amount > expense.Transaction.Amount+amountEpsilon {
+	// Its sub transactions are reimbursed apart.
+	if received+income.Transaction.Amount > expense.Transaction.Amount-expense.SubsTotal+amountEpsilon {
 		return models.ErrReimbursementExceeds
 	}
 
@@ -172,7 +173,7 @@ func (r *Repository) unlinkReimbursementWithTxn(ctx context.Context, qtx *querie
 		return err
 	}
 	cur := &expense.Account.Currency
-	left := cur.Round(expense.Amount - reimbursed)
+	left := cur.Round(expense.Amount - expense.SubsTotal - reimbursed)
 
 	restored := 0
 	for _, p := range m.Paybacks {

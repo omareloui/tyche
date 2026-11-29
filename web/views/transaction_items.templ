@@ -566,7 +566,8 @@ func abs(v float64) float64 {
 templ txItemLine(it models.TxItem, cur *models.Currency, lineURL func(models.TxItem) string, owner *models.Transaction, edit *TxItemFD, subtotal float64) {
 	{{ editing := edit != nil && edit.ID == it.ID }}
 	{{ showWarranty := owner != nil && !it.Kind.IsCharge() && owner.Kind == models.ExpenseTxKind }}
-	{{ warrantyEditable := showWarranty && lineURL != nil && models.TxWindowsEditable(owner) }}
+	{{ sub := owner != nil && owner.IsSub() && !owner.IsLocked() }}
+	{{ warrantyEditable := showWarranty && (lineURL != nil || sub) && models.TxWindowsEditable(owner) }}
 	{{ d, _ := it.EffectiveWarranty(owner) }}
 	<li x-data={ fmt.Sprintf("{editing: %t, warranty: false}", editing) } class="min-w-0 rounded-xl bg-tx-row" data-tx-item-line>
 		<div x-show="!editing" x-cloak?={ editing } class="flex items-center gap-3 min-w-0 px-3 py-1.5">
@@ -635,6 +636,32 @@ templ txItemLine(it models.TxItem, cur *models.Currency, lineURL func(models.TxI
 						class="grid place-items-center w-8 h-8 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white"
 					>
 						@icons.X("14")
+					</button>
+				</div>
+			} else if sub && !it.Kind.IsCharge() {
+				<div class="flex items-center shrink-0 -mr-1.5">
+					if warrantyEditable && d == nil {
+						<button
+							type="button"
+							@click="warranty = !warranty"
+							:aria-pressed="warranty"
+							aria-label={ "Add a warranty to " + it.Label() }
+							title="Add a warranty"
+							class="grid place-items-center w-8 h-8 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white aria-pressed:text-emerald-300"
+						>
+							@icons.ShieldCheck("14")
+						</button>
+					}
+					<button
+						type="button"
+						hx-put={ subMoveBackURL(owner.ID, it.ID) }
+						hx-target="#txd-panel"
+						hx-swap="innerHTML"
+						aria-label={ "Move " + it.Label() + " back to its purchase" }
+						title="Move back to its purchase"
+						class="grid place-items-center w-8 h-8 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white"
+					>
+						@icons.Merge("14")
 					</button>
 				</div>
 			}
@@ -879,10 +906,17 @@ templ TxDetailsItems(tx *models.Transaction, add *TxItemFD, rec *ReceiptFD) {
 				<p class="text-sm text-zinc-500">No items yet.</p>
 			} else {
 				{{ var onDelete func(models.TxItem) string }}
-				if !locked {
+				// A separated transaction's lines are its amount: they only
+				// move back (txItemLine).
+				if !locked && !tx.IsSub() {
 					{{ onDelete = func(it models.TxItem) string { return fmt.Sprintf("/transactions/%s/items/%s", tx.ID, it.ID) } }}
 				}
-				@TxItemsList(tx.Items, &tx.Account.Currency, tx.Amount, onDelete, tx, edit)
+				@TxItemsList(tx.Items, &tx.Account.Currency, tx.LinesAmount(), onDelete, tx, edit)
+				if tx.HasSubs() {
+					<p class="px-3 text-xs text-zinc-500">
+						{ fmt.Sprintf("%s more in its separated items, below.", tx.Account.Currency.Format(tx.SubsTotal)) }
+					</p>
+				}
 				if len(tx.Wishes) > 0 {
 					@txWishChips(tx)
 				}
@@ -900,6 +934,18 @@ templ TxDetailsItems(tx *models.Transaction, add *TxItemFD, rec *ReceiptFD) {
 					}
 				</div>
 			}
+			if tx.CanHaveSubs() && hasProductItems(tx.Items) && !tx.HasSubs() {
+				<button
+					type="button"
+					hx-get={ txSubURL(tx.ID) }
+					hx-target="#txd-panel"
+					hx-swap="innerHTML"
+					class="txd-action justify-self-start"
+				>
+					@icons.Basket("14")
+					Move items out
+				</button>
+			}
 			// Once split, the split's own section edits it.
 			if tx.CanSplit() && tx.SplitPeople == 0 && hasProductItems(tx.Items) {
 				<button
@@ -915,8 +961,11 @@ templ TxDetailsItems(tx *models.Transaction, add *TxItemFD, rec *ReceiptFD) {
 			}
 			if !locked {
 				<div class="flex flex-wrap items-start gap-2">
-					@txItemAddForm(fmt.Sprintf("/transactions/%s/items", tx.ID), add, models.TxItemsSubtotal(tx.Items), txCounterpartyID(tx.Counterparty))
-					if rec != nil && rec.Enabled {
+					if !tx.IsSub() {
+						@txItemAddForm(fmt.Sprintf("/transactions/%s/items", tx.ID), add, models.TxItemsSubtotal(tx.Items), txCounterpartyID(tx.Counterparty))
+					}
+					// A new scan's lines would count the separated ones again.
+					if rec != nil && rec.Enabled && !tx.IsSub() && !tx.HasSubs() {
 						@detailsScanButtons(tx)
 					}
 					if tx.CanHoldWishes() {

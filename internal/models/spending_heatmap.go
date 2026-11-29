@@ -89,6 +89,9 @@ type SpendingTime struct {
 	CategoryID string
 	// Amount is negative for a refund.
 	Amount float64
+	// Part tells it's part of a charge (a sub transaction): its amount
+	// counts, not as a charge of its own.
+	Part bool
 }
 
 // HeatSpend is what a number of charges (expenses) spent, net of the
@@ -102,14 +105,17 @@ type HeatSpend struct {
 	Refunded float64
 }
 
-// add counts a charge, or a refund when amount is negative.
-func (s *HeatSpend) add(amount float64) {
+// add counts a charge, or a refund when amount is negative; part only
+// adds the amount (part of a charge counted with it).
+func (s *HeatSpend) add(amount float64, part bool) {
 	s.Amount += amount
 	if amount < 0 {
 		s.Refunded -= amount
 		return
 	}
-	s.Count++
+	if !part {
+		s.Count++
+	}
 }
 
 func (s HeatSpend) plus(o HeatSpend) HeatSpend {
@@ -123,13 +129,13 @@ type HeatCell struct {
 	Categories map[string]HeatSpend
 }
 
-func (c *HeatCell) add(categoryID string, amount float64) {
-	c.HeatSpend.add(amount)
+func (c *HeatCell) add(categoryID string, amount float64, part bool) {
+	c.HeatSpend.add(amount, part)
 	if c.Categories == nil {
 		c.Categories = map[string]HeatSpend{}
 	}
 	cat := c.Categories[categoryID]
-	cat.add(amount)
+	cat.add(amount, part)
 	c.Categories[categoryID] = cat
 }
 
@@ -260,19 +266,19 @@ func NewSpendingHeatmap(cur Currency, metric HeatmapMetric, months int, from, to
 	for _, tx := range txs {
 		at, timed := SpendingLocalTime(tx.At, loc)
 		wd := at.Weekday()
-		charge := tx.Amount >= 0
+		charge := tx.Amount >= 0 && !tx.Part
 		if charge {
 			hm.Total++
 		}
-		hm.Weekdays[wd].add(tx.CategoryID, tx.Amount)
+		hm.Weekdays[wd].add(tx.CategoryID, tx.Amount, tx.Part)
 		if !timed {
 			continue
 		}
 		if charge {
 			hm.Timed++
 		}
-		hm.Cells[wd][at.Hour()].add(tx.CategoryID, tx.Amount)
-		hm.Hours[at.Hour()].add(tx.CategoryID, tx.Amount)
+		hm.Cells[wd][at.Hour()].add(tx.CategoryID, tx.Amount, tx.Part)
+		hm.Hours[at.Hour()].add(tx.CategoryID, tx.Amount, tx.Part)
 	}
 	return hm
 }

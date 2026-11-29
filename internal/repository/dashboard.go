@@ -213,7 +213,7 @@ func (r *Repository) GetBudgets(ctx context.Context, def *models.Currency) (*mod
 
 // GetRecentTransactions is the n latest fulfilled transactions.
 func (r *Repository) GetRecentTransactions(ctx context.Context, n int) ([]models.Transaction, error) {
-	return r.listTransactions(ctx, queries.GetTransactionsParams{Fulfilled: true, Lim: int64(n)})
+	return r.listTransactions(ctx, queries.GetTransactionsParams{Fulfilled: true, Lim: int64(n), NestSubs: true})
 }
 
 // GetUpcomingTransactions is the scheduled transactions due before until,
@@ -223,6 +223,7 @@ func (r *Repository) GetUpcomingTransactions(ctx context.Context, until time.Tim
 		Fulfilled: false,
 		Before:    until.UTC(),
 		Lim:       -1,
+		NestSubs:  true,
 	})
 	if err != nil {
 		return nil, err
@@ -244,6 +245,7 @@ func (r *Repository) listTransactions(ctx context.Context, p queries.GetTransact
 	txs := make([]models.Transaction, len(rows))
 	for i := range rows {
 		txs[i] = *dbTransactionRowToTransaction(&rows[i])
+		txs[i].SubsNested = p.NestSubs
 	}
 	if err := markAutoRecurrent(ctx, q, txs); err != nil {
 		return nil, err

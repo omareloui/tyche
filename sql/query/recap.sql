@@ -11,6 +11,8 @@ SELECT
     CAST(TOTAL(CASE
         WHEN t.kind = 1 THEN t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         )
         WHEN t.kind IN (2, 5) THEN -t.amount
         ELSE 0
@@ -49,6 +51,12 @@ SELECT
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
     ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT COUNT(*) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS INTEGER) AS subs_count,
+    CAST((
+        SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
+    ) AS FLOAT) AS subs_total,
     a.id AS account_id,
     a.name AS account_name,
     sqlc.embed(cur),

@@ -60,9 +60,9 @@ func NewMonthDaysHeatmap(s MonthStart, cur Currency, metric HeatmapMetric, month
 				continue
 			}
 			k := row.Period.Day(day)
-			row.Days[k].add(tx.CategoryID, tx.Amount)
-			hm.All[k].add(tx.CategoryID, tx.Amount)
-			if tx.Amount >= 0 {
+			row.Days[k].add(tx.CategoryID, tx.Amount, tx.Part)
+			hm.All[k].add(tx.CategoryID, tx.Amount, tx.Part)
+			if tx.Amount >= 0 && !tx.Part {
 				hm.Total++
 			}
 			break

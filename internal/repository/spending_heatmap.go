@@ -76,7 +76,7 @@ func spendingTimes(rows []queries.GetSpendingTimesRow, def *models.Currency) ([]
 			partial = true
 			continue
 		}
-		txs = append(txs, models.SpendingTime{At: row.ScheduledTo, CategoryID: row.CategoryID, Amount: amount})
+		txs = append(txs, models.SpendingTime{At: row.ScheduledTo, CategoryID: row.CategoryID, Amount: amount, Part: row.IsSub})
 	}
 	return txs, partial
 }

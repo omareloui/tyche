@@ -29,7 +29,7 @@ func mergeableKind(k TxKind) bool {
 // be merged into another transaction.
 func (t *Transaction) CanMergeImported() bool {
 	return t.FromImport && !t.FulfilledAt.IsZero() && mergeableKind(t.Kind) &&
-		!t.IsLocked() && !t.IsTransferLeg() && !t.IsReimbursement()
+		!t.IsLocked() && !t.IsTransferLeg() && !t.IsReimbursement() && !t.IsSub() && !t.HasSubs()
 }
 
 // ValidateImportMerge tells whether the imported transaction can be merged
@@ -46,7 +46,7 @@ func ValidateImportMerge(imported, target *Transaction) error {
 		return ErrImportMergeAccount
 	case !mergeableKind(target.Kind) || imported.Kind.IsIncoming() != target.Kind.IsIncoming():
 		return ErrImportMergeKind
-	case target.FulfilledAt.IsZero() || target.BulkLock() != TxBulkLockNone || target.IsTransferLeg():
+	case target.FulfilledAt.IsZero() || target.BulkLock() != TxBulkLockNone || target.IsTransferLeg() || target.IsSub():
 		return ErrImportMergeLocked
 	}
 	return nil

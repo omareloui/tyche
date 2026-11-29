@@ -81,6 +81,14 @@ func (v ValidationField) String() string {
 		return fmt.Sprintf("Can't be less than what got reimbursed of it (%s)", v.Param)
 	case "gt_reimbursable":
 		return fmt.Sprintf("Exceeds what's left to reimburse of its expense (%s)", v.Param)
+	case "lt_subs":
+		return fmt.Sprintf("Can't be less than its separated items (%s)", v.Param)
+	case "has_subs":
+		return "It has separated items: move them back first"
+	case "subs_currency":
+		return "Its lines and its separated items' are in one currency"
+	case "rescan_subs":
+		return "Move its separated items back before scanning its receipt again"
 	case "lt_bought_by":
 		return fmt.Sprintf("Can't be less than what the people who bought it paid (%s)", v.Param)
 	case "gt_bought_for":

@@ -609,6 +609,9 @@ templ transaction(tx *models.Transaction, def *models.Currency) {
 		if len(tx.BoughtBy) > 0 {
 			@boughtByBreakdown(tx, def)
 		}
+		if len(tx.Subs) > 0 {
+			@subsBreakdown(tx, def)
+		}
 	</div>
 }
 
@@ -659,7 +662,7 @@ templ txTile(tx *models.Transaction, v *txView) {
 
 templ txChips(tx *models.Transaction, v *txView) {
 	{{ isRefund := tx.Kind == models.RefundTxKind }}
-	{{ hasChips := isRefund || tx.Category != nil || v.isScheduled || tx.FromSMS || tx.FromImport || tx.Historical || tx.QuickAddID != "" || tx.RecurrentTxID != "" || tx.Goal != nil || len(tx.Reimbursements) > 0 || len(tx.BoughtBy) > 0 || tx.ForOthers || tx.ItemsCount > 0 || tx.Receipt != nil || len(tx.Wishes) > 0 || tx.Note != "" || len(tx.Tags) > 0 }}
+	{{ hasChips := isRefund || tx.Category != nil || v.isScheduled || tx.FromSMS || tx.FromImport || tx.Historical || tx.QuickAddID != "" || tx.RecurrentTxID != "" || tx.Goal != nil || len(tx.Reimbursements) > 0 || len(tx.BoughtBy) > 0 || tx.ForOthers || tx.ItemsCount > 0 || tx.Receipt != nil || len(tx.Wishes) > 0 || tx.Note != "" || len(tx.Tags) > 0 || tx.HasSubs() || tx.IsSub() }}
 	if hasChips {
 		<div class="flex flex-wrap items-center gap-1.5 mt-1.5">
 			if isRefund {
@@ -792,6 +795,7 @@ templ txChips(tx *models.Transaction, v *txView) {
 					@icons.ChevronDown("12", &templ.Attributes{":class": "openBoughtBy && 'rotate-180'", "class": "transition-transform shrink-0"})
 				</button>
 			}
+			@txSubChips(tx)
 			if len(tx.Reimbursements) > 0 {
 				<button
 					type="button"
@@ -1510,6 +1514,9 @@ func txMenuGroups(groups ...[]templ.Component) []templ.Component {
 // getTransactionMenuItems groups the status actions, the links to other
 // transactions, editing and deleting.
 func getTransactionMenuItems(tx *models.Transaction) []templ.Component {
+	if tx.IsSub() {
+		return getSubMenuItems(tx)
+	}
 	status := []templ.Component{}
 	if tx.FulfilledAt.IsZero() {
 		status = append(status, txMenuFulfill(tx))
@@ -1557,17 +1564,42 @@ func getTransactionMenuItems(tx *models.Transaction) []templ.Component {
 	// again instead. Goals' and deleted accounts' transactions are locked.
 	edit := []templ.Component{}
 	if tx.Kind != models.AdjustmentTxKind && !tx.IsLocked() {
-		edit = append(edit, txMenuEdit(tx), txMenuDuplicate(tx.ID))
+		edit = append(edit, txMenuEdit(tx))
+		if tx.CanDuplicate() {
+			edit = append(edit, txMenuDuplicate(tx.ID))
+		}
 	}
 
 	return txMenuGroups([]templ.Component{txMenuDetails(tx.ID)}, status, links, edit, []templ.Component{txMenuSelect(), txMenuDelete()})
+}
+
+// getSubMenuItems are a sub transaction's actions: no account, date nor
+// amount of its own to change, and "deleting" it merges it back into its
+// purchase.
+func getSubMenuItems(tx *models.Transaction) []templ.Component {
+	edit := []templ.Component{}
+	if !tx.IsLocked() {
+		edit = append(edit, txMenuEdit(tx))
+	}
+	return txMenuGroups(
+		[]templ.Component{txMenuDetails(tx.ID)},
+		[]templ.Component{txMenuReview(tx)},
+		nil,
+		edit,
+		[]templ.Component{txMenuSelect(), components.EntryMenuItem("Merge back",
+			templ.Attributes{"@click": "openMenu = false; $store.txs.remove($el.closest('[data-tx]'))"},
+			components.WithEntryMenuItemIcon(icons.Merge("16")),
+			components.WithEntryMenuItemShortcut("Del"),
+		)},
+	)
 }
 
 // canPairTransfer reports whether tx can be paired by hand with the other
 // side of a transfer between the user's accounts.
 func canPairTransfer(tx *models.Transaction) bool {
 	return (tx.Kind == models.ExpenseTxKind || tx.Kind == models.IncomeTxKind) &&
-		!tx.FulfilledAt.IsZero() && !tx.IsLocked() && !tx.IsReimbursement() && tx.Reimbursed == 0
+		!tx.FulfilledAt.IsZero() && !tx.IsLocked() && !tx.IsReimbursement() && tx.Reimbursed == 0 &&
+		!tx.IsSub() && !tx.HasSubs()
 }
 
 func getTransferLegMenuItems(tx *models.Transaction) []templ.Component {
@@ -1741,7 +1773,13 @@ func txFlow(tx *models.Transaction, def *models.Currency) (in, out float64) {
 	rate := tx.Account.Currency.FxRate(def.String)
 	switch tx.Kind {
 	case models.ExpenseTxKind:
-		return 0, tx.AnalysisAmount() * rate
+		out := tx.AnalysisAmount()
+		// Its separated items nested under it count with it (else they're
+		// rows of their own).
+		for i := range tx.Subs {
+			out += tx.Subs[i].AnalysisAmount()
+		}
+		return 0, out * rate
 	case models.RefundTxKind:
 		return 0, -tx.Amount * rate
 	case models.IncomeTxKind:
@@ -1939,7 +1977,12 @@ func buildTxView(ctx context.Context, tx *models.Transaction) txView {
 
 	switch tx.Kind {
 	case models.ExpenseTxKind:
-		if tx.Reimbursed > 0 {
+		switch {
+		case tx.HasSubs() && !tx.SubsNested:
+			// Its separated items are rows of their own: what's left here.
+			v.original = "-" + tx.ViewAmount()
+			v.amount = "-" + tx.Account.Currency.Format(tx.NetAmount()-tx.SubsTotal)
+		case tx.Reimbursed > 0:
 			v.original = "-" + tx.ViewAmount()
 			v.amount = "-" + tx.ViewNetAmount()
 		}

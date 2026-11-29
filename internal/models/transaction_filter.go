@@ -233,6 +233,20 @@ func FilterTimeString(m *int) string {
 }
 
 // HasTime tells the time of day is filtered.
+// NestsSubs tells sub transactions are listed nested under their parent,
+// not as rows of their own: when the filter only has what a sub always
+// shares with its parent (dates, time of day, account, kind, fulfilled or
+// not), so the parent's row stands for the whole purchase and the list's
+// totals match the summary's. Any other filter can match a sub and not its
+// parent (or the other way round): each is then a row of its own.
+func (f *TxFilter) NestsSubs() bool {
+	return f.Q == "" && f.CategoryID == "" && f.CounterpartyID == "" && f.GoalID == "" &&
+		f.ItemID == "" && f.ImportID == "" && f.TagID == "" &&
+		(f.Status == TxStatusAny || f.Status == TxStatusScheduled || f.Status == TxStatusFulfilled) &&
+		f.Source == "" && f.Receipt == "" && f.Note == "" && f.Paid == "" && f.Window == TxWindowAny &&
+		f.For == "" && f.MinAmount == nil && f.MaxAmount == nil
+}
+
 func (f *TxFilter) HasTime() bool {
 	return f.TimeFrom != nil || f.TimeTo != nil
 }

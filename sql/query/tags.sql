@@ -113,6 +113,8 @@ SELECT
         t.kind = 1,
         t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        ) - (
+            SELECT TOTAL(st.amount) FROM transactions AS st WHERE st.parent_id = t.id
         ),
         -t.amount
     )) AS FLOAT) AS total

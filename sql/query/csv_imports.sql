@@ -17,7 +17,7 @@ LIMIT 1;
 -- (past data aside), '' when there's none.
 SELECT CAST(COALESCE(MIN(SUBSTR(t.scheduled_to, 1, 10)), '') AS TEXT) AS day
 FROM transactions AS t
-WHERE (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
+WHERE t.parent_id IS NULL AND (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
     AND t.fulfilled_at IS NOT NULL
     AND NOT t.historical;
 
@@ -149,7 +149,7 @@ SELECT
 FROM transactions AS t
 LEFT JOIN counterparties AS cp ON cp.id = t.counterparty_id
 LEFT JOIN categories AS c ON c.id = t.category_id
-WHERE (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
+WHERE t.parent_id IS NULL AND (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
     AND t.fulfilled_at IS NOT NULL
     AND t.scheduled_to >= sqlc.arg(since)
     AND t.scheduled_to < sqlc.arg(until)

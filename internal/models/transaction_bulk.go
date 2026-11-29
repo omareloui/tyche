@@ -80,6 +80,9 @@ const (
 	TxBulkSkipCounterparty TxBulkSkip = "takes no counterparty"
 	TxBulkSkipAhead        TxBulkSkip = "fulfilled can't be ahead"
 	TxBulkSkipAccount      TxBulkSkip = "can't move to the account"
+	// TxBulkSkipSub is an account or a day asked of a sub transaction,
+	// which follows its parent's.
+	TxBulkSkipSub TxBulkSkip = "follows its purchase"
 )
 
 // TxBulkLock is why a transaction can't be bulk edited at all, empty when
@@ -112,6 +115,9 @@ func (t *Transaction) BulkLock() TxBulkLock {
 // date pick): as a bulk edit can, and a balance correction too, as moving
 // it changes only the balance's history, never today's.
 func (t *Transaction) DateEditable() bool {
+	if t.IsSub() {
+		return false
+	}
 	l := t.BulkLock()
 	return l == TxBulkLockNone || l == TxBulkLockAdjustment
 }
@@ -204,7 +210,9 @@ func (e *TxBulkEdit) Apply(tx *Transaction, today time.Time) (*Transaction, []Tx
 	}
 
 	if e.Account != nil && e.Account.ID != tx.Account.ID {
-		if noRefs || tx.Kind == AdjustmentTxKind || tx.ToAccount != nil || tx.IsTransferLeg() ||
+		if tx.IsSub() {
+			skips = append(skips, TxBulkSkipSub)
+		} else if noRefs || tx.Kind == AdjustmentTxKind || tx.ToAccount != nil || tx.IsTransferLeg() ||
 			e.Account.Currency.ID != tx.Account.Currency.ID {
 			skips = append(skips, TxBulkSkipAccount)
 		} else {
@@ -217,7 +225,9 @@ func (e *TxBulkEdit) Apply(tx *Transaction, today time.Time) (*Transaction, []Tx
 	}
 
 	if e.Date != nil {
-		if !tx.FulfilledAt.IsZero() && e.Date.After(today) {
+		if tx.IsSub() {
+			skips = append(skips, TxBulkSkipSub)
+		} else if !tx.FulfilledAt.IsZero() && e.Date.After(today) {
 			skips = append(skips, TxBulkSkipAhead)
 		} else {
 			out.ScheduledTo = KeepTimeOfDay(*e.Date, tx.ScheduledTo)
