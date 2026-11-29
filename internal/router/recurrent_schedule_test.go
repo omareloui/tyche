@@ -284,7 +284,10 @@ func TestRecurrentSMSMerge(t *testing.T) {
 	hd := handler.New(repo, valid.New(), sanitizer.New(), nil, nil, nil)
 	today := tenantToday()
 
-	rt := createTestRecurrentTx(t, ctx, repo, hd, bank, "300", today.AddDate(0, 0, 2), models.RecurrentUnitMonth, nil)
+	// Weekly, so the occurrences around the far SMS below are always written
+	// (through the end of the user's next month, whatever today is).
+	rt := createTestRecurrentTx(t, ctx, repo, hd, bank, "300", today.AddDate(0, 0, 2), models.RecurrentUnitDay,
+		url.Values{"every": {"7"}})
 	sched, _ := occurrences(t, ctx, repo, rt.ID)
 	first := sched[len(sched)-1]
 
