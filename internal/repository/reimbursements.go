@@ -22,75 +22,21 @@ const reimbursableSince = 90 * 24 * time.Hour
 const amountEpsilon = 0.005
 
 // LinkReimbursement marks the income incomeID as paying back (part of) the
-// expense expenseID.
-func (r *Repository) LinkReimbursement(ctx context.Context, incomeID, expenseID string) error {
+// expense expenseID, taking the place of its paybacks still pending (see
+// matchPaybackWithTxn): settle drops the rest of the person's when it pays
+// less.
+func (r *Repository) LinkReimbursement(ctx context.Context, incomeID, expenseID string, settle bool) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
-		l := logger.FromCtx(ctx)
-
-		income, err := qtx.GetTransaction(ctx, incomeID)
-		if err != nil {
-			l.Error("querying income to reimburse with", zap.Error(err), zap.String("id", incomeID))
-			return err
-		}
-		expense, err := qtx.GetTransaction(ctx, expenseID)
-		if err != nil {
-			l.Error("querying expense to reimburse", zap.Error(err), zap.String("id", expenseID))
-			return err
-		}
-
-		if models.TxKind(income.Transaction.Kind) != models.IncomeTxKind ||
-			models.TxKind(expense.Transaction.Kind) != models.ExpenseTxKind {
-			return models.ErrReimbursementKinds
-		}
-		if income.Transaction.TransferPairID.Valid || expense.Transaction.TransferPairID.Valid {
-			return models.ErrReimbursementTransferPair
-		}
-		if expense.GoalID.Valid {
-			return models.ErrReimbursementGoal
-		}
-		if income.Account.CurrencyID != expense.Account.CurrencyID {
-			return models.ErrReimbursementCurrency
-		}
-
-		reimbursed, err := qtx.GetReimbursedTotal(ctx, queries.GetReimbursedTotalParams{
-			ID:        sql.NullString{String: expenseID, Valid: true},
-			ExcludeID: incomeID,
-		})
-		if err != nil {
-			l.Error("querying reimbursed total", zap.Error(err), zap.String("id", expenseID))
-			return err
-		}
-		if reimbursed+income.Transaction.Amount > expense.Transaction.Amount+amountEpsilon {
-			return models.ErrReimbursementExceeds
-		}
-
-		if err := qtx.SetTransactionReimburses(ctx, queries.SetTransactionReimbursesParams{
-			ID:           incomeID,
-			ReimbursesID: sql.NullString{String: expenseID, Valid: true},
-		}); err != nil {
-			l.Error("linking reimbursement", zap.Error(err), zap.String("income_id", incomeID), zap.String("expense_id", expenseID))
-			return err
-		}
-		l.Debug("linked reimbursement", zap.String("income_id", incomeID), zap.String("expense_id", expenseID))
-		return nil
+		return r.matchPaybackWithTxn(ctx, qtx, incomeID, expenseID, "", settle, false)
 	})
 }
 
-// UnlinkReimbursement makes the income id a plain income again.
+// UnlinkReimbursement makes the income id a plain income again, scheduling
+// again the paybacks it took the place of.
 func (r *Repository) UnlinkReimbursement(ctx context.Context, id string) error {
-	l := logger.FromCtx(ctx)
-
-	_, q, err := r.dbFromCtx(ctx)
-	if err != nil {
-		return err
-	}
-
-	if err := q.SetTransactionReimburses(ctx, queries.SetTransactionReimbursesParams{ID: id}); err != nil {
-		l.Error("unlinking reimbursement", zap.Error(err), zap.String("id", id))
-		return err
-	}
-	l.Debug("unlinked reimbursement", zap.String("id", id))
-	return nil
+	return r.transact(ctx, func(qtx *queries.Queries) error {
+		return r.unlinkReimbursementWithTxn(ctx, qtx, id)
+	})
 }
 
 // GetReimbursableExpenses returns the expenses the income can reimburse
@@ -119,15 +65,18 @@ func (r *Repository) GetReimbursableExpenses(ctx context.Context, income *models
 	exps := []models.ReimbursableExpense{}
 	for _, row := range rows {
 		e := models.ReimbursableExpense{
-			ID:            row.ID,
-			Title:         row.Description.String,
-			Category:      row.CategoryName.String,
-			CategoryColor: row.CategoryColor.String,
-			Account:       row.AccountName,
-			Amount:        row.Amount,
-			Reimbursed:    row.Reimbursed,
-			Currency:      models.Currency{Symbol: row.CurrencySymbol, InGrams: row.CurrencyInGrams},
-			ScheduledTo:   row.ScheduledTo,
+			ID:              row.ID,
+			Title:           row.Description.String,
+			Category:        row.CategoryName.String,
+			CategoryColor:   row.CategoryColor.String,
+			Account:         row.AccountName,
+			Amount:          row.Amount,
+			Reimbursed:      row.Reimbursed,
+			Pending:         row.Pending,
+			PendingPerson:   row.PendingPerson,
+			PendingPersonID: row.PendingPersonID,
+			Currency:        models.Currency{Symbol: row.CurrencySymbol, InGrams: row.CurrencyInGrams},
+			ScheduledTo:     row.ScheduledTo,
 		}
 		if row.CounterpartyName.Valid {
 			if e.Title == "" {
@@ -174,12 +123,8 @@ func (r *Repository) syncReimbursementsOnUpdateWithTxn(qtx *queries.Queries, ctx
 	}
 
 	if tx.Kind != models.IncomeTxKind {
-		if err := qtx.SetTransactionReimburses(ctx, queries.SetTransactionReimbursesParams{ID: tx.ID}); err != nil {
-			l.Error("unlinking reimbursement", zap.Error(err), zap.String("id", tx.ID))
-			return err
-		}
-		l.Debug("unlinked reimbursement", zap.String("id", tx.ID))
-		return nil
+		// No longer a payment: the paybacks it took are pending again.
+		return r.unlinkReimbursementWithTxn(ctx, qtx, tx.ID)
 	}
 
 	expense, err := qtx.GetTransaction(ctx, oldTx.ReimbursesID)

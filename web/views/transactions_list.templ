@@ -1240,9 +1240,14 @@ templ reimbursement(tx *models.Transaction, def *models.Currency) {
 				<p class="text-xs text-zinc-500 truncate">
 					{ formatTxDay(tx.ScheduledTo) } · { v.account }
 				</p>
-				if tx.Category != nil {
-					<div class="flex mt-1">
-						@txCategoryChip(tx)
+				if tx.Category != nil || tx.MatchedPayback != nil {
+					<div class="flex flex-wrap gap-1.5 mt-1">
+						if tx.Category != nil {
+							@txCategoryChip(tx)
+						}
+						if m := tx.MatchedPayback; m != nil {
+							@txMatchedPaybackChip(tx, m)
+						}
 					</div>
 				}
 			</div>
@@ -1259,6 +1264,36 @@ templ reimbursement(tx *models.Transaction, def *models.Currency) {
 			@txReviewStrip(tx)
 		}
 	</div>
+}
+
+// txMatchedPaybackChip tells a payment took the place of a payback
+// scheduled (matched by itself or by hand), what was scheduled on hover.
+templ txMatchedPaybackChip(tx *models.Transaction, m *models.MatchedPayback) {
+	<span
+		class="chip bg-emerald-400/10 text-emerald-300"
+		title={ fmt.Sprintf("Took the place of %s scheduled. Wrong? \"Wrong match\" in its menu schedules it again.", tx.Account.Currency.Format(m.Taken())) }
+	>
+		@icons.Link("12")
+		if m.Auto {
+			Matched by itself
+		} else {
+			Matched payment
+		}
+	</span>
+}
+
+// pendingPaybackOf is the first payback still pending of an expense, nil
+// when none is.
+func pendingPaybackOf(tx *models.Transaction) *models.Transaction {
+	if tx.Kind != models.ExpenseTxKind {
+		return nil
+	}
+	for i := range tx.Reimbursements {
+		if r := &tx.Reimbursements[i]; r.FulfilledAt.IsZero() {
+			return r
+		}
+	}
+	return nil
 }
 
 // boughtByBreakdown lists the debts of the people who bought an expense for
@@ -1486,6 +1521,10 @@ func getTransactionMenuItems(tx *models.Transaction) []templ.Component {
 		links = append(links,
 			txMenuItem("Reimburses…", "get", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.RotateCcw("16")))
 	}
+	if p := pendingPaybackOf(tx); p != nil {
+		links = append(links,
+			txMenuItem("Match a payment…", "get", fmt.Sprintf("/transactions/%s/payback-match", p.ID), icons.Link("16")))
+	}
 	if tx.IsTransferLeg() {
 		links = append(links,
 			txMenuItem("Unlink transfer", "delete", fmt.Sprintf("/transactions/%s/transfer-pair", tx.ID), icons.Unlink("16")))
@@ -1574,12 +1613,24 @@ func getReimbursementMenuItems(tx *models.Transaction) []templ.Component {
 	}
 	status = append(status, txMenuReview(tx))
 
+	links := []templ.Component{}
+	if tx.FulfilledAt.IsZero() {
+		// A payback still pending: the payment came in as its own income.
+		links = append(links,
+			txMenuItem("Match a payment…", "get", fmt.Sprintf("/transactions/%s/payback-match", tx.ID), icons.Link("16")))
+	}
+	if tx.MatchedPayback != nil {
+		links = append(links,
+			txMenuItem("Wrong match", "delete", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Unlink("16")))
+	} else {
+		links = append(links,
+			txMenuItem("Unlink reimbursement", "delete", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Unlink("16")))
+	}
+
 	return txMenuGroups(
 		[]templ.Component{txMenuDetails(tx.ID)},
 		status,
-		[]templ.Component{
-			txMenuItem("Unlink reimbursement", "delete", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Unlink("16")),
-		},
+		links,
 		[]templ.Component{txMenuEdit(tx)},
 		[]templ.Component{txMenuSelect(), txMenuDelete()},
 	)

@@ -58,6 +58,9 @@ type Transaction struct {
 	// Reimbursed is the total of the incomes reimbursing this expense.
 	Reimbursed     float64
 	Reimbursements []Transaction
+	// MatchedPayback is, on an income matched to the paybacks pending of
+	// the expense it reimburses, what it took of them (see paybacks.go).
+	MatchedPayback *MatchedPayback
 	// TransferPairID is the other leg of the transfer between own accounts
 	// this expense or income is half of (see transfer_pairs.go).
 	TransferPairID string

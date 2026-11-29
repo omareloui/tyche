@@ -221,6 +221,10 @@ func (r *Repository) createIngestedTransactionWithTxn(ctx context.Context, qtx *
 			return err
 		}
 	}
-	_, err = r.pairTransferWithTxn(ctx, qtx, tx)
-	return err
+	paired, err := r.pairTransferWithTxn(ctx, qtx, tx)
+	if err != nil || paired || occ != nil {
+		return err
+	}
+	// Someone paying back what the user bought for them, a split's share.
+	return r.autoMatchPaybackWithTxn(ctx, qtx, tx)
 }

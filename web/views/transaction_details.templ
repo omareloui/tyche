@@ -573,7 +573,11 @@ templ txDetailsLinked(d *models.TxDetails, def *models.Currency) {
 				<span class={ "tabular-nums", templ.KV("sensitive", hide) }>{ "-" + tx.ViewAmount() }</span>
 			</div>
 			for _, rt := range tx.Reimbursements {
-				@txDetailsMini(&rt)
+				if rt.MatchedPayback != nil {
+					@txDetailsMatchedPayment(&rt, tx.ID)
+				} else {
+					@txDetailsMini(&rt)
+				}
 			}
 			<div class="flex justify-between px-3 text-sm font-semibold">
 				<span>Net</span>
@@ -601,7 +605,11 @@ templ txDetailsLinked(d *models.TxDetails, def *models.Currency) {
 	}
 	if d.Reimburses != nil {
 		@txDetailsSection("Pays back") {
-			@txDetailsMini(d.Reimburses)
+			if tx.MatchedPayback != nil {
+				@txDetailsMatchedPayment(d.Reimburses, tx.ID)
+			} else {
+				@txDetailsMini(d.Reimburses)
+			}
 		}
 	}
 	if d.Pair != nil {
@@ -784,6 +792,37 @@ templ txDetailsBoughtFor(tx *models.Transaction, debtID, detailsID string) {
 		>
 			@icons.Unlink("16")
 		</button>
+	</div>
+}
+
+// txDetailsMatchedPayment is the other side of a payment matched to a
+// payback pending (the payment, or the expense it pays back), with "Wrong
+// match" scheduling the payback again, the details of detailsID answered
+// back. The payment's id is the one of the pair that isn't the expense.
+templ txDetailsMatchedPayment(tx *models.Transaction, detailsID string) {
+	{{ paymentID := tx.ID }}
+	if tx.Kind == models.ExpenseTxKind {
+		{{ paymentID = detailsID }}
+	}
+	<div class="grid gap-1">
+		<div class="flex items-center gap-2">
+			<div class="flex-1 min-w-0">
+				@txDetailsMini(tx)
+			</div>
+			<button
+				type="button"
+				hx-delete={ fmt.Sprintf("/transactions/%s/reimburses", paymentID) }
+				hx-vals={ fmt.Sprintf(`{"details_id": %q}`, detailsID) }
+				hx-target="#txd-panel"
+				hx-swap="innerHTML"
+				title="Wrong match: schedule the payback again"
+				aria-label="Wrong match"
+				class="grid place-items-center shrink-0 w-9 h-9 rounded-full border border-zinc-700 text-zinc-400 cursor-pointer transition-colors hover:border-red-400 hover:text-red-400"
+			>
+				@icons.Unlink("16")
+			</button>
+		</div>
+		<p class="px-3 text-xs text-zinc-500">Matched to the payback scheduled. Wrong? Unlink it and the payback is pending again.</p>
 	</div>
 }
 

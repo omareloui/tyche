@@ -95,7 +95,7 @@ func TestTags(t *testing.T) {
 
 	// A reimbursement of the expense nets it.
 	reimb := newTx(models.IncomeTxKind, 30, today, nil)
-	if err := repo.LinkReimbursement(ctx, reimb.ID, inTrip.ID); err != nil {
+	if err := repo.LinkReimbursement(ctx, reimb.ID, inTrip.ID, false); err != nil {
 		t.Fatal(err)
 	}
 

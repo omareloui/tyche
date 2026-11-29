@@ -162,7 +162,7 @@ func TestTransactionsPage(t *testing.T) {
 		Kind: models.IncomeTxKind, Amount: 1, Description: "friend",
 		ScheduledTo: day(time.June, 25), FulfilledAt: day(time.June, 25),
 	})
-	if err := repo.LinkReimbursement(ctx, refund.ID, firstJan.ID); err != nil {
+	if err := repo.LinkReimbursement(ctx, refund.ID, firstJan.ID, false); err != nil {
 		t.Fatal(err)
 	}
 

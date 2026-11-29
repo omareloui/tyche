@@ -118,6 +118,8 @@ func New(h *handler.Handler) Router {
 	mux.Handle("GET /transactions/{id}/reimburses", handle(h.GetReimbursePicker))
 	mux.Handle("PUT /transactions/{id}/reimburses", handle(h.LinkReimbursement))
 	mux.Handle("DELETE /transactions/{id}/reimburses", handle(h.UnlinkReimbursement))
+	mux.Handle("GET /transactions/{id}/payback-match", handle(h.GetPaybackMatchPicker))
+	mux.Handle("PUT /transactions/{id}/payback-match", handle(h.MatchPayment))
 	mux.Handle("GET /transactions/{id}/bought-by", handle(h.GetBoughtByPicker))
 	mux.Handle("PUT /transactions/{id}/bought-by", handle(h.LinkBoughtBy))
 	mux.Handle("GET /transactions/{id}/bought-for", handle(h.GetBoughtForPicker))

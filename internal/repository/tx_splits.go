@@ -236,8 +236,13 @@ func (r *Repository) RequestSplitPayments(ctx context.Context, expense *models.T
 // (none when empty) on day, into the expense's account, reimbursing it: what
 // they owe shows as upcoming until they pay, fulfilling it then.
 func (r *Repository) scheduleReimbursementWithTxn(ctx context.Context, qtx *queries.Queries, expense *models.Transaction, personID string, amount float64, day time.Time, description string) error {
+	return r.createReimbursementWithTxn(ctx, qtx, idgen.New(), expense, personID, amount, day, description)
+}
+
+// createReimbursementWithTxn is scheduleReimbursementWithTxn with its id.
+func (r *Repository) createReimbursementWithTxn(ctx context.Context, qtx *queries.Queries, id string, expense *models.Transaction, personID string, amount float64, day time.Time, description string) error {
 	income := &models.Transaction{
-		ID:          idgen.New(),
+		ID:          id,
 		Account:     expense.Account,
 		Amount:      amount,
 		Kind:        models.IncomeTxKind,

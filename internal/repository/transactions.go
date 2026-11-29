@@ -572,6 +572,12 @@ func (r *Repository) DeleteTransactions(ctx context.Context, txs []*models.Trans
 // fulfilled.
 func (r *Repository) deleteTransactionWithTxn(ctx context.Context, qtx *queries.Queries, tx *models.Transaction) error {
 	l := logger.FromCtx(ctx)
+	if tx.MatchedPayback != nil && tx.ReimbursesID != "" {
+		// A payment deleted: what it paid back is pending again.
+		if err := r.unlinkReimbursementWithTxn(ctx, qtx, tx.ID); err != nil {
+			return err
+		}
+	}
 	if err := qtx.DeleteTransaction(ctx, tx.ID); err != nil {
 		l.Error("deleting transaction", zap.Error(err), zap.String("id", tx.ID))
 		return err
@@ -836,6 +842,7 @@ func dbTransactionToTransaction(
 	if dbTx.ForPersonID.Valid {
 		tx.ForPerson = &models.Counterparty{ID: dbTx.ForPersonID.String}
 	}
+	tx.MatchedPayback = models.ParseMatchedPayback(dbTx.MatchedPayback.String)
 
 	if acc != nil {
 		tx.Account = *dbAccountToAccount(acc, cur, nil, nil, false)
@@ -866,7 +873,7 @@ func dbTransactionToTransaction(
 	return &tx
 }
 
-func dbTransactionRowToTransaction[T queries.GetTransactionRow | queries.GetTransactionsRow | queries.GetReimbursementsOfManyRow | queries.GetTransferPairsOfManyRow | queries.GetTransferPairCandidatesRow | queries.GetBoughtByOfManyRow | queries.GetBoughtByCandidatesRow](dbTx *T) *models.Transaction {
+func dbTransactionRowToTransaction[T queries.GetTransactionRow | queries.GetTransactionsRow | queries.GetReimbursementsOfManyRow | queries.GetTransferPairsOfManyRow | queries.GetTransferPairCandidatesRow | queries.GetBoughtByOfManyRow | queries.GetBoughtByCandidatesRow | queries.GetPaybackCandidatesRow](dbTx *T) *models.Transaction {
 	_dbTx := queries.GetTransactionsRow(*dbTx)
 
 	var cp *queries.Counterparty

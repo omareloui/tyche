@@ -633,9 +633,61 @@ SELECT CAST(TOTAL(amount) AS FLOAT) AS total
 FROM transactions
 WHERE reimburses_id = sqlc.arg(id) AND id != sqlc.arg(exclude_id);
 
+-- name: GetFulfilledReimbursedTotal :one
+-- What the incomes already received paid back of the expense id, the
+-- scheduled ones (paybacks still pending) aside.
+SELECT CAST(TOTAL(amount) AS FLOAT) AS total
+FROM transactions
+WHERE
+    reimburses_id = sqlc.arg(id)
+    AND id != sqlc.arg(exclude_id)
+    AND fulfilled_at IS NOT NULL;
+
+-- name: GetPendingPaybacksOf :many
+-- The paybacks still pending of the expense id (scheduled incomes
+-- reimbursing it), oldest first.
+SELECT id, amount, counterparty_id, description, scheduled_to
+FROM transactions
+WHERE reimburses_id = sqlc.arg(id) AND fulfilled_at IS NULL
+ORDER BY scheduled_to, created_at;
+
+-- name: GetPendingPaybacks :many
+-- Every payback still pending into an account in the currency of the
+-- account account_id, with the day of the expense it pays back.
+SELECT
+    t.id,
+    t.amount,
+    t.counterparty_id,
+    t.reimburses_id AS expense_id,
+    e.scheduled_to AS expense_scheduled_to
+FROM transactions AS t
+JOIN transactions AS e ON e.id = t.reimburses_id
+JOIN accounts AS a ON t.account_id = a.id
+JOIN accounts AS ea ON e.account_id = ea.id
+WHERE
+    t.fulfilled_at IS NULL
+    AND a.currency_id = (SELECT ia.currency_id FROM accounts AS ia WHERE ia.id = sqlc.arg(account_id))
+    AND ea.deleted_at IS NULL;
+
+-- name: SetTransactionAmount :exec
+UPDATE transactions
+SET amount = ROUND(sqlc.arg(amount), 6)
+WHERE id = sqlc.arg(id);
+
+-- name: SetTransactionCounterpartyID :exec
+UPDATE transactions
+SET counterparty_id = sqlc.narg(counterparty_id)
+WHERE id = sqlc.arg(id);
+
+-- name: SetTransactionMatchedPayback :exec
+UPDATE transactions
+SET matched_payback = sqlc.narg(matched_payback)
+WHERE id = sqlc.arg(id);
+
 -- name: GetReimbursableExpenses :many
 -- Expenses in the given currency scheduled in [since, until), newest first,
--- that still have at least min_left left to be reimbursed, not out of a goal's
+-- that still have at least min_left left to be reimbursed (by the incomes
+-- received: pending paybacks are what it may replace), not out of a goal's
 -- account (its purchase) nor a deleted one.
 SELECT
     t.id,
@@ -649,8 +701,24 @@ SELECT
     cat.name AS category_name,
     cat.color AS category_color,
     CAST((
-        SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
-    ) AS FLOAT) AS reimbursed
+        SELECT TOTAL(rt.amount) FROM transactions AS rt
+        WHERE rt.reimburses_id = t.id AND rt.fulfilled_at IS NOT NULL
+    ) AS FLOAT) AS reimbursed,
+    CAST((
+        SELECT TOTAL(rt.amount) FROM transactions AS rt
+        WHERE rt.reimburses_id = t.id AND rt.fulfilled_at IS NULL
+    ) AS FLOAT) AS pending,
+    CAST(COALESCE((
+        SELECT pcp.name FROM transactions AS rt
+        JOIN counterparties AS pcp ON pcp.id = rt.counterparty_id
+        WHERE rt.reimburses_id = t.id AND rt.fulfilled_at IS NULL
+        ORDER BY rt.scheduled_to LIMIT 1
+    ), '') AS TEXT) AS pending_person,
+    CAST(COALESCE((
+        SELECT rt.counterparty_id FROM transactions AS rt
+        WHERE rt.reimburses_id = t.id AND rt.fulfilled_at IS NULL
+        ORDER BY rt.scheduled_to LIMIT 1
+    ), '') AS TEXT) AS pending_person_id
 FROM transactions AS t
 JOIN accounts AS a ON t.account_id = a.id
 JOIN currencies AS cur ON a.currency_id = cur.id
@@ -664,8 +732,10 @@ WHERE
     AND a.currency_id = sqlc.arg(currency_id)
     AND t.scheduled_to >= sqlc.arg(since)
     AND t.scheduled_to < sqlc.arg(until)
+    -- Paybacks still pending don't count: the income can take their place.
     AND t.amount - (
-        SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+        SELECT TOTAL(rt.amount) FROM transactions AS rt
+        WHERE rt.reimburses_id = t.id AND rt.fulfilled_at IS NOT NULL
     ) >= CAST(sqlc.arg(min_left) AS FLOAT)
 ORDER BY t.scheduled_to DESC, t.created_at DESC
 LIMIT 50;
@@ -928,6 +998,88 @@ LEFT JOIN goals AS g ON g.id IN (a.goal_id, ta.goal_id) OR g.id = t.loan_goal_id
 LEFT JOIN currencies AS gc ON g.currency_id = gc.id
 WHERE t.bought_for_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
 ORDER BY t.scheduled_to, t.created_at;
+
+-- name: GetPaybackCandidates :many
+-- Incomes received (fulfilled) into a live account in currency_id, scheduled
+-- in [since, until), paying nothing back yet nor a transfer's leg, that may
+-- be the payment of a payback pending, newest first.
+SELECT
+    sqlc.embed(t),
+    sqlc.embed(a),
+    sqlc.embed(c),
+    ak.enum AS account_kind_enum,
+    cp.name AS counterparty_name,
+    cp.icon AS counterparty_icon,
+    cp.color AS counterparty_color,
+    CAST(COALESCE(cp.is_merchant, FALSE) AS BOOLEAN) AS counterparty_is_merchant,
+    ta.id AS to_account_id,
+    ta.name AS to_account_name,
+    ta.kind_id AS to_account_kind_id,
+    tak.enum AS to_account_kind_enum,
+    ta.amount AS to_account_amount,
+    ta.currency_id AS to_account_currency_id,
+    ta.counterparty_id AS to_account_counterparty_id,
+    ta.card_number AS to_account_card_number,
+    ta.card_limit AS to_account_card_limit,
+    ta.name_on_card AS to_account_name_on_card,
+    ta.iban AS to_account_iban,
+    ta.note AS to_account_note,
+    ta.is_archived AS to_account_is_archived,
+    ta.exclude_from_balance AS to_account_exclude_from_balance,
+    ta.expiration_date AS to_account_expiration_date,
+    ta.created_at AS to_account_created_at,
+    ta.deleted_at AS to_account_deleted_at,
+    tc.string AS to_account_currency_string,
+    tc.symbol AS to_account_currency_symbol,
+    tc.in_grams AS to_account_currency_in_grams,
+    cat.id AS category_id,
+    cat.name AS category_name,
+    cat.color AS category_color,
+    cat.budget_amount AS category_budget_amount,
+    cat.budget_currency_id AS category_budget_currency_id,
+    cat.created_at AS category_created_at,
+    g.id AS goal_id,
+    g.name AS goal_name,
+    g.price AS goal_price,
+    g.currency_id AS goal_currency_id,
+    g.fulfilled_at AS goal_fulfilled_at,
+    gc.string AS goal_currency_string,
+    gc.symbol AS goal_currency_symbol,
+    gc.in_grams AS goal_currency_in_grams,
+    CAST(COALESCE((
+        SELECT sm.body FROM sms_messages AS sm WHERE sm.transaction_id = t.id LIMIT 1
+    ), '') AS TEXT) AS sms_body,
+    CAST(COALESCE((
+        SELECT qa.text FROM quick_adds AS qa WHERE qa.id = t.quick_add_id
+    ), '') AS TEXT) AS quick_add_text,
+    CAST((
+        SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+    ) AS FLOAT) AS reimbursed
+FROM transactions AS t
+LEFT JOIN accounts AS a ON t.account_id = a.id
+LEFT JOIN counterparties AS cp ON t.counterparty_id = cp.id
+LEFT JOIN currencies AS c ON a.currency_id = c.id
+LEFT JOIN account_kinds AS ak ON a.kind_id = ak.id
+LEFT JOIN accounts AS ta ON t.to_account_id = ta.id
+LEFT JOIN account_kinds AS tak ON ta.kind_id = tak.id
+LEFT JOIN currencies AS tc ON ta.currency_id = tc.id
+LEFT JOIN categories AS cat ON t.category_id = cat.id
+-- A goal's transactions are the ones in or out of its accounts, and the
+-- payments of the loan it was bought with.
+LEFT JOIN goals AS g ON g.id IN (a.goal_id, ta.goal_id) OR g.id = t.loan_goal_id
+LEFT JOIN currencies AS gc ON g.currency_id = gc.id
+WHERE
+    t.kind = 2
+    AND t.fulfilled_at IS NOT NULL
+    AND t.reimburses_id IS NULL
+    AND t.transfer_pair_id IS NULL
+    AND ak.enum != 6 -- models.AccKindGoal
+    AND a.deleted_at IS NULL
+    AND a.currency_id = sqlc.arg(currency_id)
+    AND t.scheduled_to >= sqlc.arg(since)
+    AND t.scheduled_to < sqlc.arg(until)
+ORDER BY t.scheduled_to DESC, t.created_at DESC
+LIMIT 50;
 
 -- name: GetBoughtByCandidates :many
 -- Debts borrowed (out of a Debt account, kind 4) into an account in
