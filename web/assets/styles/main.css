@@ -646,6 +646,9 @@ input[type="number"] {
 #counterparties-list:not(:has(> * > *)) {
   display: none;
 }
+#categories:not(:has([data-category])) .categories-tools {
+  display: none;
+}
 #categories-list:not(:has(> *)) ~ .categories-empty,
 #counterparties:not(:has([data-counterparty])) .counterparties-empty {
   display: grid;

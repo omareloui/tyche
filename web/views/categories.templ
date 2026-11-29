@@ -2,6 +2,11 @@ package views
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/omareloui/tyche/internal/fxrate"
 
 	"github.com/omareloui/tyche/internal/jwt"
 	"github.com/omareloui/tyche/internal/models"
@@ -83,13 +88,168 @@ func categoryAccentAttrs(fd *CategoryFD) templ.Attributes {
 	}
 }
 
-templ categoriesList(categories []models.Category) {
-	@components.Grid2ColOnSMUp("categories-list") {
-		for _, cat := range categories {
-			@Category(&cat)
+// categoriesFilterData searches (data-search: name), filters by kind
+// (data-kinds) and budget (data-budget > 0) and sorts (CSS order from
+// data-name, data-budget, data-created) the cards. sort and the filters are
+// remembered in localStorage.
+const categoriesFilterData = `{
+	q: '',
+	sort: 'name',
+	kind: '',
+	budget: '',
+	init() {
+		try {
+			const saved = JSON.parse(localStorage.getItem('categoriesView') || '{}')
+			if (['name', 'budget', 'recent', 'oldest'].includes(saved.sort)) this.sort = saved.sort
+			if (['', 'with', 'without'].includes(saved.budget)) this.budget = saved.budget || ''
+			const kinds = [...this.$el.querySelectorAll('[data-kinds]')].flatMap(c => c.dataset.kinds.split('|'))
+			if (saved.kind && kinds.includes(saved.kind)) this.kind = saved.kind
+		} catch {}
+		this.$watch('sort', () => this.save())
+		this.$watch('kind', () => this.save())
+		this.$watch('budget', () => this.save())
+	},
+	save() {
+		try { localStorage.setItem('categoriesView', JSON.stringify({sort: this.sort, kind: this.kind, budget: this.budget})) } catch {}
+	},
+	matches(el) {
+		const q = this.q.trim().toLowerCase()
+		if (q && !el.dataset.search.includes(q)) return false
+		if (this.kind && !el.dataset.kinds.split('|').includes(this.kind)) return false
+		const has = Number(el.dataset.budget) > 0
+		if (this.budget === 'with' && !has) return false
+		if (this.budget === 'without' && has) return false
+		return true
+	},
+	// order ranks by name among the cards there now, the largest budget first
+	// (no budget last), or by when created.
+	order(el) {
+		switch (this.sort) {
+		case 'name': {
+			const names = [...this.$root.querySelectorAll('[data-category]')].map(c => c.dataset.search).sort((a, b) => a.localeCompare(b))
+			return names.indexOf(el.dataset.search)
+		}
+		case 'budget': return -Math.round(Number(el.dataset.budget) * 100)
+		case 'recent': return -Number(el.dataset.created)
+		}
+		return Number(el.dataset.created)
+	},
+	filtered() {
+		return this.q.trim() || this.kind || this.budget
+	},
+	any() {
+		this.q
+		this.kind
+		this.budget
+		return [...this.$root.querySelectorAll('[data-category]')].some(c => this.matches(c))
+	},
+}`
+
+var categoriesSorts = [][2]string{{"name", "Name"}, {"budget", "Budget"}, {"recent", "Newest"}, {"oldest", "Oldest"}}
+
+var categoriesBudgetFilters = [][2]string{{"with", "With budget"}, {"without", "No budget"}}
+
+// categoriesKinds are the kinds the categories apply to, in kinds' order.
+func categoriesKinds(categories []models.Category) []models.TxKind {
+	var kinds []models.TxKind
+	for _, c := range categories {
+		for _, k := range c.Kinds {
+			if !slices.Contains(kinds, k) {
+				kinds = append(kinds, k)
+			}
 		}
 	}
-	@categoriesEmpty()
+	slices.Sort(kinds)
+	return kinds
+}
+
+// categoryBudgetKey is the category's budget in dollars at today's rates, to
+// sort budgets of any currency; 0 without one, or without a rate.
+func categoryBudgetKey(cat *models.Category) string {
+	if !cat.HasBudget() {
+		return "0"
+	}
+	rate, err := fxrate.GetFxRate(cat.BudgetCurrency.String, "usd")
+	if err != nil {
+		rate = 0
+	}
+	return strconv.FormatFloat(cat.BudgetAmount*rate, 'f', 2, 64)
+}
+
+const categoryChipClass = "h-7 px-2.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors"
+
+func categoryChipBind(expr string) string {
+	return fmt.Sprintf("%s ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", expr)
+}
+
+templ categoriesList(categories []models.Category) {
+	<div
+		id="categories"
+		x-data={ categoriesFilterData }
+		@keydown.slash.window="if (!openCreateForm && !$event.target.closest('input, textarea, select, [contenteditable]')) { $event.preventDefault(); $dispatch('search-open') }"
+		class="grid grid-cols-[minmax(0,1fr)] gap-4"
+	>
+		if len(categories) > 0 {
+			@categoriesTools(categories)
+		}
+		@components.Grid2ColOnSMUp("categories-list") {
+			for _, cat := range categories {
+				@Category(&cat)
+			}
+		}
+		@categoriesEmpty()
+		<p x-cloak x-show="filtered() && !any()" class="py-12 text-center text-zinc-500">No categories match</p>
+	</div>
+}
+
+// categoriesTools are the search, sorts and filters above the cards, hidden
+// once no card is left (main.css).
+templ categoriesTools(categories []models.Category) {
+	<div class="categories-tools grid grid-cols-[minmax(0,1fr)] gap-3">
+		<div class="filter-scroll flex items-center gap-2" role="group" aria-label="Sort">
+			@components.ExpandingSearch(components.SearchProps{Placeholder: "Name", Label: "Search categories"})
+			for _, s := range categoriesSorts {
+				<button
+					type="button"
+					@click={ fmt.Sprintf("sort = '%s'", s[0]) }
+					:class={ fmt.Sprintf("sort === '%s' ? 'bg-zinc-100 text-zinc-900' : 'bg-zinc-800/60 text-zinc-400 hover:text-white'", s[0]) }
+					:aria-pressed={ fmt.Sprintf("sort === '%s'", s[0]) }
+					class="h-8 px-3 rounded-full text-sm font-medium whitespace-nowrap transition-colors cursor-pointer"
+				>{ s[1] }</button>
+			}
+		</div>
+		<div role="group" aria-label="Filter categories" class="filter-scroll flex items-center gap-1.5">
+			@icons.Filter("14", &templ.Attributes{"class": "shrink-0 text-zinc-500 mr-0.5"})
+			if kinds := categoriesKinds(categories); len(kinds) > 1 {
+				for _, k := range kinds {
+					<button
+						type="button"
+						@click={ fmt.Sprintf("kind = kind === '%s' ? '' : '%s'", k, k) }
+						:aria-pressed={ fmt.Sprintf("kind === '%s'", k) }
+						:class={ categoryChipBind(fmt.Sprintf("kind === '%s'", k)) }
+						class={ categoryChipClass }
+					>{ k.String() }</button>
+				}
+				<span aria-hidden="true" class="shrink-0 w-px h-4 bg-zinc-700 mx-1"></span>
+			}
+			for _, b := range categoriesBudgetFilters {
+				<button
+					type="button"
+					@click={ fmt.Sprintf("budget = budget === '%s' ? '' : '%s'", b[0], b[0]) }
+					:aria-pressed={ fmt.Sprintf("budget === '%s'", b[0]) }
+					:class={ categoryChipBind(fmt.Sprintf("budget === '%s'", b[0])) }
+					class={ categoryChipClass }
+				>{ b[1] }</button>
+			}
+			<button
+				type="button"
+				x-show="kind || budget"
+				x-cloak
+				@click="kind = ''; budget = ''"
+				class="h-7 px-2 rounded-full text-xs text-zinc-500 cursor-pointer hover:text-zinc-300"
+			>Clear</button>
+		</div>
+	</div>
 }
 
 templ categoriesEmpty() {
@@ -109,7 +269,20 @@ templ categoriesEmpty() {
 
 templ Category(cat *models.Category) {
 	{{ hex := models.CategoryColorToHex(cat.Color) }}
-	<div id={ CategoryID(cat.ID) } hx-target="this" hx-swap="outerHTML" class="relative" x-data="{openMenu: false}">
+	<div
+		id={ CategoryID(cat.ID) }
+		hx-target="this"
+		hx-swap="outerHTML"
+		class="relative"
+		x-data="{openMenu: false}"
+		data-category
+		data-search={ strings.ToLower(cat.Name) }
+		data-kinds={ categoryKinds(cat) }
+		data-budget={ categoryBudgetKey(cat) }
+		data-created={ strconv.FormatInt(cat.CreatedAt.Unix(), 10) }
+		x-show="matches($el)"
+		:style="{order: order($el)}"
+	>
 		<div class="flex items-center gap-4 h-full px-4 py-4 rounded-2xl bg-zinc-700/20">
 			<div
 				class="grid place-items-center shrink-0 w-12 h-12 rounded-xl"
@@ -146,6 +319,15 @@ templ CategoryOOB(cat *models.Category) {
 	<div id="categories-list" hx-swap-oob="afterbegin">
 		@Category(cat)
 	</div>
+}
+
+// categoryKinds are the kinds the category applies to, "|" separated.
+func categoryKinds(cat *models.Category) string {
+	names := make([]string, len(cat.Kinds))
+	for i, k := range cat.Kinds {
+		names[i] = k.String()
+	}
+	return strings.Join(names, "|")
 }
 
 // CategoryID is the id of the category's card.
