@@ -132,14 +132,8 @@ func accountsSummaryWith(r *http.Request) models.AccountsSummaryWith {
 			with.BudgetLeft = true
 		}
 	}
-	switch m := r.URL.Query().Get("months"); m {
-	case "all":
-		with.AllHistory = true
-	default:
-		if n, err := strconv.Atoi(m); err == nil && slices.Contains(models.AccountsSummaryMonths, n) {
-			with.Months = n
-		}
-	}
+	rng := models.ParseAccountHistoryRange(r.URL.Query().Get("months"))
+	with.Months, with.AllHistory = rng.Months, rng.All
 	return with
 }
 
@@ -164,7 +158,8 @@ func (h *Handler) AccountDetails(w http.ResponseWriter, r *http.Request) (templ.
 	}
 
 	d := &views.AccountDetailsData{Account: a, Def: &getClaims(r.Context()).DefaultCurrency}
-	if d.History, err = h.repo.GetAccountHistory(r.Context(), a); err != nil {
+	rng := models.ParseAccountHistoryRange(r.URL.Query().Get("months"))
+	if d.History, err = h.repo.GetAccountHistory(r.Context(), a, rng); err != nil {
 		return nil, err
 	}
 	if d.Stats, err = h.repo.GetAccountTxStats(r.Context(), a.ID); err != nil {
@@ -182,6 +177,22 @@ func (h *Handler) AccountDetails(w http.ResponseWriter, r *http.Request) (templ.
 	d.Upcoming = d.Upcoming[:min(len(d.Upcoming), accountUpcomingTxs)]
 
 	return views.AccountDetails(d), nil
+}
+
+// AccountHistory is the account details' balance chart over the range
+// picked above it (`months`: 3, 6, 12, 24 or all).
+func (h *Handler) AccountHistory(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	a, err := h.repo.GetAccount(r.Context(), r.PathValue("id"))
+	if err != nil {
+		logger.FromCtx(r.Context()).Error("fetching account", zap.Error(err))
+		return nil, err
+	}
+	rng := models.ParseAccountHistoryRange(r.URL.Query().Get("months"))
+	hist, err := h.repo.GetAccountHistory(r.Context(), a, rng)
+	if err != nil {
+		return nil, err
+	}
+	return views.AccountDetailsChart(a, hist), nil
 }
 
 func (h *Handler) Account(w http.ResponseWriter, r *http.Request) (templ.Component, error) {

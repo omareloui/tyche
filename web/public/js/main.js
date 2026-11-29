@@ -450,6 +450,28 @@ document.addEventListener("click", (e) => {
   reloadAccSummary();
 });
 
+// How far back an account details' balance chart goes, per browser (months,
+// "all", or empty for the default): kept on a pick of its range, sent with
+// every request of the details.
+const accDetailsMonthsKey = "tyche:acc-details-months";
+
+document.addEventListener("click", (e) => {
+  const toggle = e.target.closest("[data-acc-details-months]");
+  if (!toggle) return;
+  try {
+    localStorage.setItem(accDetailsMonthsKey, toggle.dataset.accDetailsMonths);
+  } catch {}
+});
+
+document.addEventListener("htmx:configRequest", (e) => {
+  if (e.detail.verb !== "get" || !/^\/accounts\/[^/]+\/details$/.test(e.detail.path.split("?")[0])) return;
+  let months = "";
+  try {
+    months = localStorage.getItem(accDetailsMonthsKey) || "";
+  } catch {}
+  if (months) e.detail.parameters.months = months;
+});
+
 // Tooltips holding amounts (title) swap to their data-hidden-title while the
 // navbar's eye toggle hides the amounts, set on hover before they show.
 document.addEventListener(

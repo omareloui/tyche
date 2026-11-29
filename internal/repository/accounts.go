@@ -587,11 +587,12 @@ func nullInt(n int) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(n), Valid: n != 0}
 }
 
-// GetAccountHistory is the account's balance day by day over the last
-// models.AccountHistoryMonths months, "today" in the user's time zone. A
-// gam'yaa's spans its whole life instead, projected through its scheduled
-// installments and payouts.
-func (r *Repository) GetAccountHistory(ctx context.Context, a *models.Account) (*models.AccountHistory, error) {
+// GetAccountHistory is the account's balance day by day over rng (the last
+// months, or since the first day money moved), "today" in the user's time
+// zone; its monthly averages always over the last
+// models.AccountHistoryMonths. A gam'yaa's spans its whole life instead,
+// projected through its scheduled installments and payouts.
+func (r *Repository) GetAccountHistory(ctx context.Context, a *models.Account, rng models.AccountHistoryRange) (*models.AccountHistory, error) {
 	_, q, err := r.dbFromCtx(ctx)
 	if err != nil {
 		return nil, err
@@ -602,14 +603,25 @@ func (r *Repository) GetAccountHistory(ctx context.Context, a *models.Account) (
 	}
 	today := time.Now().In(loc)
 	start := monthStartFromCtx(ctx)
-	from, to := models.AccountHistoryFrom(start, today), today
-	if g := a.Gamyaa; g != nil {
-		from, to = models.GamyaaHistoryRange(g)
+	avgFrom := models.AccountHistoryFrom(start, today)
+	from, to := avgFrom, today
+	gamyaa := a.Gamyaa != nil
+	switch {
+	case gamyaa:
+		from, to = models.GamyaaHistoryRange(a.Gamyaa)
+	case rng.All:
+		from = time.Time{}
+	default:
+		from = models.AccountHistoryFromMonths(start, today, rng.HistoryMonths())
 	}
 
+	since := from
+	if avgFrom.Before(since) {
+		since = avgFrom
+	}
 	rows, err := q.GetAccountDailyNet(ctx, queries.GetAccountDailyNetParams{
 		AccountID: sql.NullString{String: a.ID, Valid: true},
-		Since:     from,
+		Since:     since,
 	})
 	if err != nil {
 		logger.FromCtx(ctx).Error("querying account daily net", zap.Error(err), zap.String("id", a.ID))
@@ -638,7 +650,19 @@ func (r *Repository) GetAccountHistory(ctx context.Context, a *models.Account) (
 			}
 		}
 	}
-	return models.NewAccountHistory(start, a.Amount, days, scheduled, from, today, to), nil
+	if !gamyaa && rng.All {
+		// From the first day money moved, the start of its month.
+		from = avgFrom
+		if len(days) > 0 && days[0].Day.Before(from) {
+			from = start.Of(days[0].Day).From
+		}
+	}
+	h := models.NewAccountHistory(start, a.Amount, days, scheduled, from, today, to)
+	if !gamyaa {
+		h.AvgFrom = avgFrom
+		h.Months = rng.HistoryMonths()
+	}
+	return h, nil
 }
 
 func dayFlow(day string, in, out float64) (models.DayFlow, bool) {

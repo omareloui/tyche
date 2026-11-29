@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // AccountHistoryMonths is how many months back an account's details chart
 // its balance, the current one included.
@@ -16,6 +19,40 @@ func AccountHistoryFrom(s MonthStart, today time.Time) time.Time {
 // months-1 months before today's.
 func AccountHistoryFromMonths(s MonthStart, today time.Time, months int) time.Time {
 	return s.For(s.Of(today).Month.AddDate(0, -(max(months, 1) - 1), 0)).From
+}
+
+// AccountHistoryRange is how far back an account's details chart goes:
+// Months of the user's months (AccountHistoryMonths when 0), or All of it,
+// from the first day money moved. The ranges offered are
+// AccountsSummaryMonths, like the accounts summary's.
+type AccountHistoryRange struct {
+	Months int
+	All    bool
+}
+
+// HistoryMonths is how many months the range goes back, 0 for all of it.
+func (r AccountHistoryRange) HistoryMonths() int {
+	if r.All {
+		return 0
+	}
+	if r.Months <= 0 {
+		return AccountHistoryMonths
+	}
+	return r.Months
+}
+
+// ParseAccountHistoryRange reads a range from a `months` value: one of
+// AccountsSummaryMonths, "all", else the default.
+func ParseAccountHistoryRange(v string) AccountHistoryRange {
+	if v == "all" {
+		return AccountHistoryRange{All: true}
+	}
+	for _, m := range AccountsSummaryMonths {
+		if v == strconv.Itoa(m) {
+			return AccountHistoryRange{Months: m}
+		}
+	}
+	return AccountHistoryRange{}
 }
 
 // GamyaaHistoryRange is the days a gam'yaa's details chart: from the first
@@ -51,6 +88,9 @@ type AccountHistory struct {
 	// Months is how many of the user's months it goes back (From is the
 	// first day of the oldest), 0 when From is another day.
 	Months int
+	// AvgFrom is the first day MonthlyAvg counts, From when zero (Days may
+	// start before From for it).
+	AvgFrom time.Time
 }
 
 // NewAccountHistory works the balance back from balance (today's, after
@@ -155,12 +195,16 @@ func (h *AccountHistory) ThisMonth() (in, out float64) {
 // MonthlyAvg is the money moved in and out a month on average over the
 // full months before Today's.
 func (h *AccountHistory) MonthlyAvg() (in, out float64) {
+	from := h.From
+	if !h.AvgFrom.IsZero() {
+		from = h.AvgFrom
+	}
 	cur := h.Start.Of(h.Today)
-	months := monthsBetween(h.Start.Of(h.From).Month, cur.Month)
+	months := monthsBetween(h.Start.Of(from).Month, cur.Month)
 	if months <= 0 {
 		return 0, 0
 	}
-	in, out = h.InOut(h.From, cur.From)
+	in, out = h.InOut(from, cur.From)
 	return in / float64(months), out / float64(months)
 }
 

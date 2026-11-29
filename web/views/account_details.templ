@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/omareloui/tyche/internal/models"
@@ -92,7 +93,7 @@ templ AccountDetails(d *AccountDetailsData) {
 				if a.Gamyaa != nil {
 					@gamyaaDetails(a)
 				}
-				@accountDetailsChart(a, d.History)
+				@AccountDetailsChart(a, d.History)
 				if a.Currency.String != d.Def.String {
 					@holdingGainLazy(fmt.Sprintf("/accounts/%s/gain", a.ID))
 				}
@@ -314,10 +315,38 @@ func accountChartMonths(h *models.AccountHistory) []struct {
 	return res
 }
 
-templ accountDetailsChart(a *models.Account, h *models.AccountHistory) {
-	@txDetailsSection("Balance") {
+// AccountDetailsChart is the account details' balance chart, with the range
+// it goes back picked above it (GET /accounts/{id}/history swapping it,
+// main.js keeping the choice per browser); a gam'yaa's spans its whole life.
+templ AccountDetailsChart(a *models.Account, h *models.AccountHistory) {
+	<section id={ accountChartID(a.ID) } class="grid grid-cols-1 gap-2">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Balance</h3>
+			if a.Gamyaa == nil {
+				@accSegmented("Range") {
+					for _, m := range models.AccountsSummaryMonths {
+						@accountChartRangeButton(a.ID, strconv.Itoa(m), accSummaryRangeLabel(m), fmt.Sprintf("Last %d months", m), h.Months == m)
+					}
+					@accountChartRangeButton(a.ID, "all", "All", "Since the first transaction", h.Months == 0)
+				}
+			}
+		</div>
 		@balanceChart(&a.Currency, h, "scheduled", "")
-	}
+	</section>
+}
+
+templ accountChartRangeButton(id, months, label, title string, on bool) {
+	@accSegment(templ.Attributes{
+		"data-acc-details-months": months,
+		"hx-get":                  fmt.Sprintf("/accounts/%s/history?months=%s", id, months),
+		"hx-target":               "#" + accountChartID(id),
+		"hx-swap":                 "outerHTML",
+		"hx-sync":                 "closest section:replace",
+	}, label, title, on)
+}
+
+func accountChartID(id string) string {
+	return "acc-chart-" + id
 }
 
 // balanceChart is a balance day by day (h) in cur, in the --accent color,

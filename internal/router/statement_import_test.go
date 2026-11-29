@@ -191,7 +191,7 @@ func TestStatementImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hist, err := repo.GetAccountHistory(ctx, acc)
+	hist, err := repo.GetAccountHistory(ctx, acc, models.AccountHistoryRange{})
 	if err != nil {
 		t.Fatal(err)
 	}

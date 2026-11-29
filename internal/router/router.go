@@ -65,6 +65,7 @@ func New(h *handler.Handler) Router {
 	mux.Handle("POST /accounts/fix-balances", handle(h.FixBalances))
 	mux.Handle("GET /accounts/{id}", handle(h.LiveAccount(h.Account)))
 	mux.Handle("GET /accounts/{id}/details", handle(h.LiveAccount(h.AccountDetails)))
+	mux.Handle("GET /accounts/{id}/history", handle(h.LiveAccount(h.AccountHistory)))
 	mux.Handle("GET /accounts/{id}/gain", handle(h.LiveAccount(h.AccountGain)))
 	mux.Handle("PUT /accounts/{id}/note", handle(h.LiveAccount(h.SetAccountNote)))
 	mux.Handle("GET /accounts/{id}/edit", handle(h.LiveAccount(h.GetEditAccount)))

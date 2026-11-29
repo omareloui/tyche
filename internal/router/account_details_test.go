@@ -55,7 +55,7 @@ func TestAccountDetails(t *testing.T) {
 		t.Fatalf("bank balance = %v, want 740", bank.Amount)
 	}
 
-	h, err := repo.GetAccountHistory(ctx, bank)
+	h, err := repo.GetAccountHistory(ctx, bank, models.AccountHistoryRange{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,10 +66,31 @@ func TestAccountDetails(t *testing.T) {
 		t.Errorf("last balances = %v, want 1000 990 990 990 790 690 740", got)
 	}
 
+	if h.Months != models.AccountHistoryMonths {
+		t.Errorf("default months = %d, want %d", h.Months, models.AccountHistoryMonths)
+	}
+	year, err := repo.GetAccountHistory(ctx, bank, models.AccountHistoryRange{Months: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if year.Months != 12 || !year.From.Before(h.From) || year.Balance[len(year.Balance)-1] != 740 {
+		t.Errorf("12 months: months %d from %v (6 months from %v), last %v", year.Months, year.From, h.From, year.Balance[len(year.Balance)-1])
+	}
+	if in, out := year.MonthlyAvg(); func() bool { a, b := h.MonthlyAvg(); return a != in || b != out }() {
+		t.Errorf("monthly avg moved with the range")
+	}
+	all, err := repo.GetAccountHistory(ctx, bank, models.AccountHistoryRange{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.Months != 0 || all.Balance[len(all.Balance)-1] != 740 {
+		t.Errorf("all: months %d, last %v", all.Months, all.Balance[len(all.Balance)-1])
+	}
+
 	if cash, err = repo.GetAccount(ctx, cash.ID); err != nil {
 		t.Fatal(err)
 	}
-	cashHist, err := repo.GetAccountHistory(ctx, cash)
+	cashHist, err := repo.GetAccountHistory(ctx, cash, models.AccountHistoryRange{})
 	if err != nil {
 		t.Fatal(err)
 	}
