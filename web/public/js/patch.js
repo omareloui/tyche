@@ -106,7 +106,9 @@ document.addEventListener("htmx:beforeSwap", (e) => {
     e.detail.serverResponse = tpl.innerHTML;
     return;
   }
-  next.remove();
+  // Not next.remove(): a form's controls shadow its properties (the split
+  // panel's name="remove" button).
+  next.parentNode.removeChild(next);
   patchApply(ops);
   patchSink(e, tpl);
   e.detail.serverResponse = tpl.innerHTML;

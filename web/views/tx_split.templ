@@ -105,8 +105,12 @@ templ TxSplitDrawer(s *models.TxSplit, cps []models.Counterparty, msg TxSplitMsg
 
 // TxSplitPanel splits the transaction's bill: the people it's split with,
 // who had each item (one, some, or everyone) and what everyone owes. Every
-// change is saved at once, answering the panel again; "Request payments"
-// schedules the incomes reimbursing the expense of what's left of the shares.
+// change is saved at once, answering the panel again, patched in place
+// (data-patch, patch.js: only the items / shares that changed are replaced,
+// so the picks made meanwhile stay); each save sends the whole split, so a
+// newer change aborts the one in flight (hx-sync) rather than having its
+// answer undo it. "Request payments" schedules the incomes reimbursing the
+// expense of what's left of the shares.
 templ TxSplitPanel(s *models.TxSplit, cps []models.Counterparty, msg TxSplitMsg) {
 	{{ tx := s.Tx }}
 	{{ res := s.Compute() }}
@@ -117,6 +121,8 @@ templ TxSplitPanel(s *models.TxSplit, cps []models.Counterparty, msg TxSplitMsg)
 		hx-trigger="change[!target.hasAttribute('x-model')], submit"
 		hx-target="#txd-panel"
 		hx-swap="innerHTML"
+		hx-sync="this:replace"
+		data-patch={ "split:" + tx.ID }
 		x-init={ fmt.Sprintf("show(%q, 'split', 'details', %q)", tx.ID, txSplitURL(tx.ID)) }
 		class="drawer-panel flex flex-col flex-1 min-h-0"
 	>
