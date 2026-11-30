@@ -772,27 +772,27 @@ input[type="number"] {
    opacity transition on the rows didn't run before that (stuck at its
    start). A transaction's tile (txSelTile) turns into a spinner, left
    bright; an SMS gets one by its icon. */
-.htmx-request > [data-tx-row] > :not([data-sel-tile]),
+.htmx-request > [data-list-row] > :not([data-sel-tile]),
 .htmx-request > .tx-review,
 [data-sms].htmx-request > * {
   opacity: 0.45;
   transition: none;
 }
 
-.htmx-request > :is([data-tx-row], .tx-review),
+.htmx-request > :is([data-list-row], .tx-review),
 [data-sms].htmx-request {
   pointer-events: none;
 }
 
-.htmx-request > [data-tx-row] > [data-sel-tile] {
+.htmx-request > [data-list-row] > [data-sel-tile] {
   background: color-mix(in oklab, var(--accent) 14%, transparent);
 }
 
-.htmx-request > [data-tx-row] > [data-sel-tile] > * {
+.htmx-request > [data-list-row] > [data-sel-tile] > * {
   visibility: hidden;
 }
 
-.htmx-request > [data-tx-row] > [data-sel-tile]::after,
+.htmx-request > [data-list-row] > [data-sel-tile]::after,
 [data-sms].htmx-request::after {
   content: "";
   position: absolute;
@@ -827,9 +827,10 @@ input[type="number"] {
   animation: spin 0.7s linear infinite;
 }
 
-/* A row's tile turns into its selection check (txSelTile) while selecting
-   (txSel, transactions.js) or hovering it with a mouse; filled on the
-   selected rows (data-selected, on the row's wrapper), which get tinted. */
+/* A row's tile turns into its selection check (components.SelTile) while
+   selecting (list-nav.js) or hovering it with a mouse; filled on the
+   selected rows (data-selected, on the row's wrapper), which get tinted: the
+   wrapper's own row and tile, not the ones of rows nested in it. */
 [data-sel-box] {
   position: absolute;
   inset: 0;
@@ -845,7 +846,7 @@ input[type="number"] {
     border-color 0.15s;
 }
 
-.tx-selecting [data-sel-box] {
+.list-selecting [data-sel-box] {
   display: grid;
 }
 
@@ -859,20 +860,23 @@ input[type="number"] {
   }
 }
 
-[data-selected] > [data-tx-row] > [data-sel-tile] > [data-sel-box] {
-  display: grid;
-  border-color: var(--color-violet-400);
-  background-color: var(--color-violet-400);
-  color: var(--color-zinc-950);
+@scope ([data-selected]) to ([data-sel-ids]) {
+  :scope [data-sel-tile] > [data-sel-box] {
+    display: grid;
+    border-color: var(--color-violet-400);
+    background-color: var(--color-violet-400);
+    color: var(--color-zinc-950);
+  }
+
+  :scope[data-list-row],
+  :scope [data-list-row] {
+    background-color: color-mix(in oklab, var(--color-violet-400) 12%, #141417);
+  }
 }
 
-[data-selected] > [data-tx-row] {
-  background-color: color-mix(in oklab, var(--color-violet-400) 12%, #141417);
-}
-
-/* The selection bar's actions (txSelectionBar): round icons on phones, an
+/* The selection bar's actions (components.SelectionBar): round icons on phones, an
    icon and its label on wider screens. */
-.tx-sel-action {
+.sel-action {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -889,24 +893,26 @@ input[type="number"] {
 }
 
 @media (width >= 48rem) {
-  .tx-sel-action {
+  .sel-action {
     width: auto;
     padding-inline: 1rem;
   }
 }
 
-.tx-sel-action:hover {
+.sel-action:hover {
   background-color: rgb(255 255 255 / 0.12);
 }
 
-.tx-sel-action:disabled {
+.sel-action:disabled {
   opacity: 0.4;
   pointer-events: none;
 }
 
-/* Holding a row selects it (txRow), not its text nor the browser's menu. */
+/* Holding a row selects it (txRow, listHold), not its text nor the
+   browser's menu. */
 @media (pointer: coarse) {
-  [data-tx-row] {
+  [data-list-row],
+  [data-list-page] [data-sel-ids] {
     -webkit-touch-callout: none;
     user-select: none;
   }
@@ -1069,7 +1075,7 @@ a.nav-pending {
     animation-duration: 2.5s;
   }
 
-  .htmx-request > [data-tx-row] > [data-sel-tile]::after,
+  .htmx-request > [data-list-row] > [data-sel-tile]::after,
   [data-sms].htmx-request::after {
     animation-duration: 2.5s;
   }

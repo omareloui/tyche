@@ -522,6 +522,7 @@ templ transaction(tx *models.Transaction, def *models.Currency) {
 		@components.EntryMenuAt("openMenu", txMenuBig, getTransactionMenuItems(tx))
 		<div
 			data-tx-row
+			data-list-row
 			data-details={ tx.ID }
 			tabindex="0"
 			x-bind="swipe"
@@ -531,7 +532,7 @@ templ transaction(tx *models.Transaction, def *models.Currency) {
 				templ.KV("bg-zinc-950 border border-dashed border-zinc-700", v.isScheduled),
 			}
 		>
-			@txSelTile(false) {
+			@components.SelTile(false) {
 				@txTile(tx, &v)
 			}
 			<div class="flex-1 min-w-0">
@@ -1065,12 +1066,13 @@ templ transferPair(out *models.Transaction, def *models.Currency) {
 		})
 		<div
 			data-tx-row
+			data-list-row
 			data-details={ out.ID }
 			tabindex="0"
 			x-bind="swipe"
 			class="relative flex items-center gap-3 sm:gap-4 px-3 sm:px-4 py-3 rounded-2xl bg-tx-row cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
 		>
-			@txSelTile(false) {
+			@components.SelTile(false) {
 				@txTile(out, &v)
 			}
 			<div class="flex-1 min-w-0">
@@ -1147,11 +1149,12 @@ templ transferLeg(tx *models.Transaction, def *models.Currency) {
 		@components.EntryMenuAt("openMenu", txMenuSmall, getTransferLegMenuItems(tx))
 		<div
 			data-tx-row
+			data-list-row
 			data-details={ tx.ID }
 			tabindex="0"
 			class="relative flex items-center gap-3 px-4 py-2 rounded-xl bg-tx-row cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
 		>
-			@txSelTile(true) {
+			@components.SelTile(true) {
 				<div class="grid place-items-center shrink-0 w-9 h-9 rounded-lg bg-sky-400/10 text-sky-400">
 					@accKindIcon(tx.Account.Kind.Enum, "18")
 				</div>
@@ -1226,11 +1229,12 @@ templ reimbursement(tx *models.Transaction, def *models.Currency) {
 		@components.EntryMenuAt("openMenu", txMenuSmall, getReimbursementMenuItems(tx))
 		<div
 			data-tx-row
+			data-list-row
 			data-details={ tx.ID }
 			tabindex="0"
 			class={ "relative flex items-center gap-3 px-4 py-2 rounded-xl bg-tx-row cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60", templ.KV("opacity-70", v.isScheduled) }
 		>
-			@txSelTile(true) {
+			@components.SelTile(true) {
 				<div class="grid place-items-center shrink-0 w-9 h-9 rounded-lg bg-emerald-400/10 text-emerald-400">
 					if v.counterparty != nil {
 						@components.CounterpartyIcon(v.counterparty.Name, v.counterparty.Icon, v.counterparty.Color, "w-5 h-5 text-[11px]")
@@ -1330,11 +1334,12 @@ templ boughtByDebt(tx *models.Transaction, def *models.Currency) {
 		@components.EntryMenuAt("openMenu", txMenuSmall, getBoughtByMenuItems(tx))
 		<div
 			data-tx-row
+			data-list-row
 			data-details={ tx.ID }
 			tabindex="0"
 			class={ "relative flex items-center gap-3 px-4 py-2 rounded-xl bg-tx-row cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60", templ.KV("opacity-70", v.isScheduled) }
 		>
-			@txSelTile(true) {
+			@components.SelTile(true) {
 				<div class="grid place-items-center shrink-0 w-9 h-9 rounded-lg bg-pink-400/10 text-pink-300">
 					@icons.Debt("18")
 				</div>
@@ -1360,46 +1365,9 @@ templ boughtByDebt(tx *models.Transaction, def *models.Currency) {
 	</div>
 }
 
-// txUndoToast offers to undo the deletes waiting to be sent, all of them;
-// its ring drains, with the seconds left in it, until they are (restarted by
-// each delete). Dismissing it (×, or swiped away, toastSwipe) sends them now.
+// txUndoToast offers to undo the deletes waiting to be sent, all of them.
 templ txUndoToast() {
-	<div
-		x-cloak
-		x-show="$store.txs.toast"
-		x-transition.opacity.duration.150ms
-		x-data="toastSwipe"
-		x-bind="swipe"
-		@toast-dismiss="$store.txs.commit()"
-		role="status"
-		:class="($store.txSel.on || $store.txSel.notice) && 'mb-[calc(7rem+env(safe-area-inset-bottom))] md:mb-16'"
-		class="fixed z-60 bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1 max-w-[calc(100vw-2rem)] pl-2 pr-1.5 py-1.5 touch-none select-none rounded-full bg-zinc-800 ring-1 ring-zinc-700 shadow-xl shadow-black/50"
-	>
-		<span aria-hidden="true" class="relative grid place-items-center shrink-0 size-8">
-			<template x-for="k in [$store.txs.toast?.key]" :key="k">
-				<svg viewBox="0 0 32 32" class="absolute inset-0 -rotate-90">
-					<circle cx="16" cy="16" r="14" class="tx-undo-track"></circle>
-					<circle cx="16" cy="16" r="14" pathLength="100" class="tx-undo-ring"></circle>
-				</svg>
-			</template>
-			<span class="text-sm font-semibold tabular-nums text-violet-300" x-text="$store.txs.left"></span>
-		</span>
-		<span class="truncate ml-2 text-base" x-text="$store.txs.toast?.text"></span>
-		<button
-			type="button"
-			@click="$store.txs.undo()"
-			class="shrink-0 ml-1 h-9 px-4 rounded-full font-semibold text-violet-300 cursor-pointer transition-colors hover:bg-white/5"
-		>Undo</button>
-		<button
-			type="button"
-			@click="$store.txs.commit()"
-			title="Dismiss"
-			aria-label="Dismiss"
-			class="shrink-0 grid place-items-center size-9 rounded-full text-zinc-400 cursor-pointer transition-colors hover:bg-white/5 hover:text-zinc-200"
-		>
-			@icons.X("16")
-		</button>
-	</div>
+	@components.UndoToast("txs", "txSel")
 }
 
 // The menus open under their trigger, right-aligned with it, on the regular

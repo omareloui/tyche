@@ -2,7 +2,6 @@ package handler
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/a-h/templ"
 	"github.com/oklog/ulid"
@@ -28,9 +25,6 @@ import (
 // deletes) takes at once.
 const maxBulkTxs = 2000
 
-// txBulkDoneEvent tells the selection (transactions.js) a bulk edit got
-// saved, with how many were changed and skipped.
-const txBulkDoneEvent = "tx-bulk-done"
 
 var (
 	errBulkNone     = resperr.New(http.StatusUnprocessableEntity, "No transactions selected.")
@@ -95,9 +89,6 @@ func (h Handler) bulkTxs(r *http.Request) ([]*models.Transaction, error) {
 	return txs, nil
 }
 
-// txSelDropEvent drops rows from the selection (transactions.js), with a
-// notice telling why, if any.
-const txSelDropEvent = "tx-sel-drop"
 
 // BulkEditTransactionsForm is the bulk edit drawer of the selection
 // (bulkTxs). The ones that can't be bulk edited (models.Transaction.BulkLock)
@@ -144,23 +135,15 @@ func (h Handler) bulkEditable(w http.ResponseWriter, r *http.Request) (int, stri
 
 	if editable == 0 {
 		w.Header().Set("HX-Reswap", "none")
-		setHXTriggerJSON(w, map[string]any{txSelDropEvent: map[string]any{
+		setHXTriggerJSON(w, map[string]any{selDropEvent: map[string]any{
 			"ids": dropped, "message": "These can't be edited: " + locked + ".",
 		}})
 		return 0, locked, nil
 	}
 	if len(dropped) > 0 {
-		setHXTriggerJSON(w, map[string]any{txSelDropEvent: map[string]any{"ids": dropped}})
+		setHXTriggerJSON(w, map[string]any{selDropEvent: map[string]any{"ids": dropped}})
 	}
 	return editable, locked, nil
-}
-
-// bulkNotice answers nothing, the selection's notice telling msg instead
-// (the selection bar's picks have no form to show it in).
-func bulkNotice(w http.ResponseWriter, msg string) (templ.Component, error) {
-	w.Header().Set("HX-Reswap", "none")
-	setHXTriggerJSON(w, map[string]any{txSelDropEvent: map[string]any{"message": msg}})
-	return templ.NopComponent, nil
 }
 
 // BulkEditPicker is the selection bar's picker of one field
@@ -209,35 +192,6 @@ func (h Handler) BulkTagOption(w http.ResponseWriter, r *http.Request) (templ.Co
 		return nil, resperr.New(http.StatusUnprocessableEntity, msg)
 	}
 	return form.ComboOptionItem(form.ComboOption{Value: names[0], Label: names[0]}, false), nil
-}
-
-// setHXTriggerJSON sets the answer's HX-Trigger to events with details,
-// anything past ASCII escaped (asciiJSON): browsers read headers as Latin-1,
-// so "E£" or "→" would come out garbled.
-func setHXTriggerJSON(w http.ResponseWriter, events map[string]any) {
-	b, err := json.Marshal(events)
-	if err != nil {
-		return
-	}
-	w.Header().Set("HX-Trigger", asciiJSON(b))
-}
-
-// asciiJSON is the JSON b with every non-ASCII character as a \u escape
-// (surrogate pairs past the BMP), valid JSON safe in a header.
-func asciiJSON(b []byte) string {
-	var sb strings.Builder
-	for _, r := range string(b) {
-		switch {
-		case r < utf8.RuneSelf:
-			sb.WriteRune(r)
-		case r > 0xFFFF:
-			r1, r2 := utf16.EncodeRune(r)
-			fmt.Fprintf(&sb, "\\u%04x\\u%04x", r1, r2)
-		default:
-			fmt.Fprintf(&sb, "\\u%04x", r)
-		}
-	}
-	return sb.String()
 }
 
 func (h Handler) bulkEditDeps(r *http.Request) ([]models.Category, []models.Counterparty, error) {
@@ -398,7 +352,7 @@ func (h Handler) BulkEditTransactions(w http.ResponseWriter, r *http.Request) (t
 	hxRetargetTxList(w)
 	setHXTriggerJSON(w, map[string]any{
 		drawerSavedEvent: map[string]any{},
-		txBulkDoneEvent:  map[string]any{"updated": len(news), "skipped": skipped},
+		bulkDoneEvent:  map[string]any{"updated": len(news), "skipped": skipped},
 	})
 	if fulfilled || moved {
 		if err := h.getAndRenderBalancesOOB(w, r); err != nil {

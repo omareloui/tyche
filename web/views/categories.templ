@@ -34,7 +34,12 @@ templ Categories(
 	@layouts.WithCreateForm(claims, "Categories", "New category", balances,
 		CreateCategoryForm(fd, knds, curs, &claims.DefaultCurrency)) {
 		@categoriesBudgetLazy()
-		@categoriesList(categories)
+		<div { components.ListPageAttrs(categoriesListPage)... }>
+			@categoriesList(categories)
+			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore})
+			@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+			@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("category", false, true, true, false, nil, nil))
+		</div>
 		@components.DrawerOnLoad(categoryDetailsURLIf(openID))
 	}
 }
@@ -195,7 +200,6 @@ templ categoriesList(categories []models.Category) {
 	<div
 		id="categories"
 		x-data={ categoriesFilterData }
-		@keydown.slash.window="if (!openCreateForm && !$event.target.closest('input, textarea, select, [contenteditable]')) { $event.preventDefault(); $dispatch('search-open') }"
 		class="grid grid-cols-[minmax(0,1fr)] gap-4"
 	>
 		if len(categories) > 0 {
@@ -284,6 +288,9 @@ templ Category(cat *models.Category) {
 		hx-swap="outerHTML"
 		class="relative"
 		x-data="{openMenu: false}"
+		{ components.SelRowAttrs(components.SelRow{
+			Entity: cat.ID, Label: cat.Name, Deletable: true, Edit: fmt.Sprintf("/categories/%s/edit", cat.ID),
+		})... }
 		data-category
 		data-search={ strings.ToLower(cat.Name) }
 		data-kinds={ categoryKinds(cat) }
@@ -294,18 +301,21 @@ templ Category(cat *models.Category) {
 	>
 		<div
 			tabindex="0"
+			data-list-row
 			data-details={ categoryDetailsURL(cat.ID) }
 			@click="openCategoryDetails($event, $el)"
 			@keydown.enter.self="openCategoryDetails($event, $el)"
 			aria-label={ cat.Name + " details" }
 			class="flex items-center gap-4 h-full px-4 py-4 rounded-2xl bg-zinc-700/20 cursor-pointer transition hover:bg-zinc-700/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
 		>
-			<div
-				class="grid place-items-center shrink-0 w-12 h-12 rounded-xl"
-				style={ fmt.Sprintf("background-color: color-mix(in oklab, %s 18%%, transparent); color: %s", hex, hex) }
-			>
-				@icons.Tag("22")
-			</div>
+			@components.SelTile(false) {
+				<div
+					class="grid place-items-center shrink-0 w-12 h-12 rounded-xl"
+					style={ fmt.Sprintf("background-color: color-mix(in oklab, %s 18%%, transparent); color: %s", hex, hex) }
+				>
+					@icons.Tag("22")
+				</div>
+			}
 			<div class="flex-1 min-w-0">
 				<p class="text-lg truncate">{ cat.Name }</p>
 				<div class="flex flex-wrap gap-1.5 mt-1">
@@ -325,12 +335,26 @@ templ Category(cat *models.Category) {
 			@components.EntryMenuAnchored("openMenu", "Category actions", []templ.Component{
 				components.EntryMenuDrawerItem("Details", categoryDetailsURL(cat.ID),
 					components.WithEntryMenuItemIcon(icons.Eye("16"))),
+				listSelectMenuItem(),
 				components.EntryMenuEditItem(fmt.Sprintf("/categories/%s/edit", cat.ID)),
 				components.EntryMenuSeparator(),
 				components.EntryMenuDeleteItem(fmt.Sprintf("/categories/%s", cat.ID)),
 			})
 		</div>
 	</div>
+}
+
+// categoriesListPage is the categories page's keys and selection
+// (list-nav.js).
+var categoriesListPage = components.ListPage{
+	Root:      "#categories",
+	Noun:      [2]string{"category", "categories"},
+	DeleteURL: "/categories/delete",
+}
+
+// CategoryDeleteOOB removes the category's card.
+templ CategoryDeleteOOB(id string) {
+	<div id={ CategoryID(id) } hx-swap-oob="delete"></div>
 }
 
 templ CategoryOOB(cat *models.Category) {

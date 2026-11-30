@@ -37,6 +37,7 @@ templ ExpandingSearch(p SearchProps) {
 		@search-open.window="open = true; $nextTick(() => { $refs.input.focus(); $refs.input.select() })"
 		@focusout={ "if (!" + m + " && !$el.contains($event.relatedTarget)) open = false" }
 		:data-open="open"
+		data-expanding-search
 		class="search-expand"
 		if p.Value != "" {
 			data-open

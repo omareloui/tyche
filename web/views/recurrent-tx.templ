@@ -32,8 +32,67 @@ templ RecurrentTxs(
 	@layouts.WithCreateForm(claims, "Recurring", "New recurring", balances,
 		CreateRecurrentTxForm(fd, accs, knds, cats, cps, &claims.DefaultCurrency)) {
 		@subscriptionSuggestionsLazy()
-		@rtxsList(rtxs, &claims.DefaultCurrency, false)
+		<div { components.ListPageAttrs(rtxListPage)... }>
+			@rtxsList(rtxs, &claims.DefaultCurrency, false)
+			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore, Picks: rtxSelPicks()})
+			@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+			@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("recurring transaction", true, false, true, false,
+				[]components.Shortcut{
+					{Keys: []string{"p"}, Desc: "Pause, resume"},
+					{Keys: []string{"cc", "cp"}, Desc: "Change the category, counterparty"},
+				},
+				[]components.Shortcut{
+					{Keys: []string{"p"}, Desc: "Pause, resume them"},
+					{Keys: []string{"cc", "cp"}, Desc: "Set their category, counterparty"},
+				},
+			))
+		</div>
 		@components.DrawerOnLoad(recurrentTxDetailsURLIf(openID))
+	}
+}
+
+// rtxPauseConfirm is asked before pausing recurring transactions.
+const rtxPauseConfirm = "Pause them? Their scheduled transactions from today on are deleted, and resuming starts again from that day."
+
+// rtxListPage is the recurring page's keys and selection (list-nav.js).
+var rtxListPage = components.ListPage{
+	Root:      "#rtx-list",
+	Noun:      [2]string{"recurring transaction", "recurring transactions"},
+	PickURL:   "/recurrent-tx/bulk-edit/pick",
+	DeleteURL: "/recurrent-tx/delete",
+	Sections:  true,
+	Picks: []components.ListKeyPick{
+		{Key: "cc", Field: QuickPickCategory, Kind: "rtx"},
+		{Key: "cp", Field: QuickPickCounterparty, Kind: "rtx"},
+	},
+	Toggles: []components.ListKeyToggle{
+		{Key: "p", URL: "/recurrent-tx/bulk-edit", Name: "paused", Attr: "data-paused", Confirm: rtxPauseConfirm},
+	},
+}
+
+func rtxSelPicks() []components.SelPick {
+	return []components.SelPick{
+		listSelPick(QuickPickCategory, "Category", "cc", icons.Tag("14")),
+		listSelPick(QuickPickCounterparty, "Counterparty", "cp", icons.User("14")),
+		listSelConfirmAction("Pause", "p", "/recurrent-tx/bulk-edit", "{paused: '1'}", rtxPauseConfirm, icons.Pause("14")),
+		listSelAction("Resume", "", "/recurrent-tx/bulk-edit", "{paused: '0'}", icons.Play("14")),
+	}
+}
+
+// RecurrentTxsBulkPicker is the selection bar's picker of the selected
+// recurring transactions' category or counterparty (none = remove it).
+templ RecurrentTxsBulkPicker(field string, cats []models.Category, cps []models.Counterparty) {
+	if field == QuickPickCategory {
+		@BulkCombo(field, "Category", "/recurrent-tx/bulk-edit", "", form.ComboboxProps{
+			Name: "category_id", Label: "Category", Placeholder: "Pick a category", Searchable: true,
+			Options: append([]form.ComboOption{{Value: models.TxFilterNone, Label: "Remove the category"}}, categoryComboOptions(cats)...),
+		})
+	} else {
+		@BulkCombo(field, "Counterparty", "/recurrent-tx/bulk-edit", "", form.ComboboxProps{
+			Name: "counterparty_id", Label: "Counterparty", Placeholder: "Pick a counterparty", Searchable: true,
+			Options:   append([]form.ComboOption{{Value: models.TxFilterNone, Label: "Remove the counterparty"}}, counterpartyComboOptions(cps, "")...),
+			CreateURL: "/counterparties/quick",
+		})
 	}
 }
 
@@ -204,7 +263,7 @@ templ rtxsList(rtxs []models.RecurrentTx, def *models.Currency, oob bool) {
 		if len(rtxs) > 0 {
 			@rtxSMSMatchHint()
 		}
-		<section class="hidden has-[[data-rtx]]:block">
+		<section { components.ListSectionAttrs()... } class="hidden has-[[data-rtx]]:block">
 			<h2 class="flex items-center gap-2 mb-3 text-sm font-semibold uppercase tracking-wider text-zinc-500">
 				@icons.Repeat("16")
 				Active
@@ -215,7 +274,7 @@ templ rtxsList(rtxs []models.RecurrentTx, def *models.Currency, oob bool) {
 				}
 			</div>
 		</section>
-		<details class="group hidden has-[[data-rtx]]:block">
+		<details { components.ListSectionAttrs()... } class="group hidden has-[[data-rtx]]:block">
 			<summary class="flex items-center gap-2 mb-3 list-none cursor-pointer select-none text-zinc-500 hover:text-zinc-300 [&::-webkit-details-marker]:hidden">
 				@icons.Archive("16")
 				<h2 class="text-sm font-semibold uppercase tracking-wider">Ended</h2>
@@ -314,6 +373,11 @@ templ recurrentTxCard(rt *models.RecurrentTx, oob bool) {
 			hx-swap-oob="true"
 		}
 		data-rtx
+		{ components.SelRowAttrs(components.SelRow{Entity: rt.ID, Label: v.title, Deletable: !rt.IsGamyaa(), Edit: rtxEditURL(rt)})... }
+		if rt.IsPaused() {
+			data-paused
+		}
+		data-details={ recurrentTxDetailsURL(rt.ID) }
 		class={ "relative", templ.KV("opacity-60 hover:opacity-100 transition-opacity", ended) }
 		x-data={ accountCardData }
 		:class="{ 'z-30': openMenu }"
@@ -321,6 +385,7 @@ templ recurrentTxCard(rt *models.RecurrentTx, oob bool) {
 		@components.EntryMenuAt("openMenu", cardMenuPosition, getRecurrentTxMenuItems(rt))
 		<div
 			tabindex="0"
+			data-list-row
 			data-details={ recurrentTxDetailsURL(rt.ID) }
 			@click="openDetails($event, $el)"
 			@keydown.enter.self="openDetails($event, $el)"
@@ -329,7 +394,9 @@ templ recurrentTxCard(rt *models.RecurrentTx, oob bool) {
 		>
 			<div aria-hidden="true" class="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full bg-(--accent)/10 blur-2xl"></div>
 			<div class="relative flex items-center gap-3 min-w-0">
-				@txTile(tx, &v)
+				@components.SelTile(false) {
+					@txTile(tx, &v)
+				}
 				<div class="flex-1 min-w-0">
 					<p class="text-lg leading-tight truncate">{ v.title }</p>
 					<p class="flex items-center gap-1.5 text-sm text-zinc-500 min-w-0">
@@ -602,10 +669,19 @@ func relDay(day, today time.Time) string {
 	return fmt.Sprintf("in %d months", days/30)
 }
 
+// rtxEditURL is its edit drawer's, none for a gam'yaa's.
+func rtxEditURL(rt *models.RecurrentTx) string {
+	if rt.IsGamyaa() {
+		return ""
+	}
+	return fmt.Sprintf("/recurrent-tx/%s/edit", rt.ID)
+}
+
 func getRecurrentTxMenuItems(rt *models.RecurrentTx) []templ.Component {
 	items := []templ.Component{
 		components.EntryMenuDrawerItem("Details", recurrentTxDetailsURL(rt.ID),
 			components.WithEntryMenuItemIcon(icons.Eye("16"))),
+		listSelectMenuItem(),
 	}
 	if rt.IsGamyaa() {
 		return append(items, components.EntryMenuDrawerItem("Gam'yaa details", accountDetailsURL(rt.GamyaaAccountID),

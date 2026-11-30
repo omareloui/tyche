@@ -1,0 +1,546 @@
+package components
+
+import (
+	"encoding/json"
+
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// List pages' keys and selection (list-nav.js): the page's root
+// (ListPageAttrs), each row's wrapper (SelRowAttrs) holding its focusable
+// row (ListRowAttrs) and its tile (SelTile), the selection bar
+// (SelectionBar), the deletes' undo toast (UndoToast) and the shortcuts'
+// dialog (ShortcutsDialog). The transactions page has its own stores (txSel,
+// txs), the other lists share listSel / listDeletes.
+
+const (
+	// ListSelStore / ListDeletesStore are the other lists' stores.
+	ListSelStore     = "listSel"
+	ListDeletesStore = "listDeletes"
+	// ListShortcutsID is the other lists' shortcuts dialog.
+	ListShortcutsID = "list-shortcuts"
+	// ListSectionAttr marks a list's sections: ]s / [s go between them, vis /
+	// dis select / delete one.
+	ListSectionAttr = "data-list-section"
+	// SelPickSlot is where the selection bar's picks open (BulkPicker).
+	SelPickSlot = "sel-pick"
+)
+
+// ListPage is a list page's keys and selection (list-nav.js' listPage).
+type ListPage struct {
+	// Root is the list's selector, e.g. "#items".
+	Root string
+	// Noun is how a row is called, one and many.
+	Noun [2]string
+	// EditURL answers the bulk edit drawer; empty: no Edit.
+	EditURL string
+	// PickURL + "/<field>" answers the bar's picker of field (BulkPicker).
+	PickURL string
+	// DeleteURL deletes the posted ids (id=…), after the undo delay.
+	DeleteURL string
+	// Sections: the list has sections (ListSectionAttr) to go between.
+	Sections bool
+	// Picks are keys picking a field (list-nav.js' picks).
+	Picks []ListKeyPick
+	// Toggles are keys turning a flag on or off (list-nav.js' toggles).
+	Toggles []ListKeyToggle
+}
+
+// ListKeyPick is a key picking Field: of the selection from the bar
+// (PickURL), else of the focused row in its details' quick pick
+// (QuickPickID(Kind, id, Field)), or the drawer at the url of its wrapper's
+// data-<Open>.
+type ListKeyPick struct {
+	Key   string `json:"-"`
+	Field string `json:"field"`
+	Kind  string `json:"kind,omitempty"`
+	Open  string `json:"open,omitempty"`
+}
+
+// ListKeyToggle is a key posting the focused (or selected) rows to URL with
+// Name=1, or 0 when they all carry Attr.
+type ListKeyToggle struct {
+	Key  string `json:"-"`
+	URL  string `json:"url"`
+	Name string `json:"name"`
+	Attr string `json:"attr"`
+	// Confirm asks before turning it on (e.g. pausing), empty: never.
+	Confirm string `json:"confirm,omitempty"`
+}
+
+func (p ListPage) config() string {
+	cfg := map[string]any{
+		"root":      p.Root,
+		"noun":      p.Noun,
+		"deleteURL": p.DeleteURL,
+		"canEdit":   p.EditURL != "",
+	}
+	if p.EditURL != "" {
+		cfg["editURL"] = p.EditURL
+	}
+	if p.PickURL != "" {
+		cfg["pickURL"] = p.PickURL
+	}
+	if p.Sections {
+		cfg["objects"] = map[string]string{"s": "[" + ListSectionAttr + "]"}
+	}
+	if len(p.Picks) > 0 {
+		picks := map[string]ListKeyPick{}
+		for _, pk := range p.Picks {
+			picks[pk.Key] = pk
+		}
+		cfg["picks"] = picks
+	}
+	if len(p.Toggles) > 0 {
+		toggles := map[string]ListKeyToggle{}
+		for _, tg := range p.Toggles {
+			toggles[tg.Key] = tg
+		}
+		cfg["toggles"] = toggles
+	}
+	b, _ := json.Marshal(cfg)
+	return string(b)
+}
+
+// ListPageAttrs are a list page's root's: its keys on the window, a click
+// while selecting toggling the row clicked.
+func ListPageAttrs(p ListPage) templ.Attributes {
+	return templ.Attributes{
+		"x-data":            "listPage(" + p.config() + ")",
+		"@keydown.window":   "onKey($event)",
+		"@click.capture":    "onSelectClick($event)",
+		":class":            "$store." + ListSelStore + ".on && 'list-selecting'",
+		"data-list-page":    true,
+	}
+}
+
+// SelRow is a row's wrapper, what's selected and deleted.
+type SelRow struct {
+	// ID is the wrapper's element id, Entity the entity's id.
+	ID, Entity string
+	// Label names it in the undo toast.
+	Label string
+	// Deletable: dd / the selection's Delete take it.
+	Deletable bool
+	// Edit is the url of its edit drawer (e), empty: none.
+	Edit string
+	// Nested: a row inside another one (not "select all").
+	Nested bool
+}
+
+// SelRowAttrs are a row's wrapper's: its id, the entity it is (holding it
+// on touch selects it, list-nav.js).
+func SelRowAttrs(r SelRow) templ.Attributes {
+	a := templ.Attributes{
+		"data-sel-ids": r.Entity,
+		"data-label":   r.Label,
+	}
+	// Empty when the element has its id already.
+	if r.ID != "" {
+		a["id"] = r.ID
+	}
+	if !r.Nested {
+		a["data-sel-top"] = true
+	}
+	if r.Deletable {
+		a["data-deletable"] = true
+	}
+	if r.Edit != "" {
+		a["data-edit"] = r.Edit
+	}
+	return a
+}
+
+// ListRowAttrs make an element a row j / k focus (list-nav.js' stops).
+func ListRowAttrs() templ.Attributes {
+	return templ.Attributes{"data-list-row": true, "tabindex": "0"}
+}
+
+// ListSectionAttrs mark a list's section (ListPage.Sections).
+func ListSectionAttrs() templ.Attributes {
+	return templ.Attributes{ListSectionAttr: true}
+}
+
+// SelTile is a row's tile that turns into its selection check while
+// selecting, or hovering it with a mouse (main.css); small for nested rows'.
+templ SelTile(small bool) {
+	<div data-sel-tile class={ "relative shrink-0", templ.KV("rounded-lg", small), templ.KV("rounded-xl", !small) }>
+		{ children... }
+		<span data-sel-box aria-hidden="true">
+			if small {
+				@icons.Check("16")
+			} else {
+				@icons.Check("20")
+			}
+		</span>
+	</div>
+}
+
+// SelPick is a selection bar's action above its count: a field picked for
+// them all (Field, opening BulkPicker) or its own (Click, JS).
+type SelPick struct {
+	Field, Label string
+	// Key is its key, told in its title.
+	Key   string
+	Icon  templ.Component
+	Click string
+}
+
+// SelectionBarProps is a selection bar's: its store (txSel, listSel), its
+// picks, and whether the selection can be edited (a drawer).
+type SelectionBarProps struct {
+	Store   string
+	Picks   []SelPick
+	CanEdit bool
+}
+
+func (p SelectionBarProps) s(expr string) string {
+	return "$store." + p.Store + "." + expr
+}
+
+func (pk SelPick) click(p SelectionBarProps) string {
+	if pk.Click != "" {
+		return pk.Click
+	}
+	return p.s("pick('" + pk.Field + "')")
+}
+
+func (pk SelPick) title() string {
+	if pk.Key == "" {
+		return pk.Label
+	}
+	return pk.Label + " (" + pk.Key + ")"
+}
+
+// SelectionBar is the selected rows' actions (list-nav.js' makeListSel): a
+// frosted pill floating at the bottom of the screen (over the phones' tab
+// bar), the picks, how many and selecting more, then Edit, Delete and Done,
+// icons only on phones.
+templ SelectionBar(p SelectionBarProps) {
+	<div
+		id="sel-bar"
+		x-cloak
+		x-show={ p.s("on") + " || " + p.s("notice") }
+		x-transition:enter="transition duration-200 ease-out"
+		x-transition:enter-start="translate-y-4 opacity-0"
+		x-transition:leave="transition duration-150 ease-in"
+		x-transition:leave-end="translate-y-4 opacity-0"
+		class="fixed z-51 inset-x-0 mx-auto w-max max-w-[calc(100vw-1.5rem)] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6"
+	>
+		// Centered without a transform, its frost on a layer of its own: a
+		// transform or backdrop-filter on an ancestor would be the containing
+		// block of the pickers' fixed panels (#sel-pick), misplacing them,
+		// and the backdrop root their own frost blurs.
+		<div class="relative isolate grid gap-1 p-1.5">
+			<div aria-hidden="true" class="absolute inset-0 -z-10 rounded-[1.75rem] bg-zinc-800/25 backdrop-blur-2xl backdrop-saturate-200 ring-1 ring-white/15 shadow-lg shadow-black/30"></div>
+			// Errors of the bulk requests land here, then show as the notice.
+			<div id="sel-sink" hidden></div>
+			<p
+				id="sel-msg"
+				x-show={ p.s("notice") }
+				x-text={ p.s("notice") }
+				role="status"
+				class="px-3 py-1.5 text-sm text-zinc-200"
+			></p>
+			<div id={ SelPickSlot } x-show={ p.s("on") + " && " + p.s("picking") } @keyup.escape={ p.s("closePick()") }></div>
+			if len(p.Picks) > 0 {
+				<div
+					x-show={ p.s("on") + " && " + p.s("count") + " && !" + p.s("picking") }
+					class="flex items-center gap-1 p-1 max-w-full overflow-x-auto [scrollbar-width:none]"
+				>
+					for _, pk := range p.Picks {
+						<button
+							type="button"
+							@click={ pk.click(p) }
+							title={ pk.title() }
+							class="inline-flex shrink-0 items-center gap-1.5 h-8 px-3 rounded-full text-sm text-zinc-200 bg-white/5 ring-1 ring-white/10 cursor-pointer transition-colors hover:bg-white/12"
+						>
+							if pk.Icon != nil {
+								@pk.Icon
+							}
+							{ pk.Label }
+						</button>
+					}
+				</div>
+			}
+			<div x-show={ p.s("on") } class="flex items-center gap-1">
+				<div class="min-w-0 md:min-w-40 pl-3 pr-2 leading-tight [text-shadow:0_1px_2px_rgb(0_0_0/0.5)]">
+					<p class="font-semibold tabular-nums truncate" x-text={ p.s("countText()") }></p>
+					<button
+						type="button"
+						x-show={ p.s("canSelectMore()") }
+						@click={ p.s("selectMore()") }
+						x-text={ p.s("moreText()") }
+						class="block max-w-full truncate text-sm font-semibold text-violet-300 cursor-pointer hover:underline"
+					></button>
+				</div>
+				if p.CanEdit {
+					<button
+						type="button"
+						@click={ p.s("edit()") }
+						:disabled={ "!" + p.s("count") }
+						aria-label="Edit"
+						title="Edit (e)"
+						class="sel-action text-zinc-100"
+					>
+						@icons.Pencil("18")
+						<span class="hidden md:inline">Edit</span>
+					</button>
+				}
+				<button
+					type="button"
+					@click={ p.s("remove()") }
+					:disabled={ "!" + p.s("count") }
+					aria-label="Delete"
+					title="Delete (Del)"
+					class="sel-action text-red-300 hover:bg-red-400/15!"
+				>
+					@icons.Trash("18")
+					<span class="hidden md:inline">Delete</span>
+				</button>
+				<button
+					type="button"
+					@click={ p.s("clear()") }
+					aria-label="Done"
+					title="Stop selecting (Esc)"
+					class="sel-action text-zinc-400"
+				>
+					@icons.X("18")
+					<span class="hidden md:inline">Done</span>
+				</button>
+			</div>
+		</div>
+	</div>
+}
+
+// UndoToast offers to undo the deletes waiting to be sent (store, a
+// makeListDeletes), all of them, raised over the selection bar of sel.
+templ UndoToast(store, sel string) {
+	<div
+		x-cloak
+		x-show={ "$store." + store + ".toast" }
+		x-transition.opacity.duration.150ms
+		x-data="toastSwipe"
+		x-bind="swipe"
+		@toast-dismiss={ "$store." + store + ".commit()" }
+		role="status"
+		:class={ "($store." + sel + ".on || $store." + sel + ".notice) && 'mb-[calc(7rem+env(safe-area-inset-bottom))] md:mb-16'" }
+		class="fixed z-60 bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1 max-w-[calc(100vw-2rem)] pl-2 pr-1.5 py-1.5 touch-none select-none rounded-full bg-zinc-800 ring-1 ring-zinc-700 shadow-xl shadow-black/50"
+	>
+		<span aria-hidden="true" class="relative grid place-items-center shrink-0 size-8">
+			<template x-for={ "k in [$store." + store + ".toast?.key]" } :key="k">
+				<svg viewBox="0 0 32 32" class="absolute inset-0 -rotate-90">
+					<circle cx="16" cy="16" r="14" class="tx-undo-track"></circle>
+					<circle cx="16" cy="16" r="14" pathLength="100" class="tx-undo-ring"></circle>
+				</svg>
+			</template>
+			<span class="text-sm font-semibold tabular-nums text-violet-300" x-text={ "$store." + store + ".left" }></span>
+		</span>
+		<span class="truncate ml-2 text-base" x-text={ "$store." + store + ".toast?.text" }></span>
+		<button
+			type="button"
+			@click={ "$store." + store + ".undo()" }
+			class="shrink-0 ml-1 h-9 px-4 rounded-full font-semibold text-violet-300 cursor-pointer transition-colors hover:bg-white/5"
+		>Undo</button>
+		<button
+			type="button"
+			@click={ "$store." + store + ".commit()" }
+			title="Dismiss"
+			aria-label="Dismiss"
+			class="shrink-0 grid place-items-center size-9 rounded-full text-zinc-400 cursor-pointer transition-colors hover:bg-white/5 hover:text-zinc-200"
+		>
+			@icons.X("16")
+		</button>
+	</div>
+}
+
+// BulkPickAttrs post the value picked (its input's change) with the
+// selection of store to url, the bar's picker answered back on a refusal.
+func BulkPickAttrs(store, url string) templ.Attributes {
+	return templ.Attributes{
+		"hx-post":    url,
+		"hx-trigger": "change",
+		"hx-vals":    "js:{...Alpine.store('" + store + "').values(), pick: '1'}",
+		"hx-target":  "#" + SelPickSlot,
+		"hx-swap":    "innerHTML",
+	}
+}
+
+// BulkPickerProps is a field of the selected rows picked from the
+// selection bar.
+type BulkPickerProps struct {
+	Store, Field, Label string
+	// Locked tells the ones left out, as they can't take it.
+	Locked string
+	// Date: its input is a datepicker (else a combobox), opened at once.
+	Date bool
+}
+
+// BulkPicker is a field of the selected rows picked from the selection bar
+// (SelectionBar's #sel-pick), its input (children) opened right away and
+// saved on pick; × closes it.
+templ BulkPicker(p BulkPickerProps) {
+	<div
+		data-bulk-pick={ p.Field }
+		class="flex items-center gap-2 px-2 pt-1 min-w-0"
+		if p.Date {
+			x-init="$nextTick(() => { loadDatePickers($el); $el.querySelector('input[data-datepicker]')?.click() })"
+		} else {
+			x-init="$nextTick(() => $el.querySelector('[x-ref=button]')?.click())"
+		}
+	>
+		<span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-zinc-400">{ p.Label }</span>
+		<div class="min-w-0 flex-1 max-w-64">
+			{ children... }
+		</div>
+		<button
+			type="button"
+			@click={ "$store." + p.Store + ".closePick()" }
+			aria-label="Close"
+			title="Close (Esc)"
+			class="grid place-items-center shrink-0 w-8 h-8 rounded-full text-zinc-400 cursor-pointer hover:bg-white/10 hover:text-zinc-100"
+		>
+			@icons.X("15")
+		</button>
+	</div>
+	if p.Locked != "" {
+		<p class="px-3 pt-1 text-xs text-amber-200">Left out, { p.Locked }.</p>
+	}
+}
+
+// Shortcut is a key (or keys doing alike) and what it does.
+type Shortcut struct {
+	Keys []string
+	Desc string
+}
+
+// ShortcutGroup is a titled list of shortcuts.
+type ShortcutGroup struct {
+	Title string
+	Items []Shortcut
+}
+
+// ListShortcuts is the shortcuts of a list (ListPage): moving around, the
+// focused one (more: the page's own keys), the sections and selecting
+// (selectMore: the page's own keys on the selection).
+func ListShortcuts(noun string, sections, search, create, canEdit bool, more, selectMore []Shortcut) []ShortcutGroup {
+	move := []Shortcut{
+		{[]string{"j", "k"}, "Down, up (next, previous " + noun + ")"},
+		{[]string{"h", "l"}, "Left, right in a grid"},
+		{[]string{"gg", "G"}, "First, last one"},
+	}
+	if sections {
+		move = append(move, Shortcut{[]string{"]s", "[s"}, "Next, previous section"})
+	}
+	move = append(move,
+		Shortcut{[]string{"H", "M", "L"}, "Top, middle, bottom of the screen"},
+		Shortcut{[]string{"zz"}, "Center the focused one"},
+		Shortcut{[]string{"^o", "^i"}, "Back, forward where you jumped from"},
+		Shortcut{[]string{"^d", "^u"}, "Half a screen down, up"},
+		Shortcut{[]string{"5j"}, "A count repeats a move"},
+	)
+	if search {
+		move = append(move, Shortcut{[]string{"/"}, "Search"})
+	}
+	focused := []Shortcut{
+		{[]string{"Enter"}, "Details"},
+		{[]string{"e"}, "Edit"},
+	}
+	focused = append(focused, more...)
+	focused = append(focused,
+		Shortcut{[]string{"⌫", "dd"}, "Delete"},
+		Shortcut{[]string{"u"}, "Undo the delete"},
+	)
+	sel := []Shortcut{
+		{[]string{"x"}, "Select, unselect"},
+		{[]string{"⇧x"}, "Select a range"},
+		{[]string{"v", "V"}, "Select moving (j, k…)"},
+		{[]string{"o"}, "Other end of the moving selection"},
+		{[]string{"space"}, "Toggle while selecting"},
+	}
+	if sections {
+		sel = append(sel, Shortcut{[]string{"vis", "dis"}, "Select, delete a section"})
+	}
+	if canEdit {
+		sel = append(sel, Shortcut{[]string{"e"}, "Edit the selected"})
+	}
+	sel = append(sel, selectMore...)
+	sel = append(sel,
+		Shortcut{[]string{"⌫", "d"}, "Delete the selected"},
+		Shortcut{[]string{"Esc"}, "Stop selecting"},
+	)
+	other := []Shortcut{}
+	if create {
+		other = append(other, Shortcut{[]string{"n"}, "New " + noun})
+	}
+	other = append(other, Shortcut{[]string{"?"}, "Show these shortcuts"})
+	return []ShortcutGroup{
+		{"Move around", move},
+		{"Act on the focused one", focused},
+		{"Select", sel},
+		{"Other", other},
+	}
+}
+
+// ShortcutsDialog lists the keyboard shortcuts, opened with ?.
+templ ShortcutsDialog(id string, groups []ShortcutGroup) {
+	<dialog
+		id={ id }
+		aria-labelledby={ id + "-title" }
+		class="confirm-dialog shortcuts-dialog m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[calc(100dvh-2rem)] p-0 overflow-hidden rounded-3xl border border-white/10 bg-zinc-900/45 text-zinc-100 shadow-2xl shadow-black/50 backdrop-blur-2xl backdrop-saturate-150"
+		@click.self="$el.close()"
+	>
+		// Glass: glows behind the frosted panel, a light catching its top edge.
+		<div aria-hidden="true" class="pointer-events-none absolute inset-0">
+			<div class="absolute -top-24 -left-16 size-64 rounded-full bg-violet-400/20 blur-3xl"></div>
+			<div class="absolute -bottom-28 -right-20 size-72 rounded-full bg-sky-400/12 blur-3xl"></div>
+			<div class="absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-white/25 to-transparent"></div>
+		</div>
+		<div class="relative max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:p-6">
+			<div class="flex items-center gap-3 mb-5">
+				<div class="grid place-items-center shrink-0 w-10 h-10 rounded-xl bg-violet-400/12 text-violet-300">
+					@icons.Keyboard("20")
+				</div>
+				<h2 id={ id + "-title" } class="flex-1 text-lg font-semibold">Keyboard shortcuts</h2>
+				<form method="dialog">
+					<button aria-label="Close" class="grid place-items-center w-8 h-8 rounded-full text-zinc-400 cursor-pointer transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60">
+						@icons.X("16")
+					</button>
+				</form>
+			</div>
+			<div class="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+				for _, g := range groups {
+					<section>
+						<h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">{ g.Title }</h3>
+						<dl class="grid gap-1.5 text-sm">
+							for _, it := range g.Items {
+								<div class="flex items-center justify-between gap-4">
+									<dt class="text-zinc-300">{ it.Desc }</dt>
+									<dd class="flex shrink-0 gap-1">
+										for _, k := range it.Keys {
+											<kbd class="kbd border-white/15! bg-white/5 text-zinc-200!">{ k }</kbd>
+										}
+									</dd>
+								</div>
+							}
+						</dl>
+					</section>
+				}
+			</div>
+		</div>
+	</dialog>
+}
+
+// ShortcutsButton opens the page's shortcuts' dialog (the ? key), shown on
+// screens with a keyboard.
+templ ShortcutsButton(id string) {
+	<button
+		type="button"
+		@click={ "document.getElementById('" + id + "')?.showModal()" }
+		title="Keyboard shortcuts (?)"
+		aria-label="Keyboard shortcuts"
+		class="hidden [@media(hover:hover)]:inline-grid place-items-center shrink-0 size-9 rounded-full text-zinc-400 cursor-pointer transition-colors hover:bg-white/8 hover:text-zinc-100"
+	>
+		@icons.Keyboard("16")
+	</button>
+}

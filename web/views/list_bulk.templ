@@ -1,0 +1,47 @@
+package views
+
+import (
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// BulkCombo is the selection bar's picker (components.BulkPicker) of a list
+// page's selection (listSel) with a combobox, posting the value picked with
+// the selection to postURL; locked tells the ones left out.
+templ BulkCombo(field, label, postURL, locked string, cb form.ComboboxProps) {
+	{{
+	cb.ID = "bulk-pick"
+	cb.Chip = true
+	cb.InputAttrs = components.BulkPickAttrs(components.ListSelStore, postURL)
+	}}
+	@components.BulkPicker(components.BulkPickerProps{Store: components.ListSelStore, Field: field, Label: label, Locked: locked}) {
+		@form.Combobox(cb)
+	}
+}
+
+// listSelPick is a selection bar's pick of a list page (listSel).
+func listSelPick(field, label, key string, icon templ.Component) components.SelPick {
+	return components.SelPick{Field: field, Label: label, Key: key, Icon: icon}
+}
+
+// listSelAction is a selection bar's action of a list page (listSel)
+// posting the selection with values (JS object) to url at once.
+func listSelAction(label, key, url, values string, icon templ.Component) components.SelPick {
+	return components.SelPick{Label: label, Key: key, Icon: icon, Click: "$store." + components.ListSelStore + ".send('" + url + "', " + values + ")"}
+}
+
+// listSelConfirmAction is a listSelAction asked first (confirm, a JS
+// string literal's content without quotes).
+func listSelConfirmAction(label, key, url, values, confirm string, icon templ.Component) components.SelPick {
+	pk := listSelAction(label, key, url, values, icon)
+	pk.Click = "askConfirm('" + confirm + "', {label: '" + label + "'}).then((ok) => ok && " + pk.Click + ")"
+	return pk
+}
+
+// listSelectMenuItem is a row menu's Select, starting the selection with it.
+func listSelectMenuItem() templ.Component {
+	return components.EntryMenuItem("Select", templ.Attributes{
+		"@click": "openMenu = false; $store." + components.ListSelStore + ".toggle($el.closest('[data-sel-ids]'))",
+	}, components.WithEntryMenuItemIcon(icons.CheckCheck("16")), components.WithEntryMenuItemShortcut("x"))
+}

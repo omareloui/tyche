@@ -136,133 +136,29 @@ func txBulkTitle(n int) string {
 	return fmt.Sprintf("Edit %d %s", n, plural(n, "transaction", "transactions"))
 }
 
-// txSelectionBar is the selected rows' actions (the txSel store,
-// transactions.js): a frosted pill floating at the bottom of the screen
-// (over the phones' tab bar), how many and selecting more, then Edit,
-// Delete and Done, icons only on phones.
+// txSelectionBar is the selected rows' actions (components.SelectionBar on
+// the txSel store): the quick picks, Reviewed, Edit, Delete and Done.
 templ txSelectionBar() {
-	<div
-		id="tx-sel-bar"
-		x-cloak
-		x-show="$store.txSel.on || $store.txSel.notice"
-		x-transition:enter="transition duration-200 ease-out"
-		x-transition:enter-start="translate-y-4 opacity-0"
-		x-transition:leave="transition duration-150 ease-in"
-		x-transition:leave-end="translate-y-4 opacity-0"
-		class="fixed z-51 inset-x-0 mx-auto w-max max-w-[calc(100vw-1.5rem)] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6"
-	>
-		// Centered without a transform, its frost on a layer of its own: a
-		// transform or backdrop-filter on an ancestor would be the containing
-		// block of the pickers' fixed panels (#tx-sel-pick), misplacing them,
-		// and the backdrop root their own frost blurs.
-		<div class="relative isolate grid gap-1 p-1.5">
-			<div aria-hidden="true" class="absolute inset-0 -z-10 rounded-[1.75rem] bg-zinc-800/25 backdrop-blur-2xl backdrop-saturate-200 ring-1 ring-white/15 shadow-lg shadow-black/30"></div>
-			// Errors of the bulk deletes land here, then show as the notice.
-			<div id="tx-sel-sink" hidden></div>
-			<p
-				id="tx-sel-msg"
-				x-show="$store.txSel.notice"
-				x-text="$store.txSel.notice"
-				role="status"
-				class="px-3 py-1.5 text-sm text-zinc-200"
-			></p>
-			<div id="tx-sel-pick" x-show="$store.txSel.on && $store.txSel.picking" @keyup.escape="$store.txSel.closePick()"></div>
-			<div
-				x-show="$store.txSel.on && $store.txSel.count && !$store.txSel.picking"
-				class="flex items-center gap-1 p-1 max-w-full overflow-x-auto [scrollbar-width:none]"
-			>
-				for _, pk := range txSelPicks {
-					<button
-						type="button"
-						@click={ fmt.Sprintf("$store.txSel.pick('%s')", pk.Field) }
-						title={ pk.Label + " of them all (" + pk.Key + ")" }
-						class="inline-flex shrink-0 items-center gap-1.5 h-8 px-3 rounded-full text-sm text-zinc-200 bg-white/5 ring-1 ring-white/10 cursor-pointer transition-colors hover:bg-white/12"
-					>
-						@txSelPickIcon(pk.Field)
-						{ pk.Label }
-					</button>
-				}
-				<button
-					type="button"
-					@click="$store.txSel.review()"
-					title="Mark them reviewed, or back to review when none needs it (r)"
-					class="inline-flex shrink-0 items-center gap-1.5 h-8 px-3 rounded-full text-sm text-zinc-200 bg-white/5 ring-1 ring-white/10 cursor-pointer transition-colors hover:bg-white/12"
-				>
-					@icons.Check("14")
-					Reviewed
-				</button>
-			</div>
-			<div x-show="$store.txSel.on" class="flex items-center gap-1">
-				<div class="min-w-0 md:min-w-40 pl-3 pr-2 leading-tight [text-shadow:0_1px_2px_rgb(0_0_0/0.5)]">
-					<p class="font-semibold tabular-nums truncate" x-text="$store.txSel.countText()"></p>
-					<button
-						type="button"
-						x-show="$store.txSel.canSelectMore()"
-						@click="$store.txSel.selectMore()"
-						x-text="$store.txSel.moreText()"
-						class="block max-w-full truncate text-sm font-semibold text-violet-300 cursor-pointer hover:underline"
-					></button>
-				</div>
-				<button
-					type="button"
-					@click="$store.txSel.edit()"
-					:disabled="!$store.txSel.count"
-					aria-label="Edit"
-					title="Edit"
-					class="tx-sel-action text-zinc-100"
-				>
-					@icons.Pencil("18")
-					<span class="hidden md:inline">Edit</span>
-				</button>
-				<button
-					type="button"
-					@click="$store.txSel.remove()"
-					:disabled="!$store.txSel.count"
-					aria-label="Delete"
-					title="Delete (Del)"
-					class="tx-sel-action text-red-300 hover:bg-red-400/15!"
-				>
-					@icons.Trash("18")
-					<span class="hidden md:inline">Delete</span>
-				</button>
-				<button
-					type="button"
-					@click="$store.txSel.clear()"
-					aria-label="Done"
-					title="Stop selecting (Esc)"
-					class="tx-sel-action text-zinc-400"
-				>
-					@icons.X("18")
-					<span class="hidden md:inline">Done</span>
-				</button>
-			</div>
-		</div>
-	</div>
+	@components.SelectionBar(components.SelectionBarProps{Store: "txSel", Picks: txBarPicks(), CanEdit: true})
 }
 
-// txSelTile is a row's tile that turns into its selection check while
-// selecting, or hovering it with a mouse (main.css); small for the nested
-// rows'.
-templ txSelTile(small bool) {
-	<div data-sel-tile class={ "relative shrink-0", templ.KV("rounded-lg", small), templ.KV("rounded-xl", !small) }>
-		{ children... }
-		<span data-sel-box aria-hidden="true">
-			if small {
-				@icons.Check("16")
-			} else {
-				@icons.Check("20")
-			}
-		</span>
-	</div>
+func txBarPicks() []components.SelPick {
+	picks := make([]components.SelPick, 0, len(txSelPicks)+1)
+	for _, pk := range txSelPicks {
+		picks = append(picks, components.SelPick{Field: pk.Field, Label: pk.Label, Key: pk.Key, Icon: txSelPickIcon(pk.Field)})
+	}
+	return append(picks, components.SelPick{
+		Label: "Reviewed",
+		Key:   "r",
+		Icon:  icons.Check("14"),
+		Click: "$store.txSel.review()",
+	})
 }
 
 // TxBulkPickTags is the selection's quick pick adding a tag
 // (/transactions/bulk-edit/pick/{field}), next to QuickPick*'s.
 const TxBulkPickTags = "tags"
 
-// txBulkPickSlot is where the selection bar's quick picks open
-// (TxBulkPicker).
-const txBulkPickSlot = "tx-sel-pick"
 
 // TxBulkPickerProps is one field of the selected transactions picked from
 // the selection bar, saved through the bulk edit at once.
@@ -295,16 +191,10 @@ func txBulkTagOptions(tags []string) []form.ComboOption {
 	return opts
 }
 
-// txBulkPickAttrs post the picked value with the selection
-// (txSelectionValues) to the bulk edit, which answers the list.
+// txBulkPickAttrs post the picked value with the selection to the bulk
+// edit, which answers the list.
 func txBulkPickAttrs() templ.Attributes {
-	return templ.Attributes{
-		"hx-post":    "/transactions/bulk-edit",
-		"hx-trigger": "change",
-		"hx-vals":    "js:{...txSelectionValues(), pick: '1'}",
-		"hx-target":  "#" + txBulkPickSlot,
-		"hx-swap":    "innerHTML",
-	}
+	return components.BulkPickAttrs("txSel", "/transactions/bulk-edit")
 }
 
 func txBulkPickCombo(p TxBulkPickerProps) form.ComboboxProps {
@@ -343,50 +233,40 @@ func txBulkPickLabel(field string) string {
 }
 
 // TxBulkPicker is a field of the selected transactions picked from the
-// selection bar (txSelectionBar's #tx-sel-pick), opened right away and
-// saved on pick; × closes it.
+// selection bar (components.BulkPicker).
 templ TxBulkPicker(p TxBulkPickerProps) {
-	<div
-		data-bulk-pick={ p.Field }
-		class="flex items-center gap-2 px-2 pt-1 min-w-0"
+	@components.BulkPicker(components.BulkPickerProps{
+		Store:  "txSel",
+		Field:  p.Field,
+		Label:  txBulkPickLabel(p.Field),
+		Locked: txBulkLockedNote(p.Locked),
+		Date:   p.Field == QuickPickDate,
+	}) {
 		if p.Field == QuickPickDate {
-			x-init="$nextTick(() => { loadDatePickers($el); $el.querySelector('input[data-datepicker]')?.click() })"
+			<input
+				type="text"
+				name="scheduled_to"
+				aria-label="Day"
+				placeholder="Pick a day"
+				autocomplete="off"
+				readonly
+				data-datepicker
+				data-datepicker-change
+				{ txBulkPickAttrs()... }
+				class="combo-chip w-full cursor-pointer"
+			/>
 		} else {
-			x-init="$nextTick(() => $el.querySelector('[x-ref=button]')?.click())"
+			@form.Combobox(txBulkPickCombo(p))
 		}
-	>
-		<span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-zinc-400">{ txBulkPickLabel(p.Field) }</span>
-		<div class="min-w-0 flex-1 max-w-64">
-			if p.Field == QuickPickDate {
-				<input
-					type="text"
-					name="scheduled_to"
-					aria-label="Day"
-					placeholder="Pick a day"
-					autocomplete="off"
-					readonly
-					data-datepicker
-					data-datepicker-change
-					{ txBulkPickAttrs()... }
-					class="combo-chip w-full cursor-pointer"
-				/>
-			} else {
-				@form.Combobox(txBulkPickCombo(p))
-			}
-		</div>
-		<button
-			type="button"
-			@click="$store.txSel.closePick()"
-			aria-label="Close"
-			title="Close (Esc)"
-			class="grid place-items-center shrink-0 w-8 h-8 rounded-full text-zinc-400 cursor-pointer hover:bg-white/10 hover:text-zinc-100"
-		>
-			@icons.X("15")
-		</button>
-	</div>
-	if p.Locked != "" {
-		<p class="px-3 pt-1 text-xs text-amber-200">Left out, as they can't be edited: { p.Locked }.</p>
 	}
+}
+
+// txBulkLockedNote tells the ones left out, as they can't be edited.
+func txBulkLockedNote(locked string) string {
+	if locked == "" {
+		return ""
+	}
+	return "as they can't be edited: " + locked
 }
 
 // txSelPicks are the selection bar's quick picks, each opening TxBulkPicker

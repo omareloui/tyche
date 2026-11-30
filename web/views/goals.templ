@@ -75,7 +75,12 @@ templ Goals(
 							Plan a purchase
 						</button>
 					</div>
-					@goalsList(goals, plans, &claims.DefaultCurrency)
+					<div { components.ListPageAttrs(goalsListPage)... }>
+						@goalsList(goals, plans, &claims.DefaultCurrency)
+						@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore})
+						@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+						@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("goal", true, false, true, false, nil, nil))
+					</div>
 				</div>
 				<div
 					id="goals-tab-wishlist"
@@ -555,7 +560,7 @@ templ goalBuyHeader(gl *models.Goal) {
 templ goalsList(goals []models.Goal, plans map[string]*GoalPlanCard, defaultCur *models.Currency) {
 	<div id="goals-list" class="grid grid-cols-1 gap-8">
 		@goalsSummary(goals, defaultCur, false)
-		<section class="hidden has-[[data-goal]]:block">
+		<section { components.ListSectionAttrs()... } class="hidden has-[[data-goal]]:block">
 			<h2 class="flex items-center gap-2 mb-3 text-sm font-semibold uppercase tracking-wider text-zinc-500">
 				@icons.Target("16")
 				In progress
@@ -568,7 +573,7 @@ templ goalsList(goals []models.Goal, plans map[string]*GoalPlanCard, defaultCur 
 				}
 			}
 		</section>
-		<details class="group hidden has-[[data-goal]]:block">
+		<details { components.ListSectionAttrs()... } class="group hidden has-[[data-goal]]:block">
 			<summary class="flex items-center gap-2 mb-3 list-none cursor-pointer select-none text-zinc-500 hover:text-zinc-300 [&::-webkit-details-marker]:hidden">
 				@icons.Calendar("16")
 				<h2 class="text-sm font-semibold uppercase tracking-wider">Planned</h2>
@@ -582,7 +587,7 @@ templ goalsList(goals []models.Goal, plans map[string]*GoalPlanCard, defaultCur 
 				}
 			}
 		</details>
-		<details class="group hidden has-[[data-goal]]:block">
+		<details { components.ListSectionAttrs()... } class="group hidden has-[[data-goal]]:block">
 			<summary class="flex items-center gap-2 mb-3 list-none cursor-pointer select-none text-zinc-500 hover:text-zinc-300 [&::-webkit-details-marker]:hidden">
 				@icons.Trophy("16")
 				<h2 class="text-sm font-semibold uppercase tracking-wider">Achieved</h2>
@@ -720,12 +725,16 @@ templ goalCard(gl *models.Goal, plan *GoalPlanCard, oob bool) {
 		hx-swap="outerHTML"
 		data-goal
 		data-section={ goalSectionOf(gl) }
+		{ components.SelRowAttrs(components.SelRow{
+			Entity: gl.ID, Label: gl.Name, Deletable: len(gl.Funded()) == 0, Edit: fmt.Sprintf("/goals/%s/edit", gl.ID),
+		})... }
 		class="relative"
 		x-data={ goalCardData }
 	>
 		@components.EntryMenuAt("openMenu", "top-16 right-3 origin-top-right", getGoalMenuItems(gl, st))
 		<div
 			tabindex="0"
+			data-list-row
 			data-details={ goalDetailsURL(gl) }
 			@click="openDetails($event, $el)"
 			@keydown.enter.self="openDetails($event, $el)"
@@ -734,7 +743,9 @@ templ goalCard(gl *models.Goal, plan *GoalPlanCard, oob bool) {
 		>
 			<div aria-hidden="true" class="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full bg-(--accent)/10 blur-2xl"></div>
 			<div class="relative flex items-center gap-4 min-w-0">
-				@goalRing(gl.ShownPercentage(), st, "size-14", "text-xs")
+				@components.SelTile(false) {
+					@goalRing(gl.ShownPercentage(), st, "size-14", "text-xs")
+				}
 				<div class="flex-1 min-w-0">
 					<p class="text-lg leading-tight truncate">{ gl.Name }</p>
 					<p class="sensitive text-sm text-zinc-500 tabular-nums truncate">
@@ -898,6 +909,20 @@ templ goalRing(pct float64, st goalState, size, textSize string) {
 			}
 		</span>
 	</div>
+}
+
+// goalsListPage is the goals tab's keys and selection (list-nav.js):
+// deleting only the goals with no money in them.
+var goalsListPage = components.ListPage{
+	Root:      "#goals-list",
+	Noun:      [2]string{"goal", "goals"},
+	DeleteURL: "/goals/delete",
+	Sections:  true,
+}
+
+// GoalDeleteOOB removes the goal's card.
+templ GoalDeleteOOB(id string) {
+	<div id={ GoalID(id) } hx-swap-oob="delete"></div>
 }
 
 templ GoalOOB(gl *models.Goal, plan *GoalPlanCard) {
@@ -1074,7 +1099,7 @@ func getGoalMenuItems(gl *models.Goal, st goalState) []templ.Component {
 	moneyForm := func(dir GoalMoneyDir) string { return fmt.Sprintf("/goals/%s/money-form?dir=%s", gl.ID, dir) }
 
 	items = append(items, components.EntryMenuDrawerItem("Details", goalDetailsURL(gl),
-		components.WithEntryMenuItemIcon(icons.Eye("16"))))
+		components.WithEntryMenuItemIcon(icons.Eye("16"))), listSelectMenuItem())
 	if !gl.FulfilledAt.IsZero() {
 		items = append(items, components.EntryMenuAnchorItem("Undo bought", "put", fmt.Sprintf("/goals/%s/unfulfill", gl.ID),
 			components.WithEntryMenuItemIcon(icons.RotateCcw("16")),

@@ -60,8 +60,81 @@ templ Counterparties(
 	cats []models.Category,
 	openID string) {
 	@layouts.WithCreateForm(claims, "Counterparties", "New counterparty", balances, CreateCounterpartyForm(fd, cats)) {
-		@counterpartiesList(counterparties)
+		<div { components.ListPageAttrs(cpListPage)... }>
+			@counterpartiesList(counterparties)
+			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore, Picks: cpSelPicks()})
+			@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+			@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("counterparty", true, true, true, false,
+				[]components.Shortcut{
+					{Keys: []string{"cc"}, Desc: "Change the default category"},
+					{Keys: []string{"t"}, Desc: "Edit the labels"},
+					{Keys: []string{"m"}, Desc: "Merge into another"},
+					{Keys: []string{"a"}, Desc: "Archive, unarchive"},
+				},
+				[]components.Shortcut{
+					{Keys: []string{"cc"}, Desc: "Set their default category"},
+					{Keys: []string{"t"}, Desc: "Add a label to them"},
+					{Keys: []string{"m"}, Desc: "Merge them into one"},
+					{Keys: []string{"a"}, Desc: "Archive, unarchive them"},
+				},
+			))
+		</div>
 		@components.DrawerOnLoad(counterpartyDetailsURLIf(openID))
+	}
+}
+
+// Counterparties' bulk picks (handler.CounterpartiesBulkPicker).
+const (
+	CpPickCategory = "category"
+	CpPickLabel    = "label"
+	CpPickMerge    = "merge"
+)
+
+// cpListPage is the counterparties page's keys and selection (list-nav.js).
+var cpListPage = components.ListPage{
+	Root:      "#counterparties",
+	Noun:      [2]string{"counterparty", "counterparties"},
+	PickURL:   "/counterparties/bulk-edit/pick",
+	DeleteURL: "/counterparties/delete",
+	Sections:  true,
+	Picks: []components.ListKeyPick{
+		{Key: "cc", Field: CpPickCategory, Kind: "cp"},
+		{Key: "t", Field: CpPickLabel, Open: "details"},
+		{Key: "m", Field: CpPickMerge, Open: "merge"},
+	},
+	Toggles: []components.ListKeyToggle{{Key: "a", URL: "/counterparties/bulk-edit", Name: "archived", Attr: "data-archived"}},
+}
+
+func cpSelPicks() []components.SelPick {
+	return []components.SelPick{
+		listSelPick(CpPickCategory, "Category", "cc", icons.Tag("14")),
+		listSelPick(CpPickLabel, "Label", "t", icons.Plus("14")),
+		listSelPick(CpPickMerge, "Merge", "m", icons.Merge("14")),
+		listSelAction("Archive", "a", "/counterparties/bulk-edit", "{archived: '1'}", icons.Archive("14")),
+		listSelAction("Unarchive", "", "/counterparties/bulk-edit", "{archived: '0'}", icons.RotateCcw("14")),
+	}
+}
+
+// CounterpartiesBulkPicker is the selection bar's picker of the selected
+// counterparties' default category (merchants'; none = remove it), a label
+// to add, or the counterparty to merge them into.
+templ CounterpartiesBulkPicker(field string, cats []models.Category, labels []string, cps []models.Counterparty) {
+	switch field {
+		case CpPickCategory:
+			@BulkCombo(field, "Default category", "/counterparties/bulk-edit", "", form.ComboboxProps{
+				Name: "default_category_id", Label: "Category", Placeholder: "Pick a category", Searchable: true,
+				Options: append([]form.ComboOption{{Value: models.TxFilterNone, Label: "Remove the category"}}, categoryComboOptions(cats)...),
+			})
+		case CpPickLabel:
+			@BulkCombo(field, "Add label", "/counterparties/bulk-edit", "", form.ComboboxProps{
+				Name: "add_label", Label: "Label", Placeholder: "Add a label", Searchable: true,
+				Options: txBulkTagOptions(labels), CreateURL: "/counterparties/bulk-edit/label-option",
+			})
+		default:
+			@BulkCombo(field, "Merge into", "/counterparties/bulk-edit", "", form.ComboboxProps{
+				Name: "into_id", Label: "Counterparty", Placeholder: "Merge them into…", Searchable: true,
+				Options: counterpartyComboOptions(cps, ""),
+			})
 	}
 }
 
@@ -448,7 +521,6 @@ templ counterpartiesList(counterparties []models.Counterparty) {
 	<div
 		id="counterparties"
 		x-data={ counterpartiesFilterData }
-		@keydown.slash.window="if (!openCreateForm && !$event.target.closest('input, textarea, select, [contenteditable]')) { $event.preventDefault(); $dispatch('search-open') }"
 		class="grid grid-cols-[minmax(0,1fr)] gap-6"
 	>
 		if len(counterparties) > 0 {
@@ -467,6 +539,7 @@ templ counterpartiesList(counterparties []models.Counterparty) {
 		@counterpartiesSection(counterpartiesMerchants, "Merchants", icons.Tag("16"), counterparties)
 		@counterpartiesSection(counterpartiesOthers, "People & others", icons.Users("16"), counterparties)
 		<details
+			{ components.ListSectionAttrs()... }
 			class="group hidden has-[[data-counterparty]]:block"
 			x-effect="if ((q.trim() || stars || price || kind || labels.length || unlabeled) && any($el)) $el.open = true"
 		>
@@ -509,7 +582,7 @@ func CounterpartiesListID(cp *models.Counterparty) string {
 // counterpartiesSection is one list of active counterparties under a heading,
 // hidden while it has no card or none matches the search.
 templ counterpartiesSection(id, title string, icon templ.Component, counterparties []models.Counterparty) {
-	<section class="hidden has-[[data-counterparty]]:grid gap-3" x-show="any($el)">
+	<section { components.ListSectionAttrs()... } class="hidden has-[[data-counterparty]]:grid gap-3" x-show="any($el)">
 		<h2 class="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-500">
 			@icon
 			{ title }
@@ -722,6 +795,7 @@ templ Counterparty(cp *models.Counterparty) {
 		class={ "relative min-w-0", templ.KV("opacity-60 hover:opacity-100 transition-opacity", cp.IsArchived) }
 		x-data="{openMenu: false}"
 		data-counterparty
+		data-archived?={ cp.IsArchived }
 		data-search={ strings.ToLower(cp.Name + " " + strings.Join(cp.Aliases, " ") + " " + strings.Join(cp.Labels, " ") + " " + cp.Note) }
 		data-labels={ strings.ToLower(strings.Join(cp.Labels, "|")) }
 		data-rating={ fmt.Sprint(cp.Rating) }
@@ -732,15 +806,18 @@ templ Counterparty(cp *models.Counterparty) {
 	>
 		<div
 			tabindex="0"
+			data-list-row
 			data-details={ counterpartyDetailsURL(cp.ID) }
 			@click="openCounterpartyDetails($event, $el)"
 			@keydown.enter.self="openCounterpartyDetails($event, $el)"
 			aria-label={ cp.Name + " details" }
 			class="flex items-center gap-4 h-full p-4 rounded-2xl bg-zinc-700/20 cursor-pointer transition hover:bg-zinc-700/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
 		>
-			<div class="grid place-items-center shrink-0 w-12 h-12 rounded-xl bg-zinc-700/40">
-				@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
-			</div>
+			@components.SelTile(false) {
+				<div class="grid place-items-center shrink-0 w-12 h-12 rounded-xl bg-zinc-700/40">
+					@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
+				</div>
+			}
 			<div class="flex-1 min-w-0">
 				<p class="text-lg truncate">{ cp.Name }</p>
 				if cp.IsMerchant {
@@ -815,6 +892,7 @@ func counterpartyMenuItems(cp *models.Counterparty) []templ.Component {
 	return []templ.Component{
 		components.EntryMenuDrawerItem("Details", counterpartyDetailsURL(cp.ID),
 			components.WithEntryMenuItemIcon(icons.Eye("16"))),
+		listSelectMenuItem(),
 		components.EntryMenuEditItem(fmt.Sprintf("/counterparties/%s/edit", cp.ID)),
 		components.EntryMenuDrawerItem("Merge into…", fmt.Sprintf("/counterparties/%s/merge", cp.ID),
 			components.WithEntryMenuItemIcon(icons.Merge("16"))),
@@ -839,7 +917,14 @@ templ CounterpartyDeleteOOB(id string) {
 // counterpartyWrapper gives the card a stable target, as edit and merge forms
 // replace the card itself.
 templ counterpartyWrapper(cp *models.Counterparty) {
-	<div id={ CounterpartyWrapperID(cp.ID) } class="contents">
+	<div
+		id={ CounterpartyWrapperID(cp.ID) }
+		{ components.SelRowAttrs(components.SelRow{
+			Entity: cp.ID, Label: cp.Name, Deletable: true, Edit: fmt.Sprintf("/counterparties/%s/edit", cp.ID),
+		})... }
+		data-merge={ fmt.Sprintf("/counterparties/%s/merge", cp.ID) }
+		class="contents"
+	>
 		@Counterparty(cp)
 	</div>
 }

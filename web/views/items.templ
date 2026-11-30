@@ -64,8 +64,58 @@ func ItemRowID(id string) string { return "item-" + id }
 // lines, with how often, how much and what it costs.
 templ Items(claims *jwt.AccessClaims, balances []models.Balance, d *ItemsData, openID string) {
 	@layouts.WithTitle(claims, "Items", balances) {
-		@ItemsList(d)
+		<div { components.ListPageAttrs(itemsListPage)... }>
+			@ItemsList(d)
+			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore, Picks: itemsSelPicks()})
+			@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+			@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("item", false, true, false, false,
+				[]components.Shortcut{{Keys: []string{"cc"}, Desc: "Change the category"}, {Keys: []string{"m"}, Desc: "Merge into another"}},
+				[]components.Shortcut{{Keys: []string{"cc"}, Desc: "Set their category"}, {Keys: []string{"m"}, Desc: "Merge them into one"}},
+			))
+		</div>
 		@components.DrawerOnLoad(itemDetailsURLIf(openID))
+	}
+}
+
+// Items' bulk picks (handler.ItemsBulkPicker): their category, merging them
+// into one.
+const (
+	ItemsPickCategory = "category"
+	ItemsPickMerge    = "merge"
+)
+
+// itemsListPage is the items page's keys and selection (list-nav.js).
+var itemsListPage = components.ListPage{
+	Root:      "#items",
+	Noun:      [2]string{"item", "items"},
+	PickURL:   "/items/bulk-edit/pick",
+	DeleteURL: "/items/delete",
+	Picks: []components.ListKeyPick{
+		{Key: "cc", Field: ItemsPickCategory, Kind: "item"},
+		{Key: "m", Field: ItemsPickMerge, Open: "merge"},
+	},
+}
+
+func itemsSelPicks() []components.SelPick {
+	return []components.SelPick{
+		listSelPick(ItemsPickCategory, "Category", "cc", icons.Tag("14")),
+		listSelPick(ItemsPickMerge, "Merge", "m", icons.Merge("14")),
+	}
+}
+
+// ItemsBulkPicker is the selection bar's picker of the selected items'
+// category (none = remove it) or the item to merge them into (merge).
+templ ItemsBulkPicker(field string, cats []models.ItemCategory, items []models.Item) {
+	if field == ItemsPickMerge {
+		@BulkCombo(field, "Merge into", "/items/bulk-edit", "", form.ComboboxProps{
+			Name: "into_id", Label: "Item", Placeholder: "Merge them into…", Searchable: true,
+			Options: itemComboOptions(items),
+		})
+	} else {
+		@BulkCombo(field, "Category", "/items/bulk-edit", "", form.ComboboxProps{
+			Name: "category_id", Label: "Category", Placeholder: "Pick a category", Searchable: true,
+			Options: append([]form.ComboOption{{Value: models.TxFilterNone, Label: "Remove the category"}}, itemCategoryComboOptions(cats)...),
+		})
 	}
 }
 
@@ -134,7 +184,6 @@ templ ItemsList(d *ItemsData) {
 		hx-trigger={ ItemsChangedEvent + " from:body" }
 		hx-swap="outerHTML"
 		x-data={ itemsFilterData }
-		@keydown.slash.window="if (!$event.target.closest('input, textarea, select, [contenteditable]')) { $event.preventDefault(); $dispatch('search-open') }"
 		class="grid grid-cols-[minmax(0,1fr)] gap-4"
 	>
 		if !d.Any {
@@ -487,7 +536,13 @@ func itemCategoryID(it *models.Item) string {
 templ itemRow(s *models.ItemSummary, def *models.Currency) {
 	{{ it, st := &s.Item, s.Stats }}
 	<li
-		id={ ItemRowID(it.ID) }
+		{ components.SelRowAttrs(components.SelRow{
+			ID: ItemRowID(it.ID), Entity: it.ID, Label: it.Name,
+			Deletable: st.Times == 0, Edit: fmt.Sprintf("/items/%s/edit", it.ID),
+		})... }
+		{ components.ListRowAttrs()... }
+		data-merge={ fmt.Sprintf("/items/%s/merge", it.ID) }
+		@keydown.enter.self="open($event, $el)"
 		data-item
 		data-search={ itemSearch(it) }
 		data-category={ itemCategoryID(it) }
@@ -500,9 +555,11 @@ templ itemRow(s *models.ItemSummary, def *models.Currency) {
 		:style="{order: order($el)}"
 		:class="openMenu && 'z-30'"
 		@click="open($event, $el)"
-		class="relative flex items-center gap-3 min-w-0 px-4 py-3 rounded-2xl bg-zinc-900 ring-1 ring-zinc-800 cursor-pointer transition-colors hover:ring-zinc-600"
+		class="relative flex items-center gap-3 min-w-0 px-4 py-3 rounded-2xl bg-zinc-900 ring-1 ring-zinc-800 cursor-pointer transition-colors hover:ring-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
 	>
-		@itemTile(it, "w-10 h-10 bg-zinc-800 text-zinc-400", "18")
+		@components.SelTile(false) {
+			@itemTile(it, "w-10 h-10 bg-zinc-800 text-zinc-400", "18")
+		}
 		<div class="flex-1 min-w-0">
 			<p class="font-medium truncate">{ it.Name }</p>
 			if it.Category != nil {
@@ -556,6 +613,7 @@ func itemMenuItems(s *models.ItemSummary) []templ.Component {
 	items := []templ.Component{
 		components.EntryMenuDrawerItem("Details", itemDetailsURL(id),
 			components.WithEntryMenuItemIcon(icons.Eye("16"))),
+		listSelectMenuItem(),
 		components.EntryMenuEditItem(fmt.Sprintf("/items/%s/edit", id)),
 		components.EntryMenuDrawerItem("Merge into…", fmt.Sprintf("/items/%s/merge", id),
 			components.WithEntryMenuItemIcon(icons.Merge("16"))),

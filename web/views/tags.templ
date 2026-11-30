@@ -52,10 +52,33 @@ type TagsData struct {
 
 templ Tags(claims *jwt.AccessClaims, balances []models.Balance, fd *TagFD, curs []models.Currency, d *TagsData, openID string) {
 	@layouts.WithCreateForm(claims, "Tags", "New tag", balances, CreateTagForm(fd, curs, &claims.DefaultCurrency)) {
-		@TagsList(d)
+		<div { components.ListPageAttrs(tagsListPage)... }>
+			@TagsList(d)
+			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore, Picks: []components.SelPick{
+				listSelAction("Archive", "a", "/tags/bulk-edit", "{archived: '1'}", icons.Archive("14")),
+				listSelAction("Unarchive", "", "/tags/bulk-edit", "{archived: '0'}", icons.Archive("14")),
+			}})
+			@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+			@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("tag", true, false, true, false,
+				[]components.Shortcut{{Keys: []string{"a"}, Desc: "Archive, unarchive"}},
+				[]components.Shortcut{{Keys: []string{"a"}, Desc: "Archive, unarchive them"}},
+			))
+		</div>
 		@components.DrawerOnLoad(tagDetailsURLIf(openID))
 	}
 }
+
+// tagsListPage is the tags page's keys and selection (list-nav.js).
+var tagsListPage = components.ListPage{
+	Root:      "#tags",
+	Noun:      [2]string{"tag", "tags"},
+	DeleteURL: "/tags/delete",
+	Sections:  true,
+	Toggles:   []components.ListKeyToggle{{Key: "a", URL: "/tags/bulk-edit", Name: "archived", Attr: "data-archived"}},
+}
+
+// TagRowID is the id of the tag's card in the list.
+func TagRowID(id string) string { return "tag-" + id }
 
 // TagsList is every tag's card, re-rendered on TagsChangedEvent.
 templ TagsList(d *TagsData) {
@@ -76,14 +99,14 @@ templ TagsList(d *TagsData) {
 			@tagsHero(d)
 		}
 		if len(d.Live) > 0 {
-			<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+			<div { components.ListSectionAttrs()... } class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 				for _, s := range d.Live {
 					@tagCard(s)
 				}
 			</div>
 		}
 		if len(d.Archived) > 0 {
-			<details class="group">
+			<details { components.ListSectionAttrs()... } class="group">
 				<summary class="flex items-center gap-2 cursor-pointer text-sm font-semibold uppercase tracking-wider text-zinc-500 list-none">
 					@icons.ChevronDown("16", &templ.Attributes{"class": "-rotate-90 group-open:rotate-0 transition-transform"})
 					Archived · { fmt.Sprint(len(d.Archived)) }
@@ -248,8 +271,19 @@ func tagState(t *models.Tag, today time.Time) string {
 
 templ tagCard(s *models.TagSummary) {
 	{{ t := &s.Tag }}
+	<div
+		{ components.SelRowAttrs(components.SelRow{
+			ID: TagRowID(t.ID), Entity: t.ID, Label: t.Name, Deletable: true, Edit: fmt.Sprintf("/tags/%s/edit", t.ID),
+		})... }
+		if t.IsArchived() {
+			data-archived
+		}
+		data-details={ tagDetailsURL(t.ID) }
+		class="grid"
+	>
 	<button
 		type="button"
+		data-list-row
 		hx-get={ tagDetailsURL(t.ID) }
 		hx-target={ "#" + components.DrawerSlot }
 		hx-swap="innerHTML"
@@ -257,9 +291,11 @@ templ tagCard(s *models.TagSummary) {
 	>
 		@components.GlassCard("grid gap-4 p-5") {
 			<div class="flex items-start gap-3">
-				<div class="grid place-items-center shrink-0 w-10 h-10 rounded-xl" style={ fmt.Sprintf("color: %s; background-color: %s26", t.Hex(), t.Hex()) }>
-					@icons.Tag("18")
-				</div>
+				@components.SelTile(false) {
+					<div class="grid place-items-center shrink-0 w-10 h-10 rounded-xl" style={ fmt.Sprintf("color: %s; background-color: %s26", t.Hex(), t.Hex()) }>
+						@icons.Tag("18")
+					</div>
+				}
 				<div class="flex-1 min-w-0">
 					<p class="font-semibold truncate">{ t.Name }</p>
 					<p class="text-xs text-zinc-400 truncate">
@@ -307,6 +343,7 @@ templ tagCard(s *models.TagSummary) {
 			}
 		}
 	</button>
+	</div>
 }
 
 func pctOf(part, whole float64) float64 {

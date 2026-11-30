@@ -88,7 +88,7 @@ func TestTransactionsBulk(t *testing.T) {
 	render(bulk(w, "POST", "/transactions/bulk-edit", "", url.Values{
 		"id": {e1.ID, i1.ID}, "category_id": {food.ID}, "counterparty_id": {shop.ID},
 	}))
-	if got := w.Header().Get("HX-Trigger"); !strings.Contains(got, `"tx-bulk-done":{"skipped":1,"updated":2}`) {
+	if got := w.Header().Get("HX-Trigger"); !strings.Contains(got, `"bulk-done":{"skipped":1,"updated":2}`) {
 		t.Errorf("HX-Trigger = %q, want 2 updated, 1 skipped", got)
 	}
 	if tx := mustTx(t, repo.GetTransaction, ctx, e1.ID); tx.Category == nil || tx.Category.ID != food.ID || tx.Counterparty == nil || tx.Counterparty.ID != shop.ID {
@@ -194,7 +194,7 @@ func TestTransactionsBulk(t *testing.T) {
 	form := callHandler(ctx, h.BulkEditTransactionsForm)
 	w = httptest.NewRecorder()
 	body := render(form(w, "POST", "/transactions/bulk-edit/form", "", url.Values{"id": {i1.ID, adj.ID}}))
-	if got := w.Header().Get("HX-Trigger"); !strings.Contains(got, "tx-sel-drop") || !strings.Contains(got, adj.ID) || strings.Contains(got, i1.ID) {
+	if got := w.Header().Get("HX-Trigger"); !strings.Contains(got, "sel-drop") || !strings.Contains(got, adj.ID) || strings.Contains(got, i1.ID) {
 		t.Errorf("HX-Trigger = %q, want the adjustment dropped", got)
 	}
 	if !strings.Contains(body, "1 balance correction") || !strings.Contains(body, "Edit 1 transaction") {

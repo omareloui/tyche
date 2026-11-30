@@ -95,8 +95,29 @@ templ Accounts(
 				</button>
 			</div>
 		}
-		@accountsList(accounts, &claims.DefaultCurrency)
+		<div { components.ListPageAttrs(accountsListPage)... }>
+			@accountsList(accounts, &claims.DefaultCurrency)
+			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore, Picks: []components.SelPick{
+				listSelAction("Archive", "a", "/accounts/bulk-edit", "{archived: '1'}", icons.Archive("14")),
+				listSelAction("Unarchive", "", "/accounts/bulk-edit", "{archived: '0'}", icons.RotateCcw("14")),
+			}})
+			@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+			@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("account", true, false, true, false,
+				[]components.Shortcut{{Keys: []string{"a"}, Desc: "Archive, unarchive"}},
+				[]components.Shortcut{{Keys: []string{"a"}, Desc: "Archive, unarchive them"}},
+			))
+		</div>
 	}
+}
+
+// accountsListPage is the accounts page's keys and selection
+// (list-nav.js): deleting only the accounts with no money in them.
+var accountsListPage = components.ListPage{
+	Root:      "#accounts-list",
+	Noun:      [2]string{"account", "accounts"},
+	DeleteURL: "/accounts/delete",
+	Sections:  true,
+	Toggles:   []components.ListKeyToggle{{Key: "a", URL: "/accounts/bulk-edit", Name: "archived", Attr: "data-archived"}},
 }
 
 templ CreateAccountForm(fd *AccountFD, aknds []models.AccountKind, curs []models.Currency, cps []models.Counterparty, defaultCur *models.Currency) {
@@ -359,7 +380,7 @@ templ accountsList(accounts []models.Account, defaultCur *models.Currency) {
 		for _, s := range accountSections {
 			{{ accs := accountsInSection(accounts, s.ID) }}
 			if s.ID == "archived" {
-				<details class="group hidden has-[[data-account]]:block">
+				<details { components.ListSectionAttrs()... } class="group hidden has-[[data-account]]:block">
 					<summary class="flex items-center gap-2 mb-3 list-none cursor-pointer select-none text-zinc-500 hover:text-zinc-300 [&::-webkit-details-marker]:hidden">
 						@icons.Archive("16")
 						<h2 class="text-sm font-semibold uppercase tracking-wider">{ s.Title }</h2>
@@ -368,7 +389,7 @@ templ accountsList(accounts []models.Account, defaultCur *models.Currency) {
 					@accountSectionGrid(s.ID, accs, defaultCur)
 				</details>
 			} else {
-				<section class="hidden has-[[data-account]]:block">
+				<section { components.ListSectionAttrs()... } class="hidden has-[[data-account]]:block">
 					<h2 class="flex items-center gap-2 mb-3 text-sm font-semibold uppercase tracking-wider text-zinc-500">
 						@accKindIcon(s.Kind, "16")
 						{ s.Title }
@@ -410,6 +431,7 @@ templ Account(a *models.Account, defaultCur *models.Currency) {
 		hx-target="this"
 		hx-swap="outerHTML"
 		data-account
+		data-archived?={ a.IsArchive }
 		class={ "relative", templ.KV("opacity-60 hover:opacity-100 transition-opacity", a.IsArchive) }
 		x-data={ accountCardData }
 		:class="{ 'z-30': openMenu }"
@@ -417,6 +439,7 @@ templ Account(a *models.Account, defaultCur *models.Currency) {
 		@components.EntryMenuAt("openMenu", cardMenuPosition, getAccountMenuItems(a))
 		<div
 			tabindex="0"
+			data-list-row
 			data-details={ accountDetailsURL(a.ID) }
 			@click="openDetails($event, $el)"
 			@keydown.enter.self="openDetails($event, $el)"
@@ -425,14 +448,16 @@ templ Account(a *models.Account, defaultCur *models.Currency) {
 		>
 			<div aria-hidden="true" class="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full bg-(--accent)/10 blur-2xl"></div>
 			<div class="relative flex items-center gap-3 min-w-0">
-				if a.Kind.Enum == models.AccKindDebt && a.Counterparty != nil {
-					<div class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-(--accent)/15">
-						@components.CounterpartyIcon(a.Counterparty.Name, a.Counterparty.Icon, a.Counterparty.Color, "w-7 h-7 text-sm")
-					</div>
-				} else {
-					<div class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-(--accent)/15 text-(--accent)">
-						@accKindIcon(a.Kind.Enum, "22")
-					</div>
+				@components.SelTile(false) {
+					if a.Kind.Enum == models.AccKindDebt && a.Counterparty != nil {
+						<div class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-(--accent)/15">
+							@components.CounterpartyIcon(a.Counterparty.Name, a.Counterparty.Icon, a.Counterparty.Color, "w-7 h-7 text-sm")
+						</div>
+					} else {
+						<div class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-(--accent)/15 text-(--accent)">
+							@accKindIcon(a.Kind.Enum, "22")
+						</div>
+					}
 				}
 				<div class="flex-1 min-w-0">
 					<p class="flex items-center gap-1.5 text-lg leading-tight">
@@ -693,7 +718,13 @@ templ AccountOOB(a *models.Account, defaultCur *models.Currency) {
 // accountWrapper gives the card a stable target, as the edit form replaces
 // the card itself.
 templ accountWrapper(a *models.Account, defaultCur *models.Currency) {
-	<div id={ AccountWrapperID(a.ID) } class="contents">
+	<div
+		id={ AccountWrapperID(a.ID) }
+		{ components.SelRowAttrs(components.SelRow{
+			Entity: a.ID, Label: a.Name, Deletable: a.Amount <= 0, Edit: fmt.Sprintf("/accounts/%s/edit", a.ID),
+		})... }
+		class="contents"
+	>
 		@Account(a, defaultCur)
 	</div>
 }
@@ -873,6 +904,7 @@ func getAccountMenuItems(a *models.Account) []templ.Component {
 	items := []templ.Component{
 		components.EntryMenuDrawerItem("Details", accountDetailsURL(a.ID),
 			components.WithEntryMenuItemIcon(icons.Eye("16"))),
+		listSelectMenuItem(),
 		components.EntryMenuEditItem(fmt.Sprintf("/accounts/%s/edit", a.ID)),
 	}
 
