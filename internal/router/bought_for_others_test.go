@@ -208,6 +208,43 @@ func TestBoughtForOthers(t *testing.T) {
 		}
 	})
 
+	t.Run("the payback filter", func(t *testing.T) {
+		rows := func(p models.TxPayback) []string {
+			page, err := repo.GetTransactionsPage(ctx, models.TxFilter{Payback: p}, time.Time{}, &time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ds []string
+			for _, tx := range append(page.History, page.Upcoming...) {
+				ds = append(ds, tx.Description)
+			}
+			return ds
+		}
+		if got := rows(models.TxPaybackPending); len(got) != 1 || got[0] != "Concert" {
+			t.Errorf("pending = %v, want [Concert]", got)
+		}
+		if got := rows(models.TxPaybackPaid); len(got) != 0 {
+			t.Errorf("paid = %v, want none", got)
+		}
+		if got := rows(models.TxPaybackWith); len(got) != 1 || got[0] != "Concert" {
+			t.Errorf("with = %v, want [Concert]", got)
+		}
+		c := find("Concert", models.ExpenseTxKind)
+		res, body := do("PUT", "/transactions/"+c.Reimbursements[0].ID+"/fulfill", nil)
+		if res.StatusCode >= 400 {
+			t.Fatalf("fulfill %d: %s", res.StatusCode, body)
+		}
+		if got := rows(models.TxPaybackPending); len(got) != 0 {
+			t.Errorf("pending after paid = %v, want none", got)
+		}
+		if got := rows(models.TxPaybackPaid); len(got) != 1 || got[0] != "Concert" {
+			t.Errorf("paid = %v, want [Concert]", got)
+		}
+		if got := rows(models.TxPaybackWith); len(got) != 1 || got[0] != "Concert" {
+			t.Errorf("with after paid = %v, want [Concert]", got)
+		}
+	})
+
 	t.Run("marked from the details, then the user's again", func(t *testing.T) {
 		lunch := find("Lunch", models.ExpenseTxKind)
 		res, body := do("GET", "/transactions/"+lunch.ID+"/for-others", nil)

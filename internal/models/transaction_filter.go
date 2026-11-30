@@ -49,6 +49,18 @@ const (
 	TxForMine   TxFor = "mine"
 )
 
+// TxPayback narrows transactions by the ones paying them back
+// (reimbursements: a split's shares, what was bought for someone): any of
+// them, waiting for one still scheduled, or paid back with none pending.
+type TxPayback string
+
+const (
+	TxPaybackAny     TxPayback = ""
+	TxPaybackWith    TxPayback = "with"
+	TxPaybackPending TxPayback = "pending"
+	TxPaybackPaid    TxPayback = "paid"
+)
+
 // TxNote narrows transactions by whether they have a note.
 type TxNote string
 
@@ -95,6 +107,7 @@ const (
 	TxFilterNote         = "note"
 	TxFilterPaid         = "paid"
 	TxFilterFor          = "for"
+	TxFilterPayback      = "payback"
 	TxFilterWindow       = "window"
 	TxFilterFrom         = "from"
 	TxFilterTo           = "to"
@@ -146,6 +159,7 @@ type TxFilter struct {
 	Paid    TxPaid
 	Window  TxWindow
 	For     TxFor
+	Payback TxPayback
 	// Today is the user's today the windows are compared with, set by the
 	// repository (never in the query string).
 	Today time.Time
@@ -191,6 +205,10 @@ func ParseTxFilter(v url.Values) TxFilter {
 	switch s := TxFor(v.Get(TxFilterFor)); s {
 	case TxForOthers, TxForMine:
 		f.For = s
+	}
+	switch s := TxPayback(v.Get(TxFilterPayback)); s {
+	case TxPaybackWith, TxPaybackPending, TxPaybackPaid:
+		f.Payback = s
 	}
 	switch s := TxNote(v.Get(TxFilterNote)); s {
 	case TxNoteWith, TxNoteWithout:
@@ -244,7 +262,7 @@ func (f *TxFilter) NestsSubs() bool {
 		f.ItemID == "" && f.ImportID == "" && f.TagID == "" &&
 		(f.Status == TxStatusAny || f.Status == TxStatusScheduled || f.Status == TxStatusFulfilled) &&
 		f.Source == "" && f.Receipt == "" && f.Note == "" && f.Paid == "" && f.Window == TxWindowAny &&
-		f.For == "" && f.MinAmount == nil && f.MaxAmount == nil
+		f.For == "" && f.Payback == "" && f.MinAmount == nil && f.MaxAmount == nil
 }
 
 func (f *TxFilter) HasTime() bool {
@@ -320,6 +338,7 @@ func (f *TxFilter) Values() url.Values {
 	set(TxFilterPaid, string(f.Paid))
 	set(TxFilterWindow, string(f.Window))
 	set(TxFilterFor, string(f.For))
+	set(TxFilterPayback, string(f.Payback))
 	set(TxFilterFrom, f.FromString())
 	set(TxFilterTo, f.ToString())
 	set(TxFilterMin, FilterAmountString(f.MinAmount))
@@ -348,7 +367,7 @@ func (f *TxFilter) IsZero() bool {
 func (f *TxFilter) ActiveCount() int {
 	v := f.Values()
 	n := 0
-	for _, k := range []string{TxFilterKind, TxFilterAccount, TxFilterCategory, TxFilterCounterparty, TxFilterGoal, TxFilterItem, TxFilterImport, TxFilterTag, TxFilterStatus, TxFilterSource, TxFilterReceipt, TxFilterNote, TxFilterPaid, TxFilterWindow, TxFilterFor} {
+	for _, k := range []string{TxFilterKind, TxFilterAccount, TxFilterCategory, TxFilterCounterparty, TxFilterGoal, TxFilterItem, TxFilterImport, TxFilterTag, TxFilterStatus, TxFilterSource, TxFilterReceipt, TxFilterNote, TxFilterPaid, TxFilterWindow, TxFilterFor, TxFilterPayback} {
 		if v.Has(k) {
 			n++
 		}

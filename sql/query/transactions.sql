@@ -199,6 +199,24 @@ WHERE
         SELECT 1 FROM receipts AS rc WHERE rc.transaction_id = t.id
     ) = sqlc.narg(has_receipt))
     AND (sqlc.narg(for_others) IS NULL OR t.for_others = sqlc.narg(for_others))
+    -- Paybacks: 'with' has any transaction paying it back, done or not;
+    -- 'pending' has an unfulfilled transaction paying it back (a
+    -- reimbursement asked for: a split's share, bought for someone) or
+    -- bought for it; 'paid' was paid back with none of them pending.
+    AND (sqlc.narg(payback) IS NULL
+        OR (sqlc.narg(payback) = 'with' AND EXISTS (
+            SELECT 1 FROM transactions AS pbt WHERE pbt.reimburses_id = t.id OR pbt.bought_for_id = t.id
+        ))
+        OR (sqlc.narg(payback) = 'pending' AND EXISTS (
+            SELECT 1 FROM transactions AS pbt
+            WHERE (pbt.reimburses_id = t.id OR pbt.bought_for_id = t.id) AND pbt.fulfilled_at IS NULL
+        ))
+        OR (sqlc.narg(payback) = 'paid' AND EXISTS (
+            SELECT 1 FROM transactions AS pbt WHERE pbt.reimburses_id = t.id
+        ) AND NOT EXISTS (
+            SELECT 1 FROM transactions AS pbt
+            WHERE (pbt.reimburses_id = t.id OR pbt.bought_for_id = t.id) AND pbt.fulfilled_at IS NULL
+        )))
     AND (sqlc.narg(has_note) IS NULL OR (t.note != '') = sqlc.narg(has_note))
     -- Paid in another currency than its account's.
     AND (sqlc.narg(foreign) IS NULL OR EXISTS (
@@ -338,6 +356,24 @@ WHERE
         SELECT 1 FROM receipts AS rc WHERE rc.transaction_id = t.id
     ) = sqlc.narg(has_receipt))
     AND (sqlc.narg(for_others) IS NULL OR t.for_others = sqlc.narg(for_others))
+    -- Paybacks: 'with' has any transaction paying it back, done or not;
+    -- 'pending' has an unfulfilled transaction paying it back (a
+    -- reimbursement asked for: a split's share, bought for someone) or
+    -- bought for it; 'paid' was paid back with none of them pending.
+    AND (sqlc.narg(payback) IS NULL
+        OR (sqlc.narg(payback) = 'with' AND EXISTS (
+            SELECT 1 FROM transactions AS pbt WHERE pbt.reimburses_id = t.id OR pbt.bought_for_id = t.id
+        ))
+        OR (sqlc.narg(payback) = 'pending' AND EXISTS (
+            SELECT 1 FROM transactions AS pbt
+            WHERE (pbt.reimburses_id = t.id OR pbt.bought_for_id = t.id) AND pbt.fulfilled_at IS NULL
+        ))
+        OR (sqlc.narg(payback) = 'paid' AND EXISTS (
+            SELECT 1 FROM transactions AS pbt WHERE pbt.reimburses_id = t.id
+        ) AND NOT EXISTS (
+            SELECT 1 FROM transactions AS pbt
+            WHERE (pbt.reimburses_id = t.id OR pbt.bought_for_id = t.id) AND pbt.fulfilled_at IS NULL
+        )))
     AND (sqlc.narg(has_note) IS NULL OR (t.note != '') = sqlc.narg(has_note))
     -- Paid in another currency than its account's.
     AND (sqlc.narg(foreign) IS NULL OR EXISTS (

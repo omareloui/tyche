@@ -426,6 +426,13 @@ templ txFilterBar(f *models.TxFilter, start models.MonthStart, accs []models.Acc
 					{Value: string(models.TxForMine), Label: "Me", Leading: icons.User("16", &templ.Attributes{"class": "shrink-0 text-zinc-400"})},
 				})
 			}
+			@txFilterSlot(models.TxFilterPayback, "Payback", icons.Hourglass("15")) {
+				@txFilterCombo(models.TxFilterPayback, "Payback", string(f.Payback), false, []form.ComboOption{
+					{Value: string(models.TxPaybackWith), Label: "With a payback", Leading: icons.Users("16", &templ.Attributes{"class": "shrink-0 text-zinc-400"})},
+					{Value: string(models.TxPaybackPending), Label: "Waiting to be paid back", Leading: icons.Hourglass("16", &templ.Attributes{"class": "shrink-0 text-zinc-400"})},
+					{Value: string(models.TxPaybackPaid), Label: "Paid back", Leading: icons.CheckCheck("16", &templ.Attributes{"class": "shrink-0 text-zinc-400"})},
+				})
+			}
 			@txFilterSlot(txFilterAmountSlot, "Amount", icons.Coins("15")) {
 				@txAmountFilter(models.TxFilterMin, "Min", f.MinAmount)
 				<span class="text-zinc-600">–</span>
@@ -546,6 +553,7 @@ func txFilterMenuGroups(goals, tags bool) []txFilterMenuGroup {
 		}},
 		{"Who for", []txFilterMenuItem{
 			{models.TxFilterFor, "Bought for", icons.Users("16")},
+			{models.TxFilterPayback, "Payback", icons.Hourglass("16")},
 		}},
 	}
 }
@@ -971,7 +979,7 @@ func txFilterKeysButQ() []string {
 	return []string{
 		models.TxFilterKind, models.TxFilterAccount, models.TxFilterCategory,
 		models.TxFilterCounterparty, models.TxFilterGoal, models.TxFilterTag, models.TxFilterStatus,
-		models.TxFilterSource, models.TxFilterReceipt, models.TxFilterNote, models.TxFilterPaid, models.TxFilterWindow, models.TxFilterFor,
+		models.TxFilterSource, models.TxFilterReceipt, models.TxFilterNote, models.TxFilterPaid, models.TxFilterWindow, models.TxFilterFor, models.TxFilterPayback,
 		models.TxFilterFrom, models.TxFilterTo,
 		models.TxFilterMin, models.TxFilterMax,
 		models.TxFilterTimeFrom, models.TxFilterTimeTo,

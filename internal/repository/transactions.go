@@ -266,7 +266,7 @@ func (r *Repository) GetTransactionsSummary(ctx context.Context, f models.TxFilt
 		NestSubs: lp.NestSubs,
 		Q:        lp.Q, Kind: lp.Kind, AccountID: lp.AccountID, CategoryID: lp.CategoryID,
 		CounterpartyID: lp.CounterpartyID, GoalID: lp.GoalID, ItemID: lp.ItemID, ImportID: lp.ImportID, TagID: lp.TagID, NeedsReview: lp.NeedsReview,
-		FromSms: lp.FromSms, FromImport: lp.FromImport, FromQuick: lp.FromQuick, HasReceipt: lp.HasReceipt, ForOthers: lp.ForOthers, HasNote: lp.HasNote, Foreign: lp.Foreign, Window: lp.Window, WindowToday: lp.WindowToday, FromDate: lp.FromDate, ToDate: lp.ToDate,
+		FromSms: lp.FromSms, FromImport: lp.FromImport, FromQuick: lp.FromQuick, HasReceipt: lp.HasReceipt, ForOthers: lp.ForOthers, Payback: lp.Payback, HasNote: lp.HasNote, Foreign: lp.Foreign, Window: lp.Window, WindowToday: lp.WindowToday, FromDate: lp.FromDate, ToDate: lp.ToDate,
 		MinAmount: lp.MinAmount, MaxAmount: lp.MaxAmount,
 		TimeFrom: lp.TimeFrom, TimeTo: lp.TimeTo, TimeTz: lp.TimeTz,
 	}
@@ -373,6 +373,9 @@ func txFilterParams(f *models.TxFilter) queries.GetTransactionsParams {
 		p.ForOthers = true
 	case models.TxForMine:
 		p.ForOthers = false
+	}
+	if f.Payback != models.TxPaybackAny {
+		p.Payback = string(f.Payback)
 	}
 	switch f.Note {
 	case models.TxNoteWith:

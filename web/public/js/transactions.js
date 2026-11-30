@@ -676,7 +676,7 @@ document.addEventListener("alpine:init", () => {
     syncFilters(form) {
       // namedItem: elements["item"] is the collection's item() method.
       const set = (name) => !!form.elements.namedItem(name)?.value?.trim();
-      const keys = ["kind", "account", "category", "counterparty", "goal", "item", "tag", "status", "source", "receipt", "note", "paid", "window", "for"];
+      const keys = ["kind", "account", "category", "counterparty", "goal", "item", "tag", "status", "source", "receipt", "note", "paid", "window", "for", "payback"];
       this.activeFilters =
         keys.filter(set).length +
         (set("from") || set("to")) +
