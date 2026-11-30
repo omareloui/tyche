@@ -2,6 +2,8 @@ package views
 
 import (
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/omareloui/tyche/internal/jwt"
@@ -542,7 +544,7 @@ templ TagDetails(s *models.TagSummary, m *models.TagMonth) {
 					@txDetailsSection("By category") {
 						<ul class="grid gap-2">
 							for _, c := range s.ByCategory {
-								@tagCategoryRow(s, c, s.ByCategory[0].Amount, s.Spent, TagTxsURL(s.Tag.ID))
+								@tagCategoryRow(s, c, s.ByCategory[0].Amount, s.Spent, TagTxsURL(s.Tag.ID), "", false)
 							}
 						</ul>
 					}
@@ -566,9 +568,16 @@ func tagCatLook(c *models.Category) (string, string, string) {
 
 // tagCategoryRow is a category's bar against the top one's, its amount and
 // share of whole, linking its transactions (txsURL narrowed to it).
-templ tagCategoryRow(s *models.TagSummary, c models.TagCategorySpend, top, whole float64, txsURL string) {
+templ tagCategoryRow(s *models.TagSummary, c models.TagCategorySpend, top, whole float64, txsURL, toggle string, hidden bool) {
 	{{ name, hex, catID := tagCatLook(c.Category) }}
-	<li class="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3 text-sm">
+	<li
+		class={
+			"grid items-center gap-3 text-sm",
+			templ.KV("grid-cols-[minmax(0,8rem)_1fr_auto]", toggle == ""),
+			templ.KV("grid-cols-[minmax(0,8rem)_1fr_auto_auto]", toggle != ""),
+			templ.KV("opacity-45", hidden),
+		}
+	>
 		<a
 			href={ templ.SafeURL(fmt.Sprintf("%s&%s=%s", txsURL, models.TxFilterCategory, catID)) }
 			class="flex items-center gap-2 min-w-0 hover:underline"
@@ -577,14 +586,35 @@ templ tagCategoryRow(s *models.TagSummary, c models.TagCategorySpend, top, whole
 			<span class="truncate">{ name }</span>
 		</a>
 		<div class="h-2 rounded-full bg-zinc-800/70">
-			if top > 0 && c.Amount > 0 {
+			if !hidden && top > 0 && c.Amount > 0 {
 				<div class="h-full rounded-full" style={ fmt.Sprintf("width:%.2f%%;background-color:%s", c.Amount/top*100, hex) }></div>
 			}
 		</div>
 		<span class="text-right tabular-nums">
-			<span class="sensitive">{ s.Currency.Format(c.Amount) }</span>
-			<span class="inline-block w-9 text-zinc-500">{ fmt.Sprintf("%.0f%%", pctOf(c.Amount, whole)) }</span>
+			<span class={ "sensitive", templ.KV("line-through", hidden) }>{ s.Currency.Format(c.Amount) }</span>
+			<span class="inline-block w-9 text-zinc-500">
+				if hidden {
+					–
+				} else {
+					{ fmt.Sprintf("%.0f%%", pctOf(c.Amount, whole)) }
+				}
+			</span>
 		</span>
+		if toggle != "" {
+			<button
+				type="button"
+				hx-get={ toggle }
+				aria-label={ tagCatToggleLabel(name, hidden) }
+				title={ tagCatToggleLabel(name, hidden) }
+				class="grid place-items-center size-7 -my-1 rounded-full text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-zinc-100"
+			>
+				if hidden {
+					@icons.EyeOff("14")
+				} else {
+					@icons.Eye("14")
+				}
+			</button>
+		}
 	</li>
 }
 
@@ -592,6 +622,32 @@ func tagDaysID(id string) string { return "tag-days-" + id }
 
 func tagDaysURL(id, month string) string {
 	return fmt.Sprintf("/tags/%s/days?month=%s", id, month)
+}
+
+// tagDaysURLHiding is tagDaysURL with the categories of hide left out.
+func tagDaysURLHiding(id, month string, hide []string) string {
+	u := tagDaysURL(id, month)
+	if len(hide) > 0 {
+		u += "&hide=" + url.QueryEscape(strings.Join(hide, ","))
+	}
+	return u
+}
+
+// tagCatToggleURL is the day section with a category left out, or back in,
+// the month and the picked days kept.
+func tagCatToggleURL(s *models.TagSummary, m *models.TagMonth, c *models.Category) string {
+	u := tagDaysURLHiding(s.Tag.ID, m.Period.Key(), m.HideToggled(c))
+	if r := m.Selection; r != nil {
+		u += fmt.Sprintf("&from=%s&to=%s", r.From.Format(time.DateOnly), r.To.Format(time.DateOnly))
+	}
+	return u
+}
+
+func tagCatToggleLabel(name string, hidden bool) string {
+	if hidden {
+		return "Include " + name
+	}
+	return "Exclude " + name
 }
 
 // tagMonthLabel names a user month by the month it's named after, with its
@@ -627,12 +683,15 @@ templ TagDaysSection(s *models.TagSummary, m *models.TagMonth) {
 		<div class="flex items-center justify-between gap-2">
 			<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">By day</h3>
 			<form hx-get={ url } hx-trigger="change" class="flex items-center gap-1 min-w-0">
-				@tagMonthNav(s.Tag.ID, m.Prev, "Previous month", "M3.828 7l4.95 4.95-1.414 1.414L1 7 7.364.636 8.778 2.05z")
+				if len(m.Hide) > 0 {
+					<input type="hidden" name="hide" value={ strings.Join(m.Hide, ",") }/>
+				}
+				@tagMonthNav(s.Tag.ID, m.Prev, m.Hide, "Previous month", "M3.828 7l4.95 4.95-1.414 1.414L1 7 7.364.636 8.778 2.05z")
 				@form.Combobox(form.ComboboxProps{
 					Name: "month", ID: id + "-month", Label: "Month", Options: tagMonthOptions(m, tzctx.Today(ctx)),
 					Data: form.FDInput{Value: m.Period.Key()}, Chip: true,
 				})
-				@tagMonthNav(s.Tag.ID, m.Next, "Next month", "M6.172 7L1.222 2.05 2.636.636 9 7l-6.364 6.364-1.414-1.414z")
+				@tagMonthNav(s.Tag.ID, m.Next, m.Hide, "Next month", "M6.172 7L1.222 2.05 2.636.636 9 7l-6.364 6.364-1.414-1.414z")
 			</form>
 		</div>
 		@tagDaysChart(s, m)
@@ -640,10 +699,10 @@ templ TagDaysSection(s *models.TagSummary, m *models.TagMonth) {
 	</section>
 }
 
-templ tagMonthNav(id, month, label, path string) {
+templ tagMonthNav(id, month string, hide []string, label, path string) {
 	{{ u := "" }}
 	if month != "" {
-		{{ u = tagDaysURL(id, month) }}
+		{{ u = tagDaysURLHiding(id, month, hide) }}
 	}
 	@monthNavButtonTo(u, label, path)
 }
@@ -675,7 +734,7 @@ templ tagDaysChart(s *models.TagSummary, m *models.TagMonth) {
 	{{ n := len(m.Days) }}
 	<div
 		x-data="tagDaysChart"
-		data-url={ tagDaysURL(s.Tag.ID, m.Period.Key()) }
+		data-url={ tagDaysURLHiding(s.Tag.ID, m.Period.Key(), m.Hide) }
 		data-target={ "#" + tagDaysID(s.Tag.ID) }
 		data-has-selection?={ m.Selection != nil }
 		data-picked?={ m.Selection != nil }
@@ -770,15 +829,18 @@ templ tagDaysBreakdown(s *models.TagSummary, m *models.TagMonth) {
 						Transactions
 					</a>
 				}
-				if m.Selection != nil {
+				if m.Selection != nil || len(m.Hide) > 0 {
 					<button type="button" hx-get={ tagDaysURL(s.Tag.ID, m.Period.Key()) } class="txd-action">Clear</button>
 				}
 			</div>
 		</div>
-		if len(r.ByCategory) > 0 {
+		if len(r.ByCategory) > 0 || len(m.Hidden) > 0 {
 			<ul class="grid gap-2">
 				for _, c := range r.ByCategory {
-					@tagCategoryRow(s, c, r.ByCategory[0].Amount, r.Amount, tagRangeTxsURL(s.Tag.ID, r))
+					@tagCategoryRow(s, c, r.ByCategory[0].Amount, r.Amount, tagRangeTxsURL(s.Tag.ID, r), tagCatToggleURL(s, m, c.Category), false)
+				}
+				for _, c := range m.Hidden {
+					@tagCategoryRow(s, c, 0, r.Amount, tagRangeTxsURL(s.Tag.ID, r), tagCatToggleURL(s, m, c.Category), true)
 				}
 			</ul>
 		}

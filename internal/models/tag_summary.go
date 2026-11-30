@@ -1,6 +1,7 @@
 package models
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -217,6 +218,36 @@ type TagMonth struct {
 	Prev, Next string
 	// Months are the months it spent in, newest first.
 	Months []TagMonthOption
+	// Hide are the keys (TagCategoryKey) of the categories left out of the
+	// chart and the breakdown, in the order asked.
+	Hide []string
+	// Hidden are those categories, with what they spent in the range shown
+	// (Shown), most first.
+	Hidden []TagCategorySpend
+}
+
+// TagCategoryKey is a category's key in the day chart's hide list: its id,
+// TxFilterNone when uncategorized.
+func TagCategoryKey(c *Category) string {
+	if c == nil {
+		return TxFilterNone
+	}
+	return c.ID
+}
+
+// IsHidden tells whether a category (nil = uncategorized) is left out.
+func (m *TagMonth) IsHidden(c *Category) bool {
+	return slices.Contains(m.Hide, TagCategoryKey(c))
+}
+
+// HideToggled is the hide list with a category's key added, or removed when
+// in it.
+func (m *TagMonth) HideToggled(c *Category) []string {
+	k := TagCategoryKey(c)
+	if i := slices.Index(m.Hide, k); i >= 0 {
+		return slices.Delete(slices.Clone(m.Hide), i, i+1)
+	}
+	return append(slices.Clone(m.Hide), k)
 }
 
 // Shown is the range the breakdown is of: the selection, else the month.
@@ -250,10 +281,42 @@ func (s *TagSummary) DefaultMonth(start MonthStart, today time.Time) Period {
 // Month is the tag's spending over p, with the days from..to (inclusive,
 // clamped to p, swapped when reversed) picked when both are set.
 func (s *TagSummary) Month(p Period, from, to time.Time) *TagMonth {
+	return s.MonthHiding(p, from, to, nil)
+}
+
+// MonthHiding is Month with the categories of hide (TagCategoryKey; unknown
+// ones dropped) left out of the days, the totals and the breakdown.
+func (s *TagSummary) MonthHiding(p Period, from, to time.Time, hide []string) *TagMonth {
 	m := &TagMonth{Period: p, Month: TagRange{From: p.From, To: p.Last()}}
+	for _, k := range hide {
+		known := slices.ContainsFunc(s.ByCategory, func(c TagCategorySpend) bool { return TagCategoryKey(c.Category) == k })
+		if known && !slices.Contains(m.Hide, k) {
+			m.Hide = append(m.Hide, k)
+		}
+	}
 	byDay := make(map[time.Time]TagDaySpend, len(s.ByDay))
 	for _, d := range s.ByDay {
+		if len(m.Hide) > 0 {
+			kept := TagDaySpend{Day: d.Day}
+			amount := 0.0
+			for _, c := range d.ByCategory {
+				if !m.IsHidden(c.Category) {
+					kept.ByCategory = append(kept.ByCategory, c)
+					amount += c.Amount
+				}
+			}
+			kept.Amount = s.Currency.Round(amount)
+			d = kept
+		}
 		byDay[d.Day] = d
+	}
+	hiddenAt := map[string]float64{}
+	for _, d := range s.ByDay {
+		for _, c := range d.ByCategory {
+			if m.IsHidden(c.Category) {
+				hiddenAt[d.Day.Format(time.DateOnly)+"|"+TagCategoryKey(c.Category)] += c.Amount
+			}
+		}
 	}
 	if !from.IsZero() && !to.IsZero() {
 		from, to = dateOnly(from), dateOnly(to)
@@ -303,6 +366,20 @@ func (s *TagSummary) Month(p Period, from, to time.Time) *TagMonth {
 	rangeCats(&m.Month, monthCats)
 	if m.Selection != nil {
 		rangeCats(m.Selection, selCats)
+	}
+	if len(m.Hide) > 0 {
+		r := m.Shown()
+		for _, c := range s.ByCategory {
+			if !m.IsHidden(c.Category) {
+				continue
+			}
+			a := 0.0
+			for d := r.From; !d.After(r.To); d = d.AddDate(0, 0, 1) {
+				a += hiddenAt[d.Format(time.DateOnly)+"|"+TagCategoryKey(c.Category)]
+			}
+			m.Hidden = append(m.Hidden, TagCategorySpend{Category: c.Category, Amount: s.Currency.Round(a)})
+		}
+		sort.SliceStable(m.Hidden, func(i, j int) bool { return m.Hidden[i].Amount > m.Hidden[j].Amount })
 	}
 
 	months := map[string]*TagMonthOption{}

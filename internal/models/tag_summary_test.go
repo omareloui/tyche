@@ -129,3 +129,41 @@ func TestNewTagsHero(t *testing.T) {
 		t.Errorf("live %d budgets %d", h.Live, len(h.Budgets))
 	}
 }
+
+func TestTagSummaryMonthHiding(t *testing.T) {
+	s := tagSummaryForTest(t)
+	p := MonthStart(25).For(day("2026-11-01")) // Oct 25 – Nov 24
+	m := s.MonthHiding(p, time.Time{}, time.Time{}, []string{"taxi", "bogus", "taxi"})
+	if len(m.Hide) != 1 || m.Hide[0] != "taxi" {
+		t.Fatalf("hide = %v", m.Hide)
+	}
+	if m.Month.Amount != 110 || m.Max != 100 {
+		t.Errorf("month = %v, max %v", m.Month.Amount, m.Max)
+	}
+	if len(m.Month.ByCategory) != 2 || m.Month.ByCategory[0].Category.ID != "food" {
+		t.Errorf("month categories = %+v", m.Month.ByCategory)
+	}
+	if len(m.Hidden) != 1 || m.Hidden[0].Category.ID != "taxi" || m.Hidden[0].Amount != 80 {
+		t.Errorf("hidden = %+v", m.Hidden)
+	}
+	for _, d := range m.Days {
+		for _, c := range d.ByCategory {
+			if c.Category != nil && c.Category.ID == "taxi" {
+				t.Errorf("%s still has taxi", d.Day.Format(time.DateOnly))
+			}
+		}
+	}
+
+	// Uncategorized too, with the picked days: the hidden ones' amounts are
+	// the selection's.
+	m = s.MonthHiding(p, day("2026-11-01"), day("2026-11-10"), []string{TxFilterNone, "taxi"})
+	if m.Selection.Amount != 0 || len(m.Hidden) != 2 || m.Hidden[0].Amount != 30 || m.Hidden[1].Amount != 0 {
+		t.Errorf("selection = %v, hidden = %+v", m.Selection.Amount, m.Hidden)
+	}
+	if got := m.HideToggled(nil); len(got) != 1 || got[0] != "taxi" {
+		t.Errorf("toggled none = %v", got)
+	}
+	if got := m.HideToggled(&Category{ID: "food"}); len(got) != 3 || len(m.Hide) != 2 {
+		t.Errorf("toggled food = %v (hide %v)", got, m.Hide)
+	}
+}

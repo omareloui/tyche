@@ -145,7 +145,11 @@ func (h Handler) TagDays(w http.ResponseWriter, r *http.Request) (templ.Componen
 	}
 	from, _ := time.Parse(time.DateOnly, q.Get("from"))
 	to, _ := time.Parse(time.DateOnly, q.Get("to"))
-	return views.TagDaysSection(s, s.Month(p, from, to)), nil
+	var hide []string
+	if v := q.Get("hide"); v != "" {
+		hide = strings.Split(v, ",")
+	}
+	return views.TagDaysSection(s, s.MonthHiding(p, from, to, hide)), nil
 }
 
 // tagAnswer answers a tag's action from its details with them again, in the
