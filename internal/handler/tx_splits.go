@@ -86,7 +86,7 @@ func (h Handler) SaveTxSplit(w http.ResponseWriter, r *http.Request) (templ.Comp
 		return nil, resperr.New(http.StatusBadRequest, "Invalid form")
 	}
 	if r.Form.Has("describe") {
-		return h.describeSplit(r, s)
+		return h.describeSplit(w, r, s)
 	}
 
 	known := map[string]bool{}
@@ -140,8 +140,7 @@ func (h Handler) SaveTxSplit(w http.ResponseWriter, r *http.Request) (templ.Comp
 	}
 	l.Info("saved split", zap.Int("people", len(people)))
 
-	s, err = h.repo.GetTxSplit(r.Context(), s.Tx.ID)
-	if err != nil {
+	if s, err = h.syncSplitPaybacks(w, r, s.Tx.ID); err != nil {
 		return nil, err
 	}
 	return h.splitAnswer(r, s, views.TxSplitMsg{})
@@ -175,4 +174,29 @@ func (h Handler) RequestTxSplitPayments(w http.ResponseWriter, r *http.Request) 
 		return nil, err
 	}
 	return h.splitAnswer(r, s, views.TxSplitMsg{Notice: views.SplitRequestedNotice(n)})
+}
+
+// syncSplitPaybacks has the payments already requested of the split saved
+// follow its shares (raised, lowered or dropped, never a new one: that's
+// "Request payments"), re-rendering the list out of band when one changed;
+// it's the split again. Shares adding up to more than the expense leave them
+// as they were.
+func (h Handler) syncSplitPaybacks(w http.ResponseWriter, r *http.Request, txID string) (*models.TxSplit, error) {
+	s, err := h.repo.GetTxSplit(r.Context(), txID)
+	if err != nil {
+		return nil, err
+	}
+	res := s.Compute()
+	n, err := h.repo.SyncSplitPaybacks(r.Context(), s.Tx, res.Others())
+	if errors.Is(err, models.ErrReimbursementExceeds) || n == 0 {
+		return s, nil
+	}
+	if err != nil {
+		logger.FromCtx(r.Context()).Error("syncing split payments", zap.Error(err))
+		return nil, err
+	}
+	if err := h.renderTransactionsListOOB(w, r); err != nil {
+		return nil, err
+	}
+	return h.repo.GetTxSplit(r.Context(), txID)
 }

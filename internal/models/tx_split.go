@@ -84,8 +84,9 @@ type SplitShare struct {
 	// amount when converted).
 	Total float64
 	// Requested is what the expense's reimbursements from them add up to,
-	// Paid the fulfilled ones' (left out for the user).
-	Requested, Paid float64
+	// Paid the fulfilled ones', Pending the scheduled ones' (left out for the
+	// user).
+	Requested, Paid, Pending float64
 }
 
 // Left is what's still to be requested from them.
@@ -94,6 +95,25 @@ func (s *SplitShare) Left() float64 {
 		return 0
 	}
 	return max(s.Total-s.Requested, 0)
+}
+
+// Target is what should be pending from them: their share less what they
+// paid, none for the user.
+func (s *SplitShare) Target() float64 {
+	if s.Person.IsMe() {
+		return 0
+	}
+	return max(s.Total-s.Paid, 0)
+}
+
+// OffTarget tells their pending paybacks don't come to Target: more to
+// request, or pending ones to raise or lower (the share changed).
+func (s *SplitShare) OffTarget() bool {
+	if s.Person.IsMe() {
+		return false
+	}
+	d := s.Target() - s.Pending
+	return d > 0.005 || (d < -0.005 && s.Pending > 0)
 }
 
 // SplitResult is a split bill worked out.
@@ -121,11 +141,12 @@ func (r *SplitResult) Others() []SplitShare {
 	return r.Shares[1:]
 }
 
-// ToRequest are the shares with something left to request.
+// ToRequest are the shares whose pending paybacks don't come to what they
+// owe (OffTarget): nothing requested yet, or the split changed since.
 func (r *SplitResult) ToRequest() []SplitShare {
 	var out []SplitShare
 	for _, s := range r.Others() {
-		if s.Left() > 0.005 {
+		if s.OffTarget() {
 			out = append(out, s)
 		}
 	}
@@ -359,6 +380,8 @@ func (s *TxSplit) Compute() SplitResult {
 			shares[o].Requested += re.Amount
 			if !re.FulfilledAt.IsZero() {
 				shares[o].Paid += re.Amount
+			} else {
+				shares[o].Pending += re.Amount
 			}
 		}
 	}

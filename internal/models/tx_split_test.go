@@ -226,9 +226,13 @@ func TestTxSplitRequested(t *testing.T) {
 	if a.Left() != 0 {
 		t.Errorf("ali left %v, want 0 (requested more than the share)", a.Left())
 	}
+	// Ali's pending 20 comes down to what's left of the share once paid.
+	if a.Pending != 20 || !near(a.Target(), 6.67) || !a.OffTarget() {
+		t.Errorf("ali pending %v target %v, want 20 lowered to 6.67", a.Pending, a.Target())
+	}
 	req := r.ToRequest()
-	if len(req) != 1 || req[0].Person.ID != "sara" || !near(req[0].Left(), 66.67) {
-		t.Errorf("to request = %+v, want sara's 66.67", req)
+	if len(req) != 2 || req[0].Person.ID != "ali" || req[1].Person.ID != "sara" || !near(req[1].Target(), 66.67) {
+		t.Errorf("to request = %+v, want ali's lowered and sara's 66.67", req)
 	}
 	if !near(r.Shares[0].Total, 66.66) {
 		t.Errorf("the user's share = %v, want 66.66", r.Shares[0].Total)

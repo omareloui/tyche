@@ -49,7 +49,7 @@ func (h Handler) splitDescribe(ctx context.Context) (*views.TxSplitDescribe, err
 // people, else created), the items mentioned shared as said, the others
 // left as they were. A sentence that can't be read answers the panel with
 // why, the text kept.
-func (h Handler) describeSplit(r *http.Request, s *models.TxSplit) (templ.Component, error) {
+func (h Handler) describeSplit(w http.ResponseWriter, r *http.Request, s *models.TxSplit) (templ.Component, error) {
 	ctx := r.Context()
 	l := logger.FromCtx(ctx)
 	raw := r.FormValue("describe")
@@ -167,8 +167,7 @@ func (h Handler) describeSplit(r *http.Request, s *models.TxSplit) (templ.Compon
 	}
 	l.Info("described split", zap.Int("items", len(out.Shares)), zap.Int("of", len(in.Lines)), zap.Int("added", len(added)), zap.Int("created", len(created)))
 
-	s, err = h.repo.GetTxSplit(ctx, s.Tx.ID)
-	if err != nil {
+	if s, err = h.syncSplitPaybacks(w, r, s.Tx.ID); err != nil {
 		return nil, err
 	}
 	return h.splitAnswer(r, s, views.TxSplitMsg{Notice: views.SplitDescribedNotice(len(out.Shares), len(in.Lines), added, created)})

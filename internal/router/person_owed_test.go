@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -149,6 +150,31 @@ func TestPersonOwed(t *testing.T) {
 		}
 	})
 
+	t.Run("changing the split changes the payment asked, not a new one", func(t *testing.T) {
+		form := url.Values{"person": {ali.ID}, "share_" + lines[0].ID: {ali.ID + ":1", models.SplitMe + ":2"}}
+		req, _ := http.NewRequest(http.MethodPut, srv.URL+"/transactions/"+bill.ID+"/split", strings.NewReader(form.Encode()))
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", "txd-panel")
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: pair.Access.Encoded})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+		tx, err := repo.GetTransaction(ctx, bill.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 1 pizza (100) + half the service (15), the one payback lowered.
+		if len(tx.Reimbursements) != 1 || tx.Reimbursements[0].Amount != 115 {
+			t.Fatalf("reimbursements = %d, first %v; want one of 115", len(tx.Reimbursements), tx.Reimbursements[0].Amount)
+		}
+	})
+
 	t.Run("mark all paid", func(t *testing.T) {
 		before, err := repo.GetAccount(ctx, bank.ID)
 		if err != nil {
@@ -165,8 +191,8 @@ func TestPersonOwed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if after.Amount-before.Amount != 295 {
-			t.Errorf("bank moved %v, want 295", after.Amount-before.Amount)
+		if after.Amount-before.Amount != 195 {
+			t.Errorf("bank moved %v, want 195", after.Amount-before.Amount)
 		}
 		if res, _ := do(http.MethodPost, "/counterparties/"+shop.ID+"/owed/settle"); res.StatusCode != http.StatusNotFound {
 			t.Errorf("merchant settle status %d, want 404", res.StatusCode)

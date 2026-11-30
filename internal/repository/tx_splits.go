@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"math"
 	"slices"
 	"time"
 
@@ -196,39 +197,90 @@ func (r *Repository) SaveTxSplit(ctx context.Context, txID string, people []stri
 	})
 }
 
-// RequestSplitPayments schedules an income per share (from its person, on
-// day, into the expense's account) for what's left to request of it, each
-// reimbursing the expense: what they owe shows as upcoming until they pay,
-// fulfilling it then. It's the number of incomes created.
+// RequestSplitPayments brings each share's pending paybacks to what they
+// owe (SplitShare.Target): the person's pending payback raised or lowered to
+// it (their others deleted, all of them when nothing's left), else an income
+// scheduled on day from them into the expense's account, reimbursing it. It's
+// how many paybacks were created or changed.
 func (r *Repository) RequestSplitPayments(ctx context.Context, expense *models.Transaction, shares []models.SplitShare, day time.Time) (int, error) {
+	return r.syncSplitPaybacks(ctx, expense, shares, day, true)
+}
+
+// SyncSplitPaybacks is RequestSplitPayments for the shares with a payback
+// already pending only (the split saved): none is created.
+func (r *Repository) SyncSplitPaybacks(ctx context.Context, expense *models.Transaction, shares []models.SplitShare) (int, error) {
+	return r.syncSplitPaybacks(ctx, expense, shares, time.Time{}, false)
+}
+
+func (r *Repository) syncSplitPaybacks(ctx context.Context, expense *models.Transaction, shares []models.SplitShare, day time.Time, create bool) (int, error) {
 	n := 0
 	err := r.transact(ctx, func(qtx *queries.Queries) error {
 		l := logger.FromCtx(ctx)
+		expenseID := sql.NullString{String: expense.ID, Valid: true}
 
-		reimbursed, err := qtx.GetReimbursedTotal(ctx, queries.GetReimbursedTotalParams{
-			ID: sql.NullString{String: expense.ID, Valid: true},
-		})
+		reimbursed, err := qtx.GetReimbursedTotal(ctx, queries.GetReimbursedTotalParams{ID: expenseID})
 		if err != nil {
 			l.Error("querying reimbursed total", zap.Error(err), zap.String("id", expense.ID))
 			return err
 		}
+		rows, err := qtx.GetPendingPaybacksOf(ctx, expenseID)
+		if err != nil {
+			l.Error("querying pending paybacks", zap.Error(err), zap.String("id", expense.ID))
+			return err
+		}
+		pending := map[string][]queries.GetPendingPaybacksOfRow{}
+		for _, row := range rows {
+			if row.CounterpartyID.Valid {
+				pending[row.CounterpartyID.String] = append(pending[row.CounterpartyID.String], row)
+			}
+		}
+
 		cur := &expense.Account.Currency
 		for _, s := range shares {
-			amount := cur.Round(s.Left())
-			if amount <= 0 || s.Person.IsMe() {
+			if s.Person.IsMe() {
 				continue
 			}
-			if reimbursed+amount > expense.Amount+amountEpsilon {
-				return models.ErrReimbursementExceeds
+			target := cur.Round(s.Target())
+			mine := pending[s.Person.ID]
+			if len(mine) == 0 {
+				if !create || target <= 0 {
+					continue
+				}
+				if err := r.scheduleReimbursementWithTxn(ctx, qtx, expense, s.Person.ID, target, day, splitIncomeDescription(expense)); err != nil {
+					return err
+				}
+				reimbursed += target
+				n++
+				continue
 			}
-			reimbursed += amount
 
-			if err := r.scheduleReimbursementWithTxn(ctx, qtx, expense, s.Person.ID, amount, day, splitIncomeDescription(expense)); err != nil {
-				return err
+			current := 0.0
+			for _, p := range mine {
+				current += p.Amount
 			}
+			if math.Abs(target-current) < amountEpsilon {
+				continue
+			}
+			for i, p := range mine {
+				if i == 0 && target > 0 {
+					if err := qtx.SetTransactionAmount(ctx, queries.SetTransactionAmountParams{ID: p.ID, Amount: target}); err != nil {
+						l.Error("changing a payback", zap.Error(err), zap.String("id", p.ID))
+						return err
+					}
+					continue
+				}
+				if err := qtx.DeleteTransaction(ctx, p.ID); err != nil {
+					l.Error("deleting a payback", zap.Error(err), zap.String("id", p.ID))
+					return err
+				}
+			}
+			reimbursed += target - current
 			n++
 		}
-		l.Info("requested split payments", zap.String("transaction_id", expense.ID), zap.Int("count", n))
+		if reimbursed > expense.Amount+amountEpsilon {
+			return models.ErrReimbursementExceeds
+		}
+		l.Info("synced split payments", zap.String("transaction_id", expense.ID), zap.Int("count", n), zap.Bool("create", create))
 		return nil
 	})
 	if err != nil {
