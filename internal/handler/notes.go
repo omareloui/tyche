@@ -73,6 +73,38 @@ func (h Handler) SetTransactionNote(w http.ResponseWriter, r *http.Request) (tem
 	return views.NoteEditor(p), nil
 }
 
+// SetTransactionDescription saves the description alone from the details'
+// title edited in place, answering the details (patched) and the list out of
+// band.
+func (h Handler) SetTransactionDescription(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	tx, err := h.editableTx(r)
+	if err != nil {
+		return nil, err
+	}
+	if !views.TxDescriptionEditable(tx) {
+		return nil, errTxLocked
+	}
+	ctx := r.Context()
+	description := strings.TrimSpace(r.FormValue("description"))
+	if description != tx.Description {
+		l := logger.FromCtx(ctx)
+		if err := h.repo.SetTransactionDescription(ctx, tx.ID, description); err != nil {
+			l.Error("setting transaction description", zap.Error(err), zap.String("id", tx.ID))
+			return nil, err
+		}
+		l.Info("set transaction description", zap.String("id", tx.ID))
+		// The row's title.
+		if err := h.renderTransactionsListOOB(w, r); err != nil {
+			return nil, err
+		}
+	}
+	d, err := h.txDetails(ctx, tx.ID)
+	if err != nil {
+		return nil, err
+	}
+	return views.TxDetailsPanel(d, &getClaims(ctx).DefaultCurrency), nil
+}
+
 func (h Handler) SetRecurrentTxNote(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	rt, err := h.liveRecurrentTx(r)
 	if err != nil {

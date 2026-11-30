@@ -279,3 +279,42 @@ func TestSetRecurrentTxPick(t *testing.T) {
 		t.Error("no scheduled occurrence to check")
 	}
 }
+
+func TestSetTransactionDescription(t *testing.T) {
+	e := newPickEnv(t)
+	tx := e.expense(t, nil)
+	set := func(desc string) *models.Transaction {
+		t.Helper()
+		w, r := e.put("/", url.Values{"description": {desc}}, map[string]string{"id": tx.ID})
+		c, err := e.h.SetTransactionDescription(w, r)
+		if err != nil {
+			t.Fatalf("set description %q: %v", desc, err)
+		}
+		var sb strings.Builder
+		if err := c.Render(e.ctx, &sb); err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.repo.GetTransaction(e.ctx, tx.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Description != "" && !strings.Contains(sb.String(), got.Description) {
+			t.Errorf("details don't show %q", got.Description)
+		}
+		return got
+	}
+
+	if got := set("  Groceries  "); got.Description != "Groceries" {
+		t.Errorf("description = %q, want trimmed Groceries", got.Description)
+	}
+	if got := set("Weekly groceries"); got.Description != "Weekly groceries" {
+		t.Errorf("description = %q, want Weekly groceries", got.Description)
+	}
+	got := set("")
+	if got.Description != "" {
+		t.Errorf("description = %q, want cleared", got.Description)
+	}
+	if !got.NeedsReview {
+		t.Error("editing the description reviewed it")
+	}
+}

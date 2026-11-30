@@ -17,6 +17,15 @@ func (r *Repository) SetTransactionNote(ctx context.Context, id, note string) er
 	return q.SetTransactionNote(ctx, queries.SetTransactionNoteParams{ID: id, Note: note})
 }
 
+// SetTransactionDescription sets the transaction's description alone.
+func (r *Repository) SetTransactionDescription(ctx context.Context, id, description string) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	return q.SetTransactionDescription(ctx, queries.SetTransactionDescriptionParams{ID: id, Description: sql.NullString{String: description, Valid: description != ""}})
+}
+
 // SetRecurrentTxNote sets the recurrent transaction's note, and its scheduled
 // occurrences' but the ones edited on their own.
 func (r *Repository) SetRecurrentTxNote(ctx context.Context, id, note string) error {

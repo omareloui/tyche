@@ -63,7 +63,7 @@ templ TxDetailsPanel(d *models.TxDetails, def *models.Currency) {
 		<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
 			@txTile(tx, &v)
 			<div class="flex-1 min-w-0">
-				<h2 class="text-lg font-bold leading-snug break-words">{ v.title }</h2>
+				@txDetailsTitle(tx, v.title)
 				<p class="text-sm text-zinc-400 truncate">
 					{ txDetailsKind(tx) }
 					if v.subtitle != "" {
@@ -961,6 +961,59 @@ templ goalProgressBar(gl *models.Goal) {
 			style={ fmt.Sprintf("width: %.1f%%", min(100, max(0, pct))) }
 		></div>
 	</div>
+}
+
+// TxDescriptionEditable tells the details' title edits its description: as
+// its form can, but a transfer pair's, whose title is always "Transfer".
+func TxDescriptionEditable(tx *models.Transaction) bool {
+	return TxNoteEditable(tx) && tx.TransferPair == nil
+}
+
+// txDetailsTitle is the details' title, editing the description in place
+// when it can: clicking it turns it into an input saved on Enter or when it
+// loses focus (unchanged, it just closes), Escape dropping the change.
+templ txDetailsTitle(tx *models.Transaction, title string) {
+	if TxDescriptionEditable(tx) {
+		<div x-data="{ editing: false }">
+			<h2
+				x-show="!editing"
+				role="button"
+				tabindex="0"
+				title="Edit the description"
+				@click="editing = true"
+				@keydown.enter.prevent="editing = true"
+				class="-mx-1.5 px-1.5 rounded-lg text-lg font-bold leading-snug break-words cursor-text transition-colors hover:bg-zinc-800/60"
+			>
+				{ title }
+			</h2>
+			<form
+				x-show="editing"
+				x-cloak
+				hx-put={ fmt.Sprintf("/transactions/%s/description", tx.ID) }
+				hx-target="#txd-panel"
+				hx-swap="innerHTML"
+				x-data="{ saving: false, cancel() { $refs.desc.value = $refs.desc.defaultValue; editing = false }, save() { if (this.saving) return; if ($refs.desc.value.trim() === $refs.desc.defaultValue.trim()) { this.cancel() } else { this.saving = true; $el.requestSubmit() } } }"
+				@keydown.escape.stop.prevent="cancel()"
+				@keydown.enter.prevent="save()"
+			>
+				<input
+					x-ref="desc"
+					x-effect="editing && $nextTick(() => { $el.focus(); $el.select() })"
+					type="text"
+					name="description"
+					value={ tx.Description }
+					dir="auto"
+					autocomplete="off"
+					placeholder="Add a description"
+					aria-label="Description"
+					@blur="save()"
+					class="w-full -mx-1.5 px-1.5 rounded-lg bg-zinc-800/50 text-lg font-bold leading-snug text-zinc-100 placeholder:text-zinc-500 placeholder:font-normal outline-none ring-1 ring-zinc-700/50 focus:ring-zinc-500/70"
+				/>
+			</form>
+		</div>
+	} else {
+		<h2 class="text-lg font-bold leading-snug break-words">{ title }</h2>
+	}
 }
 
 // TxNoteEditable tells the details can edit its note: as its form can.

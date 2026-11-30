@@ -99,6 +99,7 @@ func New(h *handler.Handler) Router {
 	mux.Handle("PUT /transactions/{id}/fulfill", handle(h.FulfillTransaction))
 	mux.Handle("PUT /transactions/{id}/reviewed", handle(h.MarkTransactionReviewed))
 	mux.Handle("PUT /transactions/{id}/note", handle(h.SetTransactionNote))
+	mux.Handle("PUT /transactions/{id}/description", handle(h.SetTransactionDescription, middleware.HTMXOnly))
 	mux.Handle("GET /transactions/{id}/pick/{field}", handle(h.TxPicker))
 	mux.Handle("PUT /transactions/{id}/pick/{field}", handle(h.SetTxPick, middleware.HTMXOnly))
 	mux.Handle("DELETE /transactions/{id}/merchant-guess", handle(h.RejectTxMerchantGuess, middleware.HTMXOnly))

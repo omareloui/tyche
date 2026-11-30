@@ -1636,6 +1636,15 @@ WHERE
     )
 GROUP BY cur.id;
 
+-- name: SetTransactionDescription :exec
+-- Sets its description alone (its details' title edited in place); an
+-- occurrence keeps it when its recurrent tx is edited, like the note.
+UPDATE transactions
+SET
+    description = sqlc.arg(description),
+    recurrent_overridden = recurrent_overridden OR recurrent_id IS NOT NULL
+WHERE id = sqlc.arg(id);
+
 -- name: SetTransactionNote :exec
 -- Sets its note alone (its details' quick edit); an occurrence keeps it when
 -- its recurrent tx is edited, like any edit of its own.
