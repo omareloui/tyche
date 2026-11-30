@@ -54,10 +54,13 @@ type SplitLine struct {
 }
 
 // ItemShare is someone sharing an item of a split bill (Person a
-// counterparty id, SplitMe for the user), with their units of it.
+// counterparty id, SplitMe for the user), with their units of it. Rest puts
+// them among the ones sharing equally the units nobody took of an item
+// shared by its units (Units unused); someone can have both.
 type ItemShare struct {
 	Person string
 	Units  float64
+	Rest   bool
 }
 
 // maxSplitUnits is the most units an item is shared by.
@@ -185,9 +188,10 @@ func ParseChargeSplitMode(it *TxItem, v string) ChargeSplitMode {
 }
 
 // units are each head's units of the item (the user first, then the
-// people): 1 each when shared by everyone; by units, the people's (in the
-// split, up to the quantity), the user's the rest; else 1 for each one it's
-// shared with still in the split, the user's alone when none.
+// people): 1 each when shared by everyone; by units, each one's own (in the
+// split, up to the quantity) plus their part of the rest, shared equally
+// between its heads (restHeads); else 1 for each one it's shared with still
+// in the split, the user's alone when none.
 func (s *TxSplit) units(it *TxItem, at map[string]int, heads int) []float64 {
 	u := make([]float64, heads)
 	if it.SharedByAll {
@@ -197,19 +201,19 @@ func (s *TxSplit) units(it *TxItem, at map[string]int, heads int) []float64 {
 		return u
 	}
 	if ItemByUnits(it) {
-		left := it.Quantity
-		for _, sh := range it.SharedWith {
-			if i, ok := at[sh.Person]; ok && i > 0 && sh.Units > 0 {
-				n := min(math.Trunc(sh.Units), left)
-				u[i] += n
-				left -= n
-			}
+		own, left := ownUnits(it, at, heads)
+		copy(u, own)
+		rest := restHeads(it, at)
+		for _, i := range rest {
+			u[i] += left / float64(len(rest))
 		}
-		u[0] = left
 		return u
 	}
 	found := false
 	for _, sh := range it.SharedWith {
+		if sh.Rest {
+			continue
+		}
 		if i, ok := at[sh.Person]; ok {
 			u[i] = 1
 			found = true
@@ -219,6 +223,37 @@ func (s *TxSplit) units(it *TxItem, at map[string]int, heads int) []float64 {
 		u[0] = 1
 	}
 	return u
+}
+
+// ownUnits are each head's own units of an item shared by its units (in the
+// split, whole, up to the quantity in order) and the units left.
+func ownUnits(it *TxItem, at map[string]int, heads int) ([]float64, float64) {
+	u := make([]float64, heads)
+	left := it.Quantity
+	for _, sh := range it.SharedWith {
+		if i, ok := at[sh.Person]; ok && !sh.Rest && sh.Units > 0 {
+			n := min(math.Trunc(sh.Units), left)
+			u[i] += n
+			left -= n
+		}
+	}
+	return u, left
+}
+
+// restHeads are the heads sharing the units of an item nobody took: its
+// rest rows still in the split, the user alone when none.
+func restHeads(it *TxItem, at map[string]int) []int {
+	var out []int
+	for _, sh := range it.SharedWith {
+		if i, ok := at[sh.Person]; ok && sh.Rest && !slices.Contains(out, i) {
+			out = append(out, i)
+		}
+	}
+	if len(out) == 0 {
+		return []int{0}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Compute works out everyone's share: each item split among who shares it,
@@ -342,7 +377,7 @@ func (s *TxSplit) chargePayers(it *TxItem, at map[string]int, heads int) []bool 
 	found := false
 	if !it.SharedByAll {
 		for _, sh := range it.SharedWith {
-			if i, ok := at[sh.Person]; ok {
+			if i, ok := at[sh.Person]; ok && !sh.Rest {
 				p[i] = true
 				found = true
 			}
@@ -375,21 +410,37 @@ func (s *TxSplit) ItemShares(it *TxItem) []string {
 	at := s.heads()
 	var ids []string
 	for _, sh := range it.SharedWith {
-		if _, ok := at[sh.Person]; ok && !slices.Contains(ids, sh.Person) {
+		if _, ok := at[sh.Person]; ok && !sh.Rest && !slices.Contains(ids, sh.Person) {
 			ids = append(ids, sh.Person)
 		}
 	}
 	return ids
 }
 
-// ItemUnits are each one's units of an item shared by units, by id (SplitMe
-// the user's, the ones nobody took).
-func (s *TxSplit) ItemUnits(it *TxItem) map[string]int {
+// ItemUnits are each one's own units of an item shared by units, by id
+// (SplitMe the user's), and how many nobody took.
+func (s *TxSplit) ItemUnits(it *TxItem) (map[string]int, int) {
+	own, left := ownUnits(it, s.heads(), len(s.People)+1)
 	out := map[string]int{}
-	for i, n := range s.units(&TxItem{Kind: it.Kind, Quantity: it.Quantity, SharedWith: it.SharedWith}, s.heads(), len(s.People)+1) {
+	for i, n := range own {
 		out[s.headID(i)] = int(n)
 	}
-	return out
+	return out, int(left)
+}
+
+// ItemRest is who shares the units of an item nobody took, for its chips:
+// SplitEveryone when everyone does, else their ids (SplitMe alone when
+// none was picked).
+func (s *TxSplit) ItemRest(it *TxItem) []string {
+	heads := restHeads(it, s.heads())
+	if len(heads) == len(s.People)+1 {
+		return []string{SplitEveryone}
+	}
+	ids := make([]string, len(heads))
+	for i, h := range heads {
+		ids[i] = s.headID(h)
+	}
+	return ids
 }
 
 func (s *TxSplit) heads() map[string]int {
@@ -416,12 +467,32 @@ type SplitItemShare struct {
 // ParseSplitItemShare reads an item's share values (SplitEveryone, SplitMe
 // or counterparty ids, with ":<units>" when by units), keeping only the
 // people in the split. Everyone wins over the rest. Shared by its units (qty
-// > 0, ItemByUnits), the people's units are kept up to qty, the user having
-// the rest; else the user picked alone counts as nobody (kept to show it).
-func ParseSplitItemShare(values []string, people []string, qty float64) SplitItemShare {
+// > 0, ItemByUnits), each one's units are kept up to qty and rest (the same
+// ids, SplitEveryone for all) are who share the units nobody took (none:
+// the user); else the user picked alone counts as nobody (kept to show it).
+func ParseSplitItemShare(values, rest, people []string, qty float64) SplitItemShare {
 	if slices.Contains(values, SplitEveryone) {
 		return SplitItemShare{All: true}
 	}
+	sh := parseSplitItemShare(values, people, qty)
+	if qty <= 0 {
+		return sh
+	}
+	heads := append([]string{SplitMe}, people...)
+	if !slices.Contains(rest, SplitEveryone) {
+		heads = slices.DeleteFunc(heads, func(id string) bool { return !slices.Contains(rest, id) })
+	}
+	// The user alone is the default: nothing to keep.
+	if len(heads) == 1 && heads[0] == SplitMe {
+		return sh
+	}
+	for _, id := range heads {
+		sh.With = append(sh.With, ItemShare{Person: id, Rest: true})
+	}
+	return sh
+}
+
+func parseSplitItemShare(values []string, people []string, qty float64) SplitItemShare {
 	var with []ItemShare
 	left := qty
 	for _, v := range values {
@@ -435,7 +506,7 @@ func ParseSplitItemShare(values []string, people []string, qty float64) SplitIte
 			continue
 		}
 		units, err := strconv.Atoi(n)
-		if id == SplitMe || !hasUnits || err != nil || units <= 0 || left <= 0 {
+		if !hasUnits || err != nil || units <= 0 || left <= 0 {
 			continue
 		}
 		u := min(float64(units), left)

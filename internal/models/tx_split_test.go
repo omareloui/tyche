@@ -89,7 +89,7 @@ func TestTxSplitCompute(t *testing.T) {
 			items: []TxItem{
 				{Name: "Steak", Total: 300, SharedWith: with("ali")},
 				{Name: "Salad", Total: 100, SharedWith: with("sara")},
-				{Kind: TxItemTip, Total: 30, SplitMode: ChargeSplitEqually, SharedWith: []ItemShare{{SplitMe, 1}}},
+				{Kind: TxItemTip, Total: 30, SplitMode: ChargeSplitEqually, SharedWith: []ItemShare{{Person: SplitMe, Units: 1}}},
 				{Kind: TxItemDelivery, Total: 40, SharedWith: with("ali", "sara")},
 			},
 			people: []SplitPerson{ali, sara},
@@ -110,7 +110,7 @@ func TestTxSplitCompute(t *testing.T) {
 			items: []TxItem{
 				{Name: "Steak", Total: 300, SharedWith: with("ali")},
 				{Name: "Salad", Total: 100},
-				{Kind: TxItemVAT, Rate: ptr(10), Total: 40, SharedWith: []ItemShare{{SplitMe, 1}}},
+				{Kind: TxItemVAT, Rate: ptr(10), Total: 40, SharedWith: []ItemShare{{Person: SplitMe, Units: 1}}},
 			},
 			people: []SplitPerson{ali},
 			want:   map[string]float64{SplitMe: 110, "ali": 330},
@@ -133,13 +133,38 @@ func TestTxSplitCompute(t *testing.T) {
 		},
 		{
 			name:   "an item with a quantity is shared by its units, the rest the user's",
-			items:  []TxItem{{Name: "Burger", Quantity: 3, UnitPrice: 100, Total: 300, SharedWith: []ItemShare{{"ali", 1}, {"sara", 1}}}},
+			items:  []TxItem{{Name: "Burger", Quantity: 3, UnitPrice: 100, Total: 300, SharedWith: []ItemShare{{Person: "ali", Units: 1}, {Person: "sara", Units: 1}}}},
 			people: []SplitPerson{ali, sara},
 			want:   map[string]float64{SplitMe: 100, "ali": 100, "sara": 100},
 		},
 		{
+			name: "the units nobody took shared by the ones picked",
+			// 5 burgers: Ali 1, Sara 1, the other 3 by the user and Ali.
+			items: []TxItem{{Name: "Burger", Quantity: 5, UnitPrice: 100, Total: 500, SharedWith: []ItemShare{
+				{Person: "ali", Units: 1}, {Person: "sara", Units: 1}, {Person: SplitMe, Rest: true}, {Person: "ali", Rest: true},
+			}}},
+			people: []SplitPerson{ali, sara},
+			want:   map[string]float64{SplitMe: 150, "ali": 250, "sara": 100},
+		},
+		{
+			name: "the user's own units plus the rest by everyone",
+			items: []TxItem{{Name: "Beer", Quantity: 6, UnitPrice: 10, Total: 60, SharedWith: []ItemShare{
+				{Person: SplitMe, Units: 3}, {Person: SplitMe, Rest: true}, {Person: "ali", Rest: true}, {Person: "sara", Rest: true},
+			}}},
+			people: []SplitPerson{ali, sara},
+			want:   map[string]float64{SplitMe: 40, "ali": 10, "sara": 10},
+		},
+		{
+			name: "the rest picked for people no longer in the split is the user's",
+			items: []TxItem{{Name: "Beer", Quantity: 4, UnitPrice: 10, Total: 40, SharedWith: []ItemShare{
+				{Person: "ali", Units: 1}, {Person: "gone", Rest: true},
+			}}},
+			people: []SplitPerson{ali},
+			want:   map[string]float64{SplitMe: 30, "ali": 10},
+		},
+		{
 			name:   "units past the quantity are dropped",
-			items:  []TxItem{{Name: "Beer", Quantity: 4, UnitPrice: 50, Total: 200, SharedWith: []ItemShare{{"ali", 3}, {"sara", 2}}}},
+			items:  []TxItem{{Name: "Beer", Quantity: 4, UnitPrice: 50, Total: 200, SharedWith: []ItemShare{{Person: "ali", Units: 3}, {Person: "sara", Units: 2}}}},
 			people: []SplitPerson{ali, sara},
 			want:   map[string]float64{SplitMe: 0, "ali": 150, "sara": 50},
 		},
@@ -215,21 +240,27 @@ func TestParseSplitItemShare(t *testing.T) {
 	tests := []struct {
 		name   string
 		values []string
+		rest   []string
 		qty    float64
 		want   SplitItemShare
 	}{
-		{"nobody is the user's", nil, 0, SplitItemShare{}},
-		{"the user alone is kept, as picked", []string{SplitMe}, 0, SplitItemShare{With: with(SplitMe)}},
-		{"everyone wins", []string{"ali", SplitEveryone}, 0, SplitItemShare{All: true}},
-		{"people not in the split are dropped", []string{"ali", "bob", "ali"}, 0, SplitItemShare{With: with("ali")}},
-		{"the user with others", []string{SplitMe, "sara"}, 0, SplitItemShare{With: with(SplitMe, "sara")}},
-		{"units up to the quantity", []string{"ali:2", "sara:3", SplitMe + ":1"}, 3, SplitItemShare{With: []ItemShare{{"ali", 2}, {"sara", 1}}}},
-		{"no units, no share", []string{"ali:0", "sara", "bob:1"}, 3, SplitItemShare{}},
-		{"everyone by units too", []string{"ali:1", SplitEveryone}, 3, SplitItemShare{All: true}},
+		{"nobody is the user's", nil, nil, 0, SplitItemShare{}},
+		{"the user alone is kept, as picked", []string{SplitMe}, nil, 0, SplitItemShare{With: with(SplitMe)}},
+		{"everyone wins", []string{"ali", SplitEveryone}, nil, 0, SplitItemShare{All: true}},
+		{"people not in the split are dropped", []string{"ali", "bob", "ali"}, nil, 0, SplitItemShare{With: with("ali")}},
+		{"the user with others", []string{SplitMe, "sara"}, nil, 0, SplitItemShare{With: with(SplitMe, "sara")}},
+		{"units up to the quantity", []string{"ali:2", "sara:3", SplitMe + ":1"}, nil, 3, SplitItemShare{With: []ItemShare{{Person: "ali", Units: 2}, {Person: "sara", Units: 1}}}},
+		{"no units, no share", []string{"ali:0", "sara", "bob:1"}, nil, 3, SplitItemShare{}},
+		{"everyone by units too", []string{"ali:1", SplitEveryone}, nil, 3, SplitItemShare{All: true}},
+		{"the user's own units", []string{SplitMe + ":2", "ali:1"}, nil, 5, SplitItemShare{With: []ItemShare{{Person: SplitMe, Units: 2}, {Person: "ali", Units: 1}}}},
+		{"the rest picked", []string{"ali:1"}, []string{"", SplitMe, "sara", "bob"}, 5, SplitItemShare{With: []ItemShare{{Person: "ali", Units: 1}, {Person: SplitMe, Rest: true}, {Person: "sara", Rest: true}}}},
+		{"the rest by everyone", nil, []string{SplitEveryone}, 5, SplitItemShare{With: []ItemShare{{Person: SplitMe, Rest: true}, {Person: "ali", Rest: true}, {Person: "sara", Rest: true}}}},
+		{"the rest the user's alone is the default", nil, []string{"", SplitMe}, 5, SplitItemShare{}},
+		{"no rest without units", []string{"ali"}, []string{"sara"}, 0, SplitItemShare{With: with("ali")}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ParseSplitItemShare(tt.values, people, tt.qty)
+			got := ParseSplitItemShare(tt.values, tt.rest, people, tt.qty)
 			if got.All != tt.want.All || !slices.Equal(got.With, tt.want.With) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}

@@ -121,7 +121,7 @@ func (h Handler) SaveTxSplit(w http.ResponseWriter, r *http.Request) (templ.Comp
 			charges[it.ID] = models.ParseChargeSplitMode(&it, r.FormValue("charge_"+it.ID))
 			// Who it's split between when equally; kept when not sent (by share).
 			if r.Form.Has("share_" + it.ID) {
-				shares[it.ID] = models.ParseSplitItemShare(r.Form["share_"+it.ID], people, 0)
+				shares[it.ID] = models.ParseSplitItemShare(r.Form["share_"+it.ID], nil, people, 0)
 			} else {
 				shares[it.ID] = models.SplitItemShare{With: it.SharedWith}
 			}
@@ -131,7 +131,7 @@ func (h Handler) SaveTxSplit(w http.ResponseWriter, r *http.Request) (templ.Comp
 		if models.ItemByUnits(&it) {
 			qty = it.Quantity
 		}
-		shares[it.ID] = models.ParseSplitItemShare(r.Form["share_"+it.ID], people, qty)
+		shares[it.ID] = models.ParseSplitItemShare(r.Form["share_"+it.ID], r.Form["rest_"+it.ID], people, qty)
 	}
 
 	if err := h.repo.SaveTxSplit(r.Context(), s.Tx.ID, people, shares, charges); err != nil {

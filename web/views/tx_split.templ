@@ -352,11 +352,12 @@ templ splitItem(s *models.TxSplit, it *models.TxItem, cur *models.Currency) {
 }
 
 // splitItemUnits shares an item with a quantity by its units: how many each
-// one had (splitUnits in transactions.js), the ones nobody took the user's,
-// or everyone's.
+// one had, the user too (splitUnits in transactions.js), then the ones
+// nobody took shared equally between the ones picked (rest_<id>, the user
+// when none), or the whole of it by everyone.
 templ splitItemUnits(s *models.TxSplit, it *models.TxItem, cur *models.Currency) {
 	{{ name := "share_" + it.ID }}
-	{{ units := s.ItemUnits(it) }}
+	{{ units, left := s.ItemUnits(it) }}
 	{{ qty := int(it.Quantity) }}
 	<div class="flex flex-wrap gap-1.5">
 		@splitChip(name, models.SplitEveryone, "Everyone", it.SharedByAll)
@@ -364,16 +365,43 @@ templ splitItemUnits(s *models.TxSplit, it *models.TxItem, cur *models.Currency)
 	if it.SharedByAll {
 		<p class="text-xs text-zinc-500 tabular-nums">{ fmt.Sprintf("%s each", cur.Format(cur.Round(it.Total/float64(len(s.People)+1)))) }</p>
 	} else {
-		<ul x-data={ fmt.Sprintf("splitUnits(%d)", qty) } class="grid gap-1" aria-label={ "How many " + it.Label() + " each had" }>
-			for _, p := range s.People {
-				@splitUnitsRow(name, p.ID, p.Name, units[p.ID], units[models.SplitMe] > 0)
-			}
-			<li class="flex items-center justify-between gap-3 text-sm">
-				<span class="text-zinc-400">You</span>
-				<span class="w-[6.5rem] text-center tabular-nums text-zinc-300" data-mine>{ strconv.Itoa(units[models.SplitMe]) }</span>
-			</li>
-		</ul>
+		<div x-data={ fmt.Sprintf("splitUnits(%d)", qty) } class="grid gap-2">
+			<ul class="grid gap-1" aria-label={ "How many " + it.Label() + " each had" }>
+				@splitUnitsRow(name, models.SplitMe, "You", units[models.SplitMe], left > 0)
+				for _, p := range s.People {
+					@splitUnitsRow(name, p.ID, p.Name, units[p.ID], left > 0)
+				}
+			</ul>
+			@splitItemRest(s, it, left)
+		</div>
 	}
+}
+
+// splitItemRest is who shares the units of an item nobody took (rest_<id>):
+// sent even with no chip picked (then the user's).
+templ splitItemRest(s *models.TxSplit, it *models.TxItem, left int) {
+	{{ name := "rest_" + it.ID }}
+	{{ picked := s.ItemRest(it) }}
+	{{ n := len(picked) }}
+	if picked[0] == models.SplitEveryone {
+		{{ n = len(s.People) + 1 }}
+	}
+	<div class={ "grid gap-1.5", templ.KV("hidden", left == 0) } data-rest-group>
+		<p class="text-sm text-zinc-400">
+			The other <span class="tabular-nums text-zinc-300" data-rest>{ strconv.Itoa(left) }</span>, shared by
+		</p>
+		<input type="hidden" name={ name } value=""/>
+		<div x-data="splitChips" @change="pick($event)" class="flex flex-wrap gap-1.5" role="group" aria-label={ "Who shares the other " + it.Label() }>
+			@splitChip(name, models.SplitEveryone, "Everyone", slices.Contains(picked, models.SplitEveryone))
+			@splitChip(name, models.SplitMe, "You", slices.Contains(picked, models.SplitMe))
+			for _, p := range s.People {
+				@splitChip(name, p.ID, p.Name, slices.Contains(picked, p.ID))
+			}
+		</div>
+		if n > 1 && left > 0 {
+			<p class="text-xs text-zinc-500 tabular-nums">{ fmt.Sprintf("%s units each", strconv.FormatFloat(float64(left)/float64(n), 'f', -1, 64)) }</p>
+		}
+	</div>
 }
 
 // splitUnitsRow is someone's units of an item, a stepper sending

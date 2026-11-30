@@ -185,8 +185,9 @@ func TestDescribeSplit(t *testing.T) {
 		if got := item(s, burger).SharedWith; len(got) != 1 || got[0].Person != ahmed.ID {
 			t.Errorf("burger shared with %v", got)
 		}
-		if got := s.ItemUnits(ptr(item(s, pizza))); got[sara.ID] != 1 || got[models.SplitMe] != 1 {
-			t.Errorf("pizza units = %v", got)
+		// The unit nobody took is the user's (the rest, shared by nobody else).
+		if got, left := s.ItemUnits(ptr(item(s, pizza))); got[sara.ID] != 1 || left != 1 {
+			t.Errorf("pizza units = %v, %d left", got, left)
 		}
 		if !item(s, soda).SharedByAll {
 			t.Error("soda isn't everyone's")

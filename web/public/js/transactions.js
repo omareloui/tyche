@@ -1528,9 +1528,10 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  // splitUnits are how many of an item's qty units each one had
-  // (views.splitItemUnits): a step changes someone's, within what's left
-  // (the user's), and saves the split.
+  // splitUnits are how many of an item's qty units each one had, the user
+  // too (views.splitItemUnits): a step changes someone's, within what nobody
+  // took yet (the rest, shared by the ones picked under it), and saves the
+  // split.
   Alpine.data("splitUnits", (qty) => ({
     inputs() {
       return [...this.$root.querySelectorAll("input[data-id]")];
@@ -1538,23 +1539,24 @@ document.addEventListener("alpine:init", () => {
     count(input) {
       return Number(input.value.split(":")[1]) || 0;
     },
-    mine() {
+    rest() {
       return qty - this.inputs().reduce((sum, i) => sum + this.count(i), 0);
     },
     step(btn, d) {
       const input = btn.closest("[data-units]").querySelector("input[data-id]");
       const n = this.count(input) + d;
-      if (n < 0 || (d > 0 && this.mine() <= 0)) return;
+      if (n < 0 || (d > 0 && this.rest() <= 0)) return;
       input.value = `${input.dataset.id}:${n}`;
       btn.closest("[data-units]").querySelector("[data-count]").textContent = n;
       this.refresh();
       input.dispatchEvent(new Event("change", { bubbles: true }));
     },
     // refresh dims the steps that can't be taken: − at 0, + with nothing
-    // left (before the answer re-renders them).
+    // left, and shows the rest (before the answer re-renders them).
     refresh() {
-      const left = this.mine();
-      this.$root.querySelector("[data-mine]").textContent = left;
+      const left = this.rest();
+      this.$root.querySelector("[data-rest]").textContent = left;
+      this.$root.querySelector("[data-rest-group]").classList.toggle("hidden", left <= 0);
       for (const row of this.$root.querySelectorAll("[data-units]")) {
         const n = this.count(row.querySelector("input[data-id]"));
         row.querySelector("[data-step='-1']").disabled = n <= 0;

@@ -26,7 +26,7 @@ func itemSharesOf(ctx context.Context, q *queries.Queries, txID string) (map[str
 		if row.CounterpartyID.Valid {
 			id = row.CounterpartyID.String
 		}
-		shares[row.ItemID] = append(shares[row.ItemID], models.ItemShare{Person: id, Units: row.Units})
+		shares[row.ItemID] = append(shares[row.ItemID], models.ItemShare{Person: id, Units: row.Units, Rest: row.Rest})
 	}
 	return shares, nil
 }
@@ -76,6 +76,7 @@ func createItemSharesWithTxn(ctx context.Context, qtx *queries.Queries, itemID s
 			ItemID:         itemID,
 			CounterpartyID: sql.NullString{String: sh.Person, Valid: sh.Person != models.SplitMe},
 			Units:          sh.Units,
+			Rest:           sh.Rest,
 		}); err != nil {
 			logger.FromCtx(ctx).Error("creating item share", zap.Error(err), zap.String("item_id", itemID))
 			return err

@@ -102,6 +102,10 @@ func TestSplitFollowsCounterparties(t *testing.T) {
 	if err := replaceItemsWithTxn(ctx, q, itemOwner{txID: "tx"}, []models.TxItem{
 		{ID: "a", Name: "A", Quantity: 3, Total: 30, SharedWith: []models.ItemShare{{Person: "ali", Units: 1}, {Person: "sara", Units: 2}}},
 		{ID: "b", Name: "B", Total: 10, SharedWith: []models.ItemShare{{Person: "sara", Units: 1}}},
+		// Both share the rest of c, Sara has units too.
+		{ID: "c", Name: "C", Quantity: 5, Total: 50, SharedWith: []models.ItemShare{
+			{Person: "sara", Units: 2}, {Person: "ali", Rest: true}, {Person: "sara", Rest: true}, {Person: models.SplitMe, Rest: true},
+		}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -140,5 +144,10 @@ func TestSplitFollowsCounterparties(t *testing.T) {
 	// Ali takes Sara's units of a too.
 	if !slices.Equal(shares["a"], []models.ItemShare{{Person: "ali", Units: 3}}) || !slices.Equal(shares["b"], []models.ItemShare{{Person: "ali", Units: 1}}) {
 		t.Errorf("shares = %v, want ali's 3 units of a and b", shares)
+	}
+	// Sara's units of c are Ali's, the rest still shared once by each.
+	c := shares["c"]
+	if len(c) != 3 || !slices.Contains(c, models.ItemShare{Person: "ali", Units: 2}) || !slices.Contains(c, models.ItemShare{Person: "ali", Rest: true}) || !slices.Contains(c, models.ItemShare{Person: models.SplitMe, Rest: true}) {
+		t.Errorf("c shared %v, want ali's 2 units, the rest by ali and the user", c)
 	}
 }
