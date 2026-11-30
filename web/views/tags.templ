@@ -279,14 +279,16 @@ templ tagCard(s *models.TagSummary) {
 			data-archived
 		}
 		data-details={ tagDetailsURL(t.ID) }
-		class="grid"
+		x-data={ tagCardData }
+		:class="openMenu && 'z-30'"
+		class="relative grid"
 	>
-	<button
-		type="button"
+	<div
+		tabindex="0"
 		data-list-row
-		hx-get={ tagDetailsURL(t.ID) }
-		hx-target={ "#" + components.DrawerSlot }
-		hx-swap="innerHTML"
+		@click="openDetails($event, $el)"
+		@keydown.enter.self="openDetails($event, $el)"
+		aria-label={ t.Name + " details" }
 		class="text-left cursor-pointer rounded-3xl transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--accent)"
 	>
 		@components.GlassCard("grid gap-4 p-5") {
@@ -315,6 +317,7 @@ templ tagCard(s *models.TagSummary) {
 						Auto
 					</span>
 				}
+				@components.EntryMenuAnchored("openMenu", "Tag actions", tagMenuItems(t))
 			</div>
 			<div>
 				<p class="text-xs text-zinc-500">Spent</p>
@@ -342,8 +345,55 @@ templ tagCard(s *models.TagSummary) {
 				</div>
 			}
 		}
-	</button>
 	</div>
+	</div>
+}
+
+// tagCardData opens the card's details on a click on it, unless on one of its
+// controls or selecting its text, like a goal's card.
+const tagCardData = `{
+	openMenu: false,
+	openDetails(e, card) {
+		if (e.target !== card && e.target.closest('button, a, input, label, [role=group], [role=menu]')) return
+		if (getSelection()?.toString()) return
+		htmx.ajax('GET', card.closest('[data-details]').dataset.details, {target: '#drawer', swap: 'innerHTML'})
+	},
+}`
+
+// tagMenuItems are the tag card's actions, like its details' ones.
+func tagMenuItems(t *models.Tag) []templ.Component {
+	items := []templ.Component{
+		components.EntryMenuDrawerItem("Details", tagDetailsURL(t.ID),
+			components.WithEntryMenuItemIcon(icons.Eye("16")), components.WithEntryMenuItemShortcut("↵")),
+		listSelectMenuItem(),
+		components.EntryMenuItem("Transactions", templ.Attributes{"@click": fmt.Sprintf("location.href = %q", TagTxsURL(t.ID))},
+			components.WithEntryMenuItemIcon(icons.Receipt("16"))),
+	}
+	if t.IsTrip() && !t.IsArchived() {
+		items = append(items, components.EntryMenuDrawerItem("Tag everything in its days", fmt.Sprintf("/tags/%s/range", t.ID),
+			components.WithEntryMenuItemIcon(icons.Calendar("16"))))
+	}
+	archive := "Archive"
+	if t.IsArchived() {
+		archive = "Unarchive"
+	}
+	return append(items,
+		components.EntryMenuSeparator(),
+		components.EntryMenuEditItem(fmt.Sprintf("/tags/%s/edit", t.ID), components.WithEntryMenuItemShortcut("E")),
+		components.EntryMenuItem(archive, templ.Attributes{
+			"hx-put":  fmt.Sprintf("/tags/%s/archive?archived=%t&from=card", t.ID, !t.IsArchived()),
+			"hx-swap": "none",
+		}, components.WithEntryMenuItemIcon(icons.Archive("16")), components.WithEntryMenuItemShortcut("A")),
+		components.EntryMenuSeparator(),
+		components.EntryMenuItem("Delete", templ.Attributes{
+			"hx-delete": fmt.Sprintf("/tags/%s", t.ID),
+			"hx-swap":   "none",
+		},
+			components.WithEntryMenuItemConfirmMessage(fmt.Sprintf("Delete %q? Its transactions stay, untagged.", t.Name)),
+			components.WithEntryMenuItemIcon(icons.Trash("16")),
+			components.WithEntryMenuItemDanger(),
+			components.WithEntryMenuItemShortcut("Del")),
+	)
 }
 
 func pctOf(part, whole float64) float64 {

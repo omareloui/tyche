@@ -337,6 +337,12 @@ func (h Handler) ArchiveTag(w http.ResponseWriter, r *http.Request) (templ.Compo
 	if err := h.repo.SetTagArchived(r.Context(), t.ID, r.URL.Query().Get("archived") == "true"); err != nil {
 		return nil, err
 	}
+	if r.URL.Query().Get("from") == "card" {
+		// From the card's menu: only the list re-rendered.
+		w.Header().Set("HX-Reswap", "none")
+		addHXTrigger(w, views.TagsChangedEvent)
+		return templ.NopComponent, nil
+	}
 	return h.tagAnswer(w, r, t.ID)
 }
 
