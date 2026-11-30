@@ -60,8 +60,13 @@ templ head(pageTitle string) {
 	<!--
 		htmx 1.x sends a DELETE's parameters in its body, which Go's ParseForm
 		ignores: send them in the url like GET (htmx 2's default).
+		Not settling style: a swapped element with the id of one already there
+		(a boosted navigation between two pages with #sel-bar, an outerHTML
+		swap) first takes the old one's style, then gets its own back after
+		Alpine started on it, dropping the display: none x-show set (the
+		empty selection bar showing).
 	-->
-	<meta name="htmx-config" content='{"methodsThatUseUrlParams":["get","delete"]}'/>
+	<meta name="htmx-config" content='{"methodsThatUseUrlParams":["get","delete"],"attributesToSettle":["class","width","height"]}'/>
 	<script src="/js/vendor/htmx.lib.js"></script>
 	<!--
 		Every page loads every script: the navbar's hx-boost swaps only
