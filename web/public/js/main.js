@@ -1039,13 +1039,11 @@ document.addEventListener("alpine:init", () => {
       try {
         this.debt = localStorage.getItem("cpOwedDebt") === "1";
       } catch {}
-    },
-
-    toggleDebt() {
-      this.debt = !this.debt;
-      try {
-        localStorage.setItem("cpOwedDebt", this.debt ? "1" : "0");
-      } catch {}
+      this.$watch("debt", (on) => {
+        try {
+          localStorage.setItem("cpOwedDebt", on ? "1" : "0");
+        } catch {}
+      });
     },
 
     text() {

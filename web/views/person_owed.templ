@@ -5,6 +5,7 @@ import (
 
 	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
 	"github.com/omareloui/tyche/web/views/icons"
 )
 
@@ -25,7 +26,10 @@ templ PersonOwedSection(o *models.PersonOwed) {
 						<div class="min-w-0">
 							<p class="text-xs text-zinc-500">
 								if len(o.Pending) == 0 {
-									Nothing left to pay back
+									<span x-show="!debt">Nothing left to pay back</span>
+									if len(o.Debts) > 0 {
+										<span x-show="debt" x-cloak>On their debt account</span>
+									}
 								} else {
 									{ personOwedBillsCount(len(o.Pending)) } to pay back
 								}
@@ -38,19 +42,9 @@ templ PersonOwedSection(o *models.PersonOwed) {
 						@icons.Receipt("22", &templ.Attributes{"class": "shrink-0 text-zinc-600"})
 					</div>
 					if len(o.Debts) > 0 {
-						<label class="flex items-center justify-between gap-3 text-sm text-zinc-300 cursor-pointer">
-							Include their debt account
-							<button
-								type="button"
-								role="switch"
-								:aria-checked="debt"
-								@click="toggleDebt()"
-								class="relative inline-flex shrink-0 h-6 w-10 rounded-full transition-colors cursor-pointer"
-								:class="debt ? 'bg-emerald-500' : 'bg-zinc-700'"
-							>
-								<span class="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform" :class="debt && 'translate-x-4'"></span>
-							</button>
-						</label>
+						<div class="text-sm">
+							@form.ToggleColor("var(--color-emerald-500)", "Include their debt account", "owed_debt", o.Person.ID, nil, form.FDInput{}, templ.Attributes{"x-model": "debt"})
+						</div>
 					}
 				</div>
 				if len(o.Pending) > 0 {

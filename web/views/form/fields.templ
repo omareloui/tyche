@@ -46,9 +46,21 @@ templ SegmentedRadio(label, name, id string, options []RadioOption, data FDInput
 	</fieldset>
 }
 
-// Toggle is a checkbox drawn as a switch.
+// Toggle is a checkbox drawn as a switch, in the accent color when on.
 templ Toggle(label, name, id string, icon templ.Component, data FDInput, inputAttrs templ.Attributes) {
-	<label for={ join(name, id) } class="flex items-center justify-between gap-4 cursor-pointer select-none">
+	@ToggleColor("", label, name, id, icon, data, inputAttrs)
+}
+
+// ToggleColor is Toggle in color when on (a CSS color, e.g.
+// "var(--color-emerald-500)"; empty = the accent).
+templ ToggleColor(color, label, name, id string, icon templ.Component, data FDInput, inputAttrs templ.Attributes) {
+	<label
+		for={ join(name, id) }
+		class="flex items-center justify-between gap-4 cursor-pointer select-none"
+		if color != "" {
+			style={ "--accent: " + color }
+		}
+	>
 		<span class="inline-flex items-center gap-2 text-zinc-300">
 			if icon != nil {
 				@icon
