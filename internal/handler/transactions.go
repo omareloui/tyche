@@ -16,6 +16,7 @@ import (
 	"github.com/omareloui/tyche/internal/idgen"
 	"github.com/omareloui/tyche/internal/logger"
 	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/internal/tzctx"
 	"github.com/omareloui/tyche/internal/resperr"
 	"github.com/omareloui/tyche/internal/slicesutils"
 	"github.com/omareloui/tyche/web/views"
@@ -148,8 +149,14 @@ func (h Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) (temp
 	}
 	tx.ID = idgen.New()
 
-	if !tx.ScheduledTo.After(h.userToday(r.Context())) {
+	// Fulfilled when not ahead, at the time picked (never past now).
+	timeAhead := false
+	if !models.DayOf(tx.ScheduledTo).After(h.userToday(r.Context())) {
 		tx.FulfilledAt = time.Now()
+		if models.HasTimeOfDay(tx.ScheduledTo) {
+			timeAhead = tx.ScheduledTo.After(tx.FulfilledAt)
+			tx.FulfilledAt = tx.ScheduledTo
+		}
 	}
 	// Past data: recorded without moving the balance.
 	tx.Historical = r.FormValue("historical") != ""
@@ -196,6 +203,14 @@ func (h Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) (temp
 			l.Error("sanitizing recurrent transaction", zap.Error(err))
 			return nil, err
 		}
+	}
+
+	if timeAhead {
+		fd := h.mapTransactionToFD(r.Context(), tx, &errs.ValidationError{Errors: errs.ValidationErrors{"Time": {Tag: "time_ahead"}}})
+		fd.WishlistID = wishlistID
+		fd.BoughtBy = boughtByFD(r)
+		fd.ForOthers = forOthersFD(r)
+		return views.CreateTransactionForm(fd, accs, knds, cats, cps, &claims.DefaultCurrency), nil
 	}
 
 	if tag := historicalRefusal(tx, wishlistID != ""); tag != "" {
@@ -392,9 +407,21 @@ func (h Handler) EditTransaction(w http.ResponseWriter, r *http.Request) (templ.
 	if r.FormValue("windows") == "" || !models.TxWindowsAllowed(oldTx) {
 		tx.ReturnUntil, tx.WarrantyUntil = oldTx.ReturnUntil, oldTx.WarrantyUntil
 	}
-	// The form only edits the date, keep the original time of day so the
-	// transaction keeps its order within the day.
-	tx.ScheduledTo = models.KeepTimeOfDay(tx.ScheduledTo, oldTx.ScheduledTo)
+	// A time of day left as it was keeps the stored one (its seconds, its
+	// zone, the order within the day); a new one moves when it was
+	// fulfilled too, never past now.
+	if h.formTimeChanged(r, oldTx) {
+		if !tx.FulfilledAt.IsZero() {
+			if tx.ScheduledTo.After(time.Now()) {
+				fd := h.mapTransactionToFD(r.Context(), tx, &errs.ValidationError{Errors: errs.ValidationErrors{"Time": {Tag: "time_ahead"}}})
+				fd.RecurrenceFD = nil
+				return views.TxEditPanel(tx, fd, accs, knds, cats, cps, def, txEditFrom(r)), nil
+			}
+			tx.FulfilledAt = tx.ScheduledTo
+		}
+	} else {
+		tx.ScheduledTo = models.KeepTimeOfDay(tx.ScheduledTo, oldTx.ScheduledTo)
+	}
 
 	if err := h.repo.UpdateTransaction(r.Context(), oldTx, tx); err != nil {
 		var valerr *errs.ValidationError
@@ -794,6 +821,7 @@ func (h Handler) mapTransactionToFD(ctx context.Context, t *models.Transaction, 
 		Tags:          h.txTagsFD(ctx, t.Tags, tagsError(err)),
 		Historical:    form.FDInput{Value: onIf(t.Historical), Error: err.Errors.MsgFor("Historical")},
 	}
+	fd.Time = txTimeFD(ctx, t, err)
 	fd.Foreign = h.txForeignFD(ctx, t)
 	// Lines not typed yet go in what it was paid in, like its receipt.
 	if len(t.Items) == 0 && t.IsForeign() {
@@ -929,6 +957,12 @@ func (h Handler) mapFDToTransaction(r *http.Request, isRecurrent bool) (*models.
 	}
 	if knd == models.ExpenseTxKind && !isRecurrent {
 		tx.ReturnUntil, tx.WarrantyUntil = parseTxWindows(r, scheduledTo)
+	}
+	// The form's time of day (not with Repeat, whose occurrences have none).
+	if !isRecurrent {
+		if at, ok := h.formTime(r, scheduledTo); ok {
+			tx.ScheduledTo = at
+		}
 	}
 	// The account isn't resolved yet: the lines' currency is dropped when
 	// it's the account's by normalizeTxItems.
@@ -1208,4 +1242,52 @@ func openHeader(r *http.Request, name string) *bool {
 		return nil
 	}
 	return &open
+}
+
+// formTime is the form's time of day (time, HH:MM, in the user's zone) on
+// day; false when none was picked.
+func (h Handler) formTime(r *http.Request, day time.Time) (time.Time, bool) {
+	if day.IsZero() {
+		return time.Time{}, false
+	}
+	minute, ok := models.ParseTimeOfDay(r.FormValue("time"))
+	if !ok {
+		return time.Time{}, false
+	}
+	loc, err := h.repo.GetTimezone(r.Context())
+	if err != nil {
+		loc = time.UTC
+	}
+	return models.AtTimeOfDay(day, minute, loc), true
+}
+
+// formTimeChanged tells the edit form picked another time of day than the
+// one old shows.
+func (h Handler) formTimeChanged(r *http.Request, old *models.Transaction) bool {
+	v := strings.TrimSpace(r.FormValue("time"))
+	if _, ok := models.ParseTimeOfDay(v); !ok {
+		return false
+	}
+	shown := old.ShownTime()
+	return shown.IsZero() || tzctx.In(r.Context(), shown).Format("15:04") != v
+}
+
+// txTimeFD is the form's time of day of t: the time it shows, in the
+// user's zone. A new one (not saved yet) may leave it empty (now's).
+func txTimeFD(ctx context.Context, t *models.Transaction, err *errs.ValidationError) *views.TxTimeFD {
+	fd := &views.TxTimeFD{
+		FDInput: form.FDInput{Error: err.Errors.MsgFor("Time")},
+		New:     t.CreatedAt.IsZero(),
+	}
+	fd.NowMax = fd.New || !t.FulfilledAt.IsZero()
+	if shown := t.ShownTime(); !shown.IsZero() {
+		fd.Value = tzctx.In(ctx, shown).Format("15:04")
+	}
+	// A new one has a time once one is picked (to the minute): the create
+	// form's default day is time.Now(), whose time would go stale in the
+	// form kept in the page.
+	if sc := t.ScheduledTo; fd.New && (!models.HasTimeOfDay(sc) || sc.Second() != 0 || sc.Nanosecond() != 0) {
+		fd.Value = ""
+	}
+	return fd
 }

@@ -263,6 +263,18 @@ func AtTimeOfDay(day time.Time, minute int, loc *time.Location) time.Time {
 	return time.Date(y, m, d, minute/60, minute%60, 0, 0, loc)
 }
 
+// ShownTime is the time of day a transaction shows: when it was fulfilled,
+// else when it's scheduled; zero when a scheduled one has no time of day.
+func (t *Transaction) ShownTime() time.Time {
+	if !t.FulfilledAt.IsZero() {
+		return t.FulfilledAt
+	}
+	if HasTimeOfDay(t.ScheduledTo) {
+		return t.ScheduledTo
+	}
+	return time.Time{}
+}
+
 // HasTimeOfDay tells t carries a time of day: anything but midnight, the
 // date-only days picked in forms.
 func HasTimeOfDay(t time.Time) bool {

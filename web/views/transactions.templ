@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/omareloui/tyche/internal/jwt"
 	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/internal/tzctx"
 	"github.com/omareloui/tyche/internal/slicesutils"
 	"github.com/omareloui/tyche/web/views/components"
 	"github.com/omareloui/tyche/web/views/form"
@@ -22,6 +23,9 @@ type TransactionFD struct {
 	Description  form.FDInput
 	// Note is Markdown.
 	Note form.FDInput
+	// Time is its time of day (HH:MM, in the user's zone), nil when the form
+	// has none.
+	Time *TxTimeFD
 	// WishlistID is the wishlist item being bought, if any.
 	WishlistID string
 	// Items are its lines, Receipt its receipt scanning.
@@ -41,6 +45,14 @@ type TransactionFD struct {
 	// Tags are its tags' names, nil when the form has none (the recurrent
 	// transactions' forms).
 	Tags *TxTagsFD
+}
+
+// TxTimeFD is a transaction form's time of day: on a new one, empty is
+// now's; NowMax keeps it from going past now while the day is today (the
+// ones fulfilled, or created fulfilled).
+type TxTimeFD struct {
+	form.FDInput
+	New, NowMax bool
 }
 
 // TxTagsFD is a transaction's tags field: the names, comma separated, and
@@ -200,6 +212,9 @@ templ TxFormFields(
 			</div>
 		}
 	</div>
+	if fd.Time != nil {
+		@txTimeField(id, fd.Time)
+	}
 	if fd.RecurrenceFD != nil {
 		@boughtByField(id, fd.BoughtBy, accs)
 		@forOthersField(id, fd.ForOthers, cps)
@@ -1934,5 +1949,25 @@ templ txNoteField(id string, data form.FDInput) {
 	@form.Field("Note", "note", id, icons.StickyNote("15"), data.Error) {
 		@form.Textarea("note", "Anything to remember about it?", id, data, nil)
 		@form.MarkdownHint()
+	}
+}
+
+// txTimeField is the transaction form's time of day (form.TimeSelect), on
+// its date: a new one's empty is now's (when not ahead, else none).
+templ txTimeField(id string, fd *TxTimeFD) {
+	{{ placeholder := "No time" }}
+	if fd.New {
+		{{ placeholder = "Now" }}
+	}
+	{{ nowDay := "" }}
+	if fd.NowMax {
+		{{ nowDay = "scheduled_to" }}
+	}
+	@form.Field("Time", "time", id, icons.Clock("15"), fd.Error) {
+		@form.TimeSelect(form.TimeSelectProps{
+			Name: "time", ID: "time-" + id, Label: "Time", Value: fd.Value, Placeholder: placeholder,
+			Max: -1, NowDayInput: nowDay, Timezone: tzctx.In(ctx, time.Now()).Location().String(),
+			Nullable: fd.New, ButtonClass: "input-field combo-field w-full",
+		})
 	}
 }

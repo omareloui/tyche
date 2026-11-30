@@ -95,6 +95,8 @@ func (v ValidationField) String() string {
 		return fmt.Sprintf("Exceeds what's left of the expense it paid for (%s)", v.Param)
 	case "bought_by_person":
 		return "Pick who bought it, or type a new name"
+	case "time_ahead":
+		return "Can't be later than now"
 	case "historical_ahead":
 		return "Past data can't be ahead of today"
 	case "historical_repeat":

@@ -558,6 +558,12 @@ SET
     historical = sqlc.arg(historical)
 WHERE id = sqlc.arg(id);
 
+-- name: SetTransactionFulfilledAt :exec
+-- A fulfilled transaction moved to another time of day by its edit form.
+UPDATE transactions
+SET fulfilled_at = sqlc.arg(fulfilled_at)
+WHERE id = sqlc.arg(id) AND fulfilled_at IS NOT NULL;
+
 -- name: SetTransactionTime :exec
 -- The details' time pick: its day at the picked time, fulfilled then when
 -- fulfilled; reviewed, as the other picks.

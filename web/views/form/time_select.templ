@@ -19,6 +19,10 @@ type TimeSelectProps struct {
 	// Max is the latest minute of the day that can be picked (inclusive),
 	// the later ones dimmed and disabled; -1 for none.
 	Max int
+	// NowDayInput names a date input (YYYY-MM-DD) of the same form: while
+	// its day is today in Timezone (an IANA name), the times after now are
+	// out of range (in place of Max).
+	NowDayInput, Timezone string
 	// Open shows the panel right away.
 	Open bool
 	// Nullable offers "Clear" in the panel.
@@ -47,7 +51,7 @@ func TimeLabel(hhmm string) string {
 // swipe down).
 templ TimeSelect(p TimeSelectProps) {
 	<div
-		x-data={ fmt.Sprintf("timeSelect(%d, %t)", p.Max, p.Open) }
+		x-data={ fmt.Sprintf("timeSelect(%d, %t, %q, %q)", p.Max, p.Open, p.NowDayInput, p.Timezone) }
 		data-time-select
 		@keydown.escape="onEscape($event)"
 		@keyup.escape="onEscapeUp($event)"

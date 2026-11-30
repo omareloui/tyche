@@ -29,13 +29,30 @@ document.addEventListener("alpine:init", () => {
     }
   };
 
-  Alpine.data("timeSelect", (max = -1, startOpen = false) => ({
+  // nowIn is the date (YYYY-MM-DD) and minute of the day it is in tz.
+  const nowIn = (tz) => {
+    let parts;
+    try {
+      parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz || undefined,
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).formatToParts(new Date());
+    } catch {
+      return nowIn("");
+    }
+    const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+    return { day: `${p.year}-${p.month}-${p.day}`, minute: Number(p.hour) * 60 + Number(p.minute) };
+  };
+
+  Alpine.data("timeSelect", (max = -1, startOpen = false, nowDayInput = "", tz = "") => ({
     open: false,
     escaped: false,
     value: "",
     h: 12,
     m: 0,
     max,
+    fixedMax: max,
     minStep: 1,
     sheet: false,
     panelStyle: "",
@@ -260,7 +277,15 @@ document.addEventListener("alpine:init", () => {
     toggle() {
       this.open ? this.close() : this.show();
     },
+    // limit sets max for now: with nowDayInput, now while its day is today.
+    limit() {
+      if (!nowDayInput) return;
+      const day = this.$root.closest("form")?.elements[nowDayInput]?.value;
+      const now = nowIn(tz);
+      this.max = day === now.day ? now.minute : -1;
+    },
     show() {
+      this.limit();
       let t;
       if (this.value) {
         const [h, m] = this.value.split(":").map(Number);

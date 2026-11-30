@@ -748,6 +748,17 @@ func (r *Repository) updateTransactionWithTxn(ctx context.Context, qtx *queries.
 	}
 	l.Debug("updated transaction", zap.String("id", tx.ID))
 
+	// The edit form moved its time of day: when it was fulfilled moves too
+	// (before its sub transactions mirror it).
+	if !oldTx.FulfilledAt.IsZero() && !tx.FulfilledAt.IsZero() && !tx.FulfilledAt.Equal(oldTx.FulfilledAt) {
+		if err := qtx.SetTransactionFulfilledAt(ctx, queries.SetTransactionFulfilledAtParams{
+			ID: tx.ID, FulfilledAt: sql.NullTime{Time: tx.FulfilledAt, Valid: true},
+		}); err != nil {
+			l.Error("moving transaction fulfilled at", zap.Error(err), zap.String("id", tx.ID))
+			return err
+		}
+	}
+
 	if err := writeTxExtrasWithTxn(ctx, qtx, tx, false); err != nil {
 		return err
 	}

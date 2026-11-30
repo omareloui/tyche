@@ -168,13 +168,7 @@ templ TxDatePicker(tx *models.Transaction) {
 // txShownTime is the time the row shows: when it was fulfilled, else when
 // it's scheduled; zero when a scheduled one has no time of day.
 func txShownTime(tx *models.Transaction) time.Time {
-	if !tx.FulfilledAt.IsZero() {
-		return tx.FulfilledAt
-	}
-	if models.HasTimeOfDay(tx.ScheduledTo) {
-		return tx.ScheduledTo
-	}
-	return time.Time{}
+	return tx.ShownTime()
 }
 
 templ txTimeDisplay(at time.Time) {

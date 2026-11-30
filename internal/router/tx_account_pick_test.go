@@ -220,7 +220,7 @@ func TestTxTimePick(t *testing.T) {
 	tx := page.History[0]
 	path := "/transactions/" + tx.ID + "/pick/time"
 
-	if _, body = do("GET", path, nil); !strings.Contains(body, "data-time-select") || !strings.Contains(body, "timeSelect(-1, true)") {
+	if _, body = do("GET", path, nil); !strings.Contains(body, "data-time-select") || !strings.Contains(body, "timeSelect(-1, true,") {
 		t.Error("no time select opened, without a max for a past day")
 	}
 	if res, _ = do("PUT", path, url.Values{"time": {"later"}}); res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("HX-Trigger"), "toast") {
@@ -278,6 +278,110 @@ func TestTxTimePick(t *testing.T) {
 		}
 		if strings.Contains(body, "Tea") || !strings.Contains(body, "data-time-select") {
 			t.Error("ahead: the pick should come back alone")
+		}
+	}
+}
+
+// TestTxFormTime sets a transaction's time of day from its create and edit
+// forms: on its day in the user's zone, fulfilled then, never past now.
+func TestTxFormTime(t *testing.T) {
+	repo, ctx, usr := setupTenant(t)
+	egp, err := repo.GetCurrencyByString(ctx, "EGP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usr.Email, usr.DefaultCurrency = "e2e@example.com", *egp
+	if err := repo.CreateUser(ctx, usr); err != nil {
+		t.Fatal(err)
+	}
+	cairo, err := time.LoadLocation("Africa/Cairo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetTimezone(ctx, cairo); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := jwt.NewPair(usr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank := newTestAccount(t, repo, ctx, "Bank", "EGP", models.AccKindBankAcc, 1000)
+
+	srv := httptest.NewServer(router.New(handler.New(repo, valid.New(), sanitizer.New(), nil, sharedTemplates(t), nil)))
+	t.Cleanup(srv.Close)
+	do := func(method, path string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: pair.Access.Encoded})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res, string(b)
+	}
+	find := func(desc string) *models.Transaction {
+		t.Helper()
+		page, err := repo.GetTransactionsPage(ctx, models.TxFilter{Q: desc}, time.Time{}, &time.Time{})
+		if err != nil || len(page.History) != 1 {
+			t.Fatalf("%s: %v, %v", desc, len(page.History), err)
+		}
+		tx, err := repo.GetTransaction(ctx, page.History[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+
+	now := time.Now().In(cairo)
+	day := now.AddDate(0, 0, -3).Format(time.DateOnly)
+	form := url.Values{
+		"kind": {models.ExpenseTxKind.String()}, "account_id": {bank.ID}, "amount": {"40"},
+		"scheduled_to": {day}, "description": {"Lunch"}, "time": {"13:20"}, "is_recurrent": {""},
+	}
+	if res, body := do("POST", "/transactions", form); res.StatusCode != http.StatusOK {
+		t.Fatalf("create: status %d: %s", res.StatusCode, body)
+	}
+	tx := find("Lunch")
+	at := tx.ScheduledTo
+	if at.Format(time.DateOnly) != day || !at.Equal(time.Date(at.Year(), at.Month(), at.Day(), 13, 20, 0, 0, cairo)) {
+		t.Errorf("scheduled to = %v, want %v 13:20 Cairo", at, day)
+	}
+	if !tx.FulfilledAt.Equal(at) {
+		t.Errorf("fulfilled at = %v, want %v", tx.FulfilledAt, at)
+	}
+
+	// Edited to another time: both move; edited with it as it was: kept.
+	edit := url.Values{
+		"kind": {models.ExpenseTxKind.String()}, "account_id": {bank.ID}, "amount": {"40"},
+		"scheduled_to": {day}, "description": {"Lunch"}, "time": {"14:05"},
+	}
+	if res, body := do("PUT", "/transactions/"+tx.ID, edit); res.StatusCode != http.StatusOK {
+		t.Fatalf("edit: status %d: %s", res.StatusCode, body)
+	}
+	tx = find("Lunch")
+	if want := time.Date(at.Year(), at.Month(), at.Day(), 14, 5, 0, 0, cairo); !tx.ScheduledTo.Equal(want) || !tx.FulfilledAt.Equal(want) {
+		t.Errorf("edited = %v / %v, want %v", tx.ScheduledTo, tx.FulfilledAt, want)
+	}
+	edit.Set("description", "Late lunch")
+	if res, body := do("PUT", "/transactions/"+tx.ID, edit); res.StatusCode != http.StatusOK {
+		t.Fatalf("edit again: status %d: %s", res.StatusCode, body)
+	}
+	if again := find("Late lunch"); !again.ScheduledTo.Equal(tx.ScheduledTo) || !again.FulfilledAt.Equal(tx.FulfilledAt) {
+		t.Errorf("unchanged time moved: %v / %v", again.ScheduledTo, again.FulfilledAt)
+	}
+
+	// Today, later than now: refused on the field.
+	if now.Hour() < 23 {
+		form.Set("scheduled_to", now.Format(time.DateOnly))
+		form.Set("time", "23:59")
+		form.Set("description", "Dinner")
+		res, body := do("POST", "/transactions", form)
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, "Can&#39;t be later than now") {
+			t.Errorf("ahead: status %d, error not shown", res.StatusCode)
 		}
 	}
 }
