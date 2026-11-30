@@ -1026,3 +1026,47 @@ function salaryReload(detail = {}) {
   }
   htmx.ajax("GET", "/tools/salary/body?" + params.toString(), { target: "#salary-body", swap: "innerHTML" });
 }
+
+// personOwed is a person's "Owes you" receipt (person_owed.templ): whether
+// lent money counts (per browser), copying or sharing it as text.
+document.addEventListener("alpine:init", () => {
+  Alpine.data("personOwed", () => ({
+    debt: false,
+    copied: false,
+    canShare: typeof navigator.share === "function",
+
+    init() {
+      try {
+        this.debt = localStorage.getItem("cpOwedDebt") === "1";
+      } catch {}
+    },
+
+    toggleDebt() {
+      this.debt = !this.debt;
+      try {
+        localStorage.setItem("cpOwedDebt", this.debt ? "1" : "0");
+      } catch {}
+    },
+
+    text() {
+      const el = this.$root.querySelector(this.debt ? "[data-owed-text-debt]" : "[data-owed-text]");
+      return el ? el.textContent : "";
+    },
+
+    async copy() {
+      try {
+        await navigator.clipboard.writeText(this.text());
+        this.copied = true;
+        setTimeout(() => (this.copied = false), 1500);
+      } catch {}
+    },
+
+    async share() {
+      try {
+        await navigator.share({ text: this.text() });
+      } catch (err) {
+        if (err && err.name !== "AbortError") this.copy();
+      }
+    },
+  }));
+});

@@ -1709,3 +1709,19 @@ WHERE r.kind = 5
     AND r.amount >= sqlc.arg(min_amount)
 ORDER BY r.scheduled_to
 LIMIT 1;
+
+-- name: GetPaybackExpensesOfPerson :many
+-- The expenses the person pays back (part of): the ones an income of theirs
+-- reimburses, scheduled or paid, of live accounts; pending tells one of
+-- their paybacks of it is still scheduled. Newest first.
+SELECT
+    e.id,
+    CAST(MAX(pbt.fulfilled_at IS NULL) AS INTEGER) AS pending
+FROM transactions AS pbt
+JOIN transactions AS e ON e.id = pbt.reimburses_id
+JOIN accounts AS ea ON ea.id = e.account_id
+WHERE
+    pbt.counterparty_id = sqlc.arg(person_id)
+    AND ea.deleted_at IS NULL
+GROUP BY e.id
+ORDER BY e.scheduled_to DESC, e.created_at DESC;

@@ -1,0 +1,236 @@
+package views
+
+import (
+	"fmt"
+
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+func personOwedID(id string) string { return "cp-owed-" + id }
+
+// PersonOwedSection is a person's "Owes you" receipt in their details: the
+// bills they still pay back with what they had of each, the total, their
+// debts (counted when the toggle is on), copy / share it as text, "Mark all
+// paid", then the last bills they paid back in full.
+templ PersonOwedSection(o *models.PersonOwed) {
+	<div id={ personOwedID(o.Person.ID) } x-data="personOwed">
+		if !o.Empty() {
+			@txDetailsSection("Owes you") {
+				<pre hidden data-owed-text>{ o.Text(false) }</pre>
+				<pre hidden data-owed-text-debt>{ o.Text(true) }</pre>
+				<div class="grid gap-3 rounded-2xl bg-zinc-900 p-4 ring-1 ring-zinc-800">
+					<div class="flex items-start justify-between gap-3">
+						<div class="min-w-0">
+							<p class="text-xs text-zinc-500">
+								if len(o.Pending) == 0 {
+									Nothing left to pay back
+								} else {
+									{ personOwedBillsCount(len(o.Pending)) } to pay back
+								}
+							</p>
+							@personOwedTotals(o.Totals(false), "!debt")
+							if len(o.Debts) > 0 {
+								@personOwedTotals(o.Totals(true), "debt")
+							}
+						</div>
+						@icons.Receipt("22", &templ.Attributes{"class": "shrink-0 text-zinc-600"})
+					</div>
+					if len(o.Debts) > 0 {
+						<label class="flex items-center justify-between gap-3 text-sm text-zinc-300 cursor-pointer">
+							Include their debt account
+							<button
+								type="button"
+								role="switch"
+								:aria-checked="debt"
+								@click="toggleDebt()"
+								class="relative inline-flex shrink-0 h-6 w-10 rounded-full transition-colors cursor-pointer"
+								:class="debt ? 'bg-emerald-500' : 'bg-zinc-700'"
+							>
+								<span class="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform" :class="debt && 'translate-x-4'"></span>
+							</button>
+						</label>
+					}
+				</div>
+				if len(o.Pending) > 0 {
+					<ul class="grid grid-cols-1 gap-2">
+						for i := range o.Pending {
+							@personOwedBill(&o.Pending[i], false)
+						}
+					</ul>
+				}
+				if len(o.Debts) > 0 {
+					<ul x-show="debt" x-cloak class="grid grid-cols-1 gap-2">
+						for _, d := range o.Debts {
+							<li class="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-zinc-800/40 ring-1 ring-zinc-800">
+								<div class="flex-1 min-w-0">
+									<p class="truncate">{ d.Name }</p>
+									<p class="text-xs text-zinc-500">
+										if d.Amount > 0 {
+											Lent to them
+										} else {
+											You owe them
+										}
+									</p>
+								</div>
+								<span class={ "sensitive tabular-nums font-semibold", templ.KV("text-emerald-400", d.Amount > 0), templ.KV("text-red-400", d.Amount < 0) }>{ d.Currency.Format(d.Amount) }</span>
+							</li>
+						}
+					</ul>
+				}
+				<div class="flex flex-wrap gap-2">
+					<button type="button" @click="copy()" class="txd-action">
+						<span x-show="!copied">
+							@icons.Copy("14")
+						</span>
+						<span x-show="copied" x-cloak>
+							@icons.Check("14")
+						</span>
+						<span x-text="copied ? 'Copied' : 'Copy'">Copy</span>
+					</button>
+					<button type="button" x-show="canShare" x-cloak @click="share()" class="txd-action">
+						@icons.Share("14")
+						Share
+					</button>
+					if len(o.Pending) > 0 {
+						<button
+							type="button"
+							hx-post={ fmt.Sprintf("/counterparties/%s/owed/settle", o.Person.ID) }
+							hx-target={ "#" + personOwedID(o.Person.ID) }
+							hx-swap="outerHTML"
+							hx-confirm={ fmt.Sprintf("Mark everything %s owes as paid today? Each payback is received into its account.", o.Person.Name) }
+							class="txd-action"
+						>
+							@icons.CheckCheck("14")
+							Mark all paid
+						</button>
+					}
+				</div>
+				if len(o.Settled) > 0 {
+					<details class="group">
+						<summary class="flex items-center gap-1 text-sm text-zinc-400 cursor-pointer select-none hover:text-zinc-200">
+							@icons.ChevronDown("14", &templ.Attributes{"class": "transition-transform -rotate-90 group-open:rotate-0"})
+							Paid back ({ fmt.Sprint(len(o.Settled)) } latest)
+						</summary>
+						<ul class="grid grid-cols-1 gap-2 mt-2">
+							for i := range o.Settled {
+								@personOwedBill(&o.Settled[i], true)
+							}
+						</ul>
+					</details>
+				}
+			}
+		}
+	</div>
+}
+
+func personOwedBillsCount(n int) string {
+	if n == 1 {
+		return "1 bill"
+	}
+	return fmt.Sprintf("%d bills", n)
+}
+
+// personOwedTotals is the total per currency, shown when show (an Alpine
+// expression) holds.
+templ personOwedTotals(totals []models.OwedTotal, show string) {
+	<p x-show={ show } class="flex flex-wrap gap-x-3 text-2xl font-bold tabular-nums">
+		if len(totals) == 0 {
+			<span class="sensitive">0</span>
+		}
+		for _, t := range totals {
+			<span class={ "sensitive", templ.KV("text-emerald-400", t.Amount > 0), templ.KV("text-red-400", t.Amount < 0) }>{ t.Currency.Format(t.Amount) }</span>
+		}
+	</p>
+}
+
+// personOwedBill is a bill they pay back, unfolding into what they had of
+// it: the lines (their share's when split), then owed / paid / left.
+templ personOwedBill(b *models.PersonOwedBill, settled bool) {
+	{{ acc := b.Currency() }}
+	<li x-data="{open: false}" class="rounded-xl bg-zinc-800/40 ring-1 ring-zinc-800">
+		<button type="button" @click="open = !open" :aria-expanded="open" class="flex items-center gap-3 w-full px-3 py-2.5 text-left cursor-pointer">
+			if cp := b.Tx.Counterparty; cp != nil {
+				@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-8 h-8 text-xs")
+			} else {
+				<span class="grid place-items-center shrink-0 w-8 h-8 rounded-full bg-zinc-700/60 text-zinc-400">
+					@icons.Receipt("15")
+				</span>
+			}
+			<div class="flex-1 min-w-0">
+				<p class="truncate">{ b.Title() }</p>
+				<p class="text-xs text-zinc-500 truncate">{ formatTxDay(b.Tx.ScheduledTo) } · { personOwedStatus(b) }</p>
+			</div>
+			if settled {
+				<span class="sensitive tabular-nums text-zinc-400">{ acc.Format(b.Owed) }</span>
+			} else {
+				<span class="sensitive tabular-nums font-semibold text-emerald-400">{ acc.Format(b.Left()) }</span>
+			}
+			@icons.ChevronDown("16", &templ.Attributes{"class": "shrink-0 text-zinc-500 transition-transform", ":class": "open && 'rotate-180'"})
+		</button>
+		<div x-show="open" x-cloak class="grid gap-2 px-3 pb-3 text-sm text-zinc-400">
+			if len(b.Items) + len(b.Charges) > 0 {
+				<ul class="grid gap-1">
+					for _, ln := range b.Items {
+						<li class="flex justify-between gap-3">
+							<span class="min-w-0 truncate">
+								{ ln.Label }
+								<span class="text-zinc-500">{ models.SplitLineOf(ln) }</span>
+							</span>
+							<span class="sensitive tabular-nums">{ b.LinesCur.Format(ln.Part) }</span>
+						</li>
+					}
+					for _, ln := range b.Charges {
+						<li class="flex justify-between gap-3 text-zinc-500">
+							<span class="min-w-0 truncate">{ ln.Label }</span>
+							<span class="sensitive tabular-nums">{ b.LinesCur.Format(ln.Part) }</span>
+						</li>
+					}
+				</ul>
+			}
+			<dl class="grid gap-1 pt-2 border-t border-dashed border-zinc-700">
+				if b.ShareDiffers() {
+					@personOwedLine("Their share now", acc.Format(b.Share))
+				}
+				@personOwedLine("Owed", acc.Format(b.Owed))
+				if b.Paid > 0 {
+					@personOwedLine("Paid", acc.Format(b.Paid))
+				}
+				if !settled {
+					@personOwedLine("Left", acc.Format(b.Left()))
+				}
+			</dl>
+			if b.ShareDiffers() {
+				<p class="text-xs text-amber-300/80">The split changed after they were asked.</p>
+			}
+			<a href={ goalTxURL(b.Tx) } class="justify-self-start text-sky-400 hover:text-sky-300">Open the bill</a>
+		</div>
+	</li>
+}
+
+templ personOwedLine(label, value string) {
+	<div class="flex justify-between gap-3">
+		<dt>{ label }</dt>
+		<dd class="sensitive tabular-nums text-zinc-200">{ value }</dd>
+	</div>
+}
+
+// personOwedStatus is what the bill was to them and where its paying back
+// stands.
+func personOwedStatus(b *models.PersonOwedBill) string {
+	what := "Pays back"
+	switch {
+	case b.Split:
+		what = "Split bill"
+	case b.Tx.ForOthers:
+		what = "Bought for them"
+	}
+	switch {
+	case b.Left() <= 0:
+		return what + " · paid"
+	case b.Paid > 0:
+		return fmt.Sprintf("%s · paid %s of %s", what, b.Currency().Format(b.Paid), b.Currency().Format(b.Owed))
+	}
+	return what
+}

@@ -27,6 +27,8 @@ type CounterpartyDetailsData struct {
 	AIAliases map[string]bool
 	// Charges are its receipts' charges (merchants only), nil when none.
 	Charges *models.ChargeStats
+	// Owed is what the person owes the user (people only), nil for merchants.
+	Owed *models.PersonOwed
 }
 
 // CounterpartyDetailsParam is the counterparties page's query param holding
@@ -113,6 +115,9 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 					})
 				}
 				@counterpartyDetailsSpending(d)
+				if !d.Owed.Empty() {
+					@PersonOwedSection(d.Owed)
+				}
 				if cp.IsMerchant {
 					@CounterpartyDetailsLocations(cp, nil)
 				}
