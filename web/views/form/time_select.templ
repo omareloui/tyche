@@ -1,0 +1,239 @@
+package form
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// TimeSelectProps is a time of day picked from a panel of hour, minute and
+// am/pm columns (TimeSelect).
+type TimeSelectProps struct {
+	// Name is the hidden input's (HH:MM, "" for none), which fires change
+	// once a time is set (so hx-trigger="change" works).
+	Name, ID, Label string
+	Value       string
+	Placeholder string
+	// Max is the latest minute of the day that can be picked (inclusive),
+	// the later ones dimmed and disabled; -1 for none.
+	Max int
+	// Open shows the panel right away.
+	Open bool
+	// Nullable offers "Clear" in the panel.
+	Nullable bool
+	// ButtonClass styles the button showing the time.
+	ButtonClass string
+	InputAttrs  templ.Attributes
+}
+
+// TimeLabel is a time of day (HH:MM) as the app shows them ("3:04pm"), ""
+// when it isn't one.
+func TimeLabel(hhmm string) string {
+	t, err := time.Parse("15:04", hhmm)
+	if err != nil {
+		return ""
+	}
+	return t.Format("3:04pm")
+}
+
+// TimeSelect is a custom time of day picker (time-select.js): a button
+// showing the time opening a panel of hour, minute and am/pm wheels (like a
+// phone's alarm: the centered row is the time, scrolling picks, the hours
+// and minutes loop; holding the minutes switches to 5 minute steps), set by
+// "Set" or Enter, dropped by Escape or a click outside. Phones get it as a
+// bottom sheet (bigger wheels, Cancel and Set, closed by its backdrop or a
+// swipe down).
+templ TimeSelect(p TimeSelectProps) {
+	<div
+		x-data={ fmt.Sprintf("timeSelect(%d, %t)", p.Max, p.Open) }
+		data-time-select
+		@keydown.escape="onEscape($event)"
+		@keyup.escape="onEscapeUp($event)"
+		@click.outside="open && close()"
+		class="relative min-w-0"
+	>
+		<input
+			x-ref="input"
+			type="hidden"
+			name={ p.Name }
+			value={ p.Value }
+			@time-sync="sync()"
+			{ p.InputAttrs... }
+		/>
+		<button
+			x-ref="button"
+			type="button"
+			if p.ID != "" {
+				id={ p.ID }
+			}
+			@click="toggle()"
+			:aria-expanded="open"
+			aria-haspopup="dialog"
+			aria-label={ p.Label }
+			title={ p.Label }
+			data-placeholder={ p.Placeholder }
+			class={ p.ButtonClass }
+		>
+			<span class="flex min-w-0 items-center gap-1.5">
+				<span
+					x-text="label()"
+					:class="value ? '' : 'text-zinc-500'"
+					class={ "truncate tabular-nums", templ.KV("text-zinc-500", p.Value == "") }
+				>
+					if l := TimeLabel(p.Value); l != "" {
+						{ l }
+					} else {
+						{ p.Placeholder }
+					}
+				</span>
+			</span>
+			@icons.ChevronDown("14", &templ.Attributes{
+				"class":  "shrink-0 ml-auto text-zinc-400 transition-transform",
+				":class": "open && 'rotate-180'",
+			})
+		</button>
+		// Phones: a bottom sheet over a backdrop.
+		<div
+			x-cloak
+			x-show="open && sheet"
+			x-transition.opacity.duration.150ms
+			@click="close(false)"
+			@touchstart.stop
+			class="fixed inset-0 z-80 bg-zinc-950/60"
+		></div>
+		<div
+			x-ref="panel"
+			x-cloak
+			x-show="open"
+			x-transition.opacity.duration.100ms
+			:style="panelStyle"
+			:data-sheet="sheet"
+			@touchstart.stop
+			role="dialog"
+			aria-label={ p.Label }
+			tabindex="-1"
+			@keydown.enter.prevent="apply()"
+			@keydown.up.prevent="step(-1)"
+			@keydown.down.prevent="step(1)"
+			@keydown.page-up.prevent="step(-60)"
+			@keydown.page-down.prevent="step(60)"
+			:class={ fmt.Sprintf("sheet ? 'fixed inset-x-0 bottom-0 z-90 rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-zinc-900 ring-1 ring-zinc-800 shadow-2xl shadow-black/50' : 'z-70 w-44 p-1 rounded-xl %s'", components.PopupSurface) }
+			class="group/ts outline-none"
+		>
+			<div
+				x-show="sheet"
+				@touchstart="swipeStart($event)"
+				@touchmove="swipeMove($event)"
+				@touchend="swipeEnd()"
+				@touchcancel="swipeEnd()"
+				class="relative pt-6 pb-3 text-center"
+			>
+				<div aria-hidden="true" class="absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-zinc-700"></div>
+				<span class="text-sm text-zinc-400">{ p.Label }</span>
+			</div>
+			<div class="relative grid grid-cols-[1fr_1fr_auto] gap-0.5 h-35 group-data-[sheet=true]/ts:h-[220px] group-data-[sheet=true]/ts:gap-2 group-data-[sheet=true]/ts:max-w-72 group-data-[sheet=true]/ts:mx-auto group-data-[sheet=true]/ts:w-full [mask-image:linear-gradient(to_bottom,transparent,black_30%,black_70%,transparent)]">
+				<div class="pointer-events-none absolute inset-x-0 top-14 h-7 rounded-md bg-white/10 group-data-[sheet=true]/ts:top-[88px] group-data-[sheet=true]/ts:h-11 group-data-[sheet=true]/ts:rounded-xl"></div>
+				@timeWheel("hours", "") {
+					<template x-for="(h12, i) in loop(hours)" :key="i">
+						<button
+							type="button"
+							:data-selected="hourOf(h12) === h"
+							:disabled="hourDisabled(h12)"
+							@click="pickCell('hours', i)"
+							x-text="h12"
+							class={ timeCellClass }
+						></button>
+					</template>
+				}
+				@timeWheel("minutes", "onHoldStart($event)") {
+					<template x-for="(mm, i) in loop(minuteList())" :key="minStep + ':' + i">
+						<button
+							type="button"
+							:data-selected="mm === m"
+							:disabled="minuteDisabled(mm)"
+							@click="pickCell('minutes', i)"
+							x-text="String(mm).padStart(2, '0')"
+							class={ timeCellClass }
+						></button>
+					</template>
+				}
+				@timeWheel("period", "") {
+					for i, pm := range []bool{false, true} {
+						<button
+							type="button"
+							:data-selected={ fmt.Sprintf("(h >= 12) === %t", pm) }
+							:disabled={ fmt.Sprintf("periodDisabled(%t)", pm) }
+							@click={ fmt.Sprintf("pickCell('period', %d)", i) }
+							class={ timeCellClass, "px-2" }
+						>
+							if pm {
+								pm
+							} else {
+								am
+							}
+						</button>
+					}
+				}
+			</div>
+			<div class="flex items-center gap-1 pt-1 mt-1 border-t border-white/10 group-data-[sheet=true]/ts:pt-3 group-data-[sheet=true]/ts:mt-3 group-data-[sheet=true]/ts:gap-2">
+				<span x-show="minStep === 5" x-cloak class="px-1 text-[11px] text-zinc-500 group-data-[sheet=true]/ts:text-sm">5 min</span>
+				if p.Nullable {
+					<button
+						type="button"
+						x-show="value"
+						@click="clear()"
+						class="h-7 px-2 rounded-md text-xs text-zinc-400 group-data-[sheet=true]/ts:h-11 group-data-[sheet=true]/ts:px-4 group-data-[sheet=true]/ts:text-base group-data-[sheet=true]/ts:rounded-xl cursor-pointer transition-colors hover:bg-white/10 hover:text-zinc-100"
+					>
+						Clear
+					</button>
+				}
+				<button
+					type="button"
+					x-show="sheet"
+					@click="close(false)"
+					class="ml-auto flex-1 h-11 px-4 rounded-xl text-base text-zinc-300 bg-white/5 cursor-pointer transition-colors hover:bg-white/10"
+				>
+					Cancel
+				</button>
+				<button
+					type="button"
+					@click="apply()"
+					:disabled="!valid()"
+					class="ml-auto h-7 px-3 rounded-md text-xs group-data-[sheet=true]/ts:flex-1 group-data-[sheet=true]/ts:h-11 group-data-[sheet=true]/ts:text-base group-data-[sheet=true]/ts:rounded-xl font-semibold bg-(--accent) text-white cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+				>
+					Set
+				</button>
+			</div>
+		</div>
+	</div>
+}
+
+// timeCellClass is a TimeSelect wheel's cell: the centered (picked) one
+// bright, the ones out of range dimmed and unclickable.
+const timeCellClass = "shrink-0 h-7 group-data-[sheet=true]/ts:h-11 group-data-[sheet=true]/ts:text-xl snap-center text-[13px] tabular-nums text-zinc-500 cursor-pointer transition-colors hover:text-zinc-200 data-[selected=true]:text-white data-[selected=true]:font-semibold disabled:opacity-25 disabled:cursor-not-allowed"
+
+// timeWheel is a TimeSelect column: a scroll-snapped wheel whose centered
+// cell is the pick (two rows of padding each way so the ends center too).
+templ timeWheel(ref, pointerdown string) {
+	<div
+		x-ref={ ref }
+		@scroll={ fmt.Sprintf("onScroll('%s')", ref) }
+		if pointerdown != "" {
+			@pointerdown={ pointerdown }
+		}
+		class="relative flex flex-col py-14 group-data-[sheet=true]/ts:py-[88px] overflow-y-auto overscroll-contain snap-y snap-mandatory select-none [scrollbar-width:none] [-webkit-tap-highlight-color:transparent]"
+	>
+		{ children... }
+	</div>
+}
+
+// TimeValue is minutes since midnight as a TimeSelect's value (HH:MM), ""
+// for nil.
+func TimeValue(m *int) string {
+	if m == nil {
+		return ""
+	}
+	return fmt.Sprintf("%02d:%02d", *m/60, *m%60)
+}

@@ -427,6 +427,9 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 		@txDetailsRow("Date", icons.Calendar("15")) {
 			@QuickPick(txDatePick(tx))
 		}
+		@txDetailsRow("Time", icons.Clock("15")) {
+			@TxTimePicker(tx, false)
+		}
 		@txDetailsRow("Fulfilled", icons.Check("15")) {
 			if tx.FulfilledAt.IsZero() {
 				<span class="text-zinc-500">Not yet</span>

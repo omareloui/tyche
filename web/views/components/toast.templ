@@ -4,7 +4,9 @@ import "github.com/omareloui/tyche/web/views/icons"
 
 // ToastEvent is the HX-Trigger event showing Toast, with {"lines": [...]}:
 // a passing message of what an action did (e.g. the payments a split's
-// change updated), dismissed by × or a swipe, or after a few seconds.
+// change updated), dismissed by × or a swipe, or after a few seconds; with
+// "level": "error", what was refused (an error icon in place of the check).
+// Never an "error" key: htmx logs a trigger's detail.error as its own.
 const ToastEvent = "toast"
 
 // Toast is the app's passing message (the toast store in main.js), in every
@@ -22,10 +24,15 @@ templ Toast() {
 			@toast-hold="$store.toast.hold()"
 			@toast-release="$store.toast.release()"
 			@toast-dismiss="$store.toast.dismiss()"
-			role="status"
+			:role="$store.toast.error ? 'alert' : 'status'"
 			class="fixed z-60 bottom-[calc(6rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 w-max max-w-[calc(100vw-2rem)] sm:max-w-md pl-4 pr-1.5 py-1.5 touch-none select-none rounded-3xl bg-zinc-800/25 backdrop-blur-2xl backdrop-saturate-200 ring-1 ring-white/15 shadow-lg shadow-black/30"
 		>
-			@icons.Check("16", &templ.Attributes{"class": "shrink-0 text-emerald-400"})
+			<span x-show="!$store.toast.error" class="shrink-0 grid">
+				@icons.Check("16", &templ.Attributes{"class": "text-emerald-400"})
+			</span>
+			<span x-show="$store.toast.error" x-cloak class="shrink-0 grid">
+				@icons.Error("16", &templ.Attributes{"class": "text-red-400"})
+			</span>
 			<ul class="grid gap-0.5 py-1.5 min-w-0 text-base">
 				<template x-for="(line, i) in $store.toast.lines" :key="i">
 					<li x-text="line"></li>

@@ -1074,10 +1074,13 @@ document.addEventListener("alpine:init", () => {
 document.addEventListener("alpine:init", () => {
   Alpine.store("toast", {
     lines: [],
+    // error shows it as a refusal (an error icon).
+    error: false,
     timer: null,
 
-    show(lines) {
+    show(lines, error = false) {
       clearTimeout(this.timer);
+      this.error = !!error;
       this.lines = Array.isArray(lines) ? lines : [String(lines)];
       this.timer = setTimeout(() => this.dismiss(), 6000);
     },
@@ -1098,6 +1101,6 @@ document.addEventListener("alpine:init", () => {
 
   document.addEventListener("toast", (ev) => {
     const lines = ev.detail?.lines;
-    if (lines?.length) Alpine.store("toast").show(lines);
+    if (lines?.length) Alpine.store("toast").show(lines, ev.detail?.level === "error");
   });
 });

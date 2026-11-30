@@ -558,6 +558,17 @@ SET
     historical = sqlc.arg(historical)
 WHERE id = sqlc.arg(id);
 
+-- name: SetTransactionTime :exec
+-- The details' time pick: its day at the picked time, fulfilled then when
+-- fulfilled; reviewed, as the other picks.
+UPDATE transactions
+SET
+    scheduled_to = sqlc.arg(scheduled_to),
+    fulfilled_at = IIF(fulfilled_at IS NULL, NULL, sqlc.arg(scheduled_to)),
+    needs_review = FALSE,
+    recurrent_overridden = recurrent_id IS NOT NULL
+WHERE id = sqlc.arg(id);
+
 -- name: DeleteTransaction :exec
 DELETE FROM transactions
 WHERE id = sqlc.arg(id);

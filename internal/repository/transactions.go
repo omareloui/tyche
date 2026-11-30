@@ -815,6 +815,18 @@ func (r *Repository) SetTransactionHistorical(ctx context.Context, id string, on
 	})
 }
 
+// SetTransactionTime moves a transaction to at (its day at the picked
+// time), fulfilled then when fulfilled, its sub transactions following.
+func (r *Repository) SetTransactionTime(ctx context.Context, id string, at time.Time) error {
+	return r.transact(ctx, func(qtx *queries.Queries) error {
+		if err := qtx.SetTransactionTime(ctx, queries.SetTransactionTimeParams{ID: id, ScheduledTo: at}); err != nil {
+			logger.FromCtx(ctx).Error("setting transaction time", zap.Error(err), zap.String("id", id))
+			return err
+		}
+		return r.resyncSubsWithTxn(ctx, qtx, id)
+	})
+}
+
 func (r *Repository) FulfillTransaction(ctx context.Context, tx *models.Transaction) error {
 	if tx.IsSub() {
 		return models.ErrSubFollows

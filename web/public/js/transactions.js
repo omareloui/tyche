@@ -470,9 +470,12 @@ document.addEventListener("alpine:init", () => {
     presets: false,
 
     pick(from, to) {
-      this.$root.querySelector("[name=time_from]").value = from;
+      const f = this.$root.querySelector("[name=time_from]");
       const t = this.$root.querySelector("[name=time_to]");
+      f.value = from;
       t.value = to;
+      // Their time selects show them.
+      for (const i of [f, t]) i.dispatchEvent(new Event("time-sync"));
       this.presets = false;
       t.dispatchEvent(new Event("change", { bubbles: true }));
     },
@@ -539,7 +542,7 @@ document.addEventListener("alpine:init", () => {
       // click outside would close it again).
       setTimeout(() => {
         const slot = this.slot(key);
-        const combo = slot?.querySelector('[x-data="combobox"]');
+        const combo = slot?.querySelector('[x-data="combobox"], [data-time-select]');
         if (combo) Alpine.$data(combo).show();
         else slot?.querySelector("input:not([type=hidden])")?.focus();
       });
@@ -949,6 +952,11 @@ document.addEventListener("alpine:init", () => {
           if (!stop) return;
           this.pickInDetails(stop.dataset.details, TX_PICK_KEYS[seq]);
           break;
+        case "ct":
+          // The details' only, no bulk pick.
+          if (!stop) return;
+          this.pickInDetails(stop.dataset.details, TX_PICK_KEYS[seq]);
+          break;
         case "t":
           if (sel.on && sel.count) {
             sel.pick("tags");
@@ -1145,7 +1153,12 @@ document.addEventListener("alpine:init", () => {
       if (!id) return;
       await htmx.ajax("GET", txDetailsURL(id), { target: "#tx-details", swap: "innerHTML" });
       const pick = await txWaitFor(`#pick-tx-${field}-${CSS.escape(id)}`);
+      // A chip, or the time pick's form holding its time select.
       if (pick?.matches("button")) pick.click();
+      else {
+        const ts = pick?.querySelector("[data-time-select]");
+        if (ts) Alpine.$data(ts).show();
+      }
     },
 
     // tagInDetails opens the transaction's details in its new tag input.
@@ -1912,8 +1925,9 @@ const TX_SEQ_PREFIXES = new Set(["g", "]", "[", "z", "y", "c"]);
 const TX_MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "AltGraph"]);
 // TX_JUMPS_MAX is how many rows the jump list (Ctrl+o / Ctrl+i) keeps.
 const TX_JUMPS_MAX = 100;
-// TX_PICK_KEYS are the quick picks (views.QuickPick*) cc / cp / ca / cd open.
-const TX_PICK_KEYS = { cc: "category", cp: "counterparty", ca: "account", cd: "date" };
+// TX_PICK_KEYS are the quick picks (views.QuickPick*) cc / cp / ca / cd / ct
+// open.
+const TX_PICK_KEYS = { cc: "category", cp: "counterparty", ca: "account", cd: "date", ct: "time" };
 // The list's groups ]m / [m and ]d / [d go between: months (days) and the
 // upcoming sections.
 const TX_MONTHS = "[data-tx-month], #tx-upcoming-later, #tx-upcoming";

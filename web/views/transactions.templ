@@ -698,7 +698,7 @@ var txShortcutGroups = []txShortcutGroup{
 		{[]string{"r"}, "Mark reviewed, send to review"},
 		{[]string{"R"}, "Mark reviewed, go to the next"},
 		{[]string{"cc", "cp"}, "Change the category, counterparty"},
-		{[]string{"ca", "cd"}, "Change the account, date"},
+		{[]string{"ca", "cd", "ct"}, "Change the account, date, time"},
 		{[]string{"t"}, "Add a tag"},
 		{[]string{"yy"}, "Duplicate"},
 		{[]string{"J"}, "Merge an imported one into another"},
@@ -1033,14 +1033,11 @@ templ txTimeFilter(f *models.TxFilter) {
 }
 
 templ txTimeInput(name, label string, value *int) {
-	<input
-		type="time"
-		name={ name }
-		value={ models.FilterTimeString(value) }
-		data-filter
-		aria-label={ label + " time of day" }
-		class="w-[6.5rem] h-7 px-2 rounded-md bg-white/5 text-sm tabular-nums outline-none focus:bg-white/10 focus:ring-1 focus:ring-(--accent)"
-	/>
+	@form.TimeSelect(form.TimeSelectProps{
+		Name: name, Label: label + " time of day", Value: form.TimeValue(value), Placeholder: label,
+		Max: -1, Nullable: true, InputAttrs: templ.Attributes{"data-filter": true},
+		ButtonClass: "flex items-center gap-1.5 w-[6.5rem] h-7 px-2 rounded-md bg-white/5 text-sm cursor-pointer outline-none hover:bg-white/10 focus-visible:ring-1 focus-visible:ring-(--accent) aria-expanded:bg-white/10",
+	})
 }
 
 func txKindFilterOptions(knds []models.TxKind) []form.ComboOption {

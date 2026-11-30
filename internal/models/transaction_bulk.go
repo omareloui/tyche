@@ -245,3 +245,26 @@ func KeepTimeOfDay(date, timeOf time.Time) time.Time {
 	y, m, d := date.Date()
 	return time.Date(y, m, d, timeOf.Hour(), timeOf.Minute(), timeOf.Second(), timeOf.Nanosecond(), timeOf.Location())
 }
+
+// ParseTimeOfDay reads a time of day (HH:MM) as minutes since midnight.
+func ParseTimeOfDay(s string) (int, bool) {
+	m := parseFilterTime(s)
+	if m == nil {
+		return 0, false
+	}
+	return *m, true
+}
+
+// AtTimeOfDay is day's date (as stored, in its own zone) at minute minutes
+// past midnight in loc: a transaction's day given the time picked in the
+// user's zone.
+func AtTimeOfDay(day time.Time, minute int, loc *time.Location) time.Time {
+	y, m, d := day.Date()
+	return time.Date(y, m, d, minute/60, minute%60, 0, 0, loc)
+}
+
+// HasTimeOfDay tells t carries a time of day: anything but midnight, the
+// date-only days picked in forms.
+func HasTimeOfDay(t time.Time) bool {
+	return !t.IsZero() && t.Hour()+t.Minute()+t.Second()+t.Nanosecond() != 0
+}

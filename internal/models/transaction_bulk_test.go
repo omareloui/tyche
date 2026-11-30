@@ -150,3 +150,26 @@ func TestDescribeBulkLocks(t *testing.T) {
 		t.Errorf("none: got %q", got)
 	}
 }
+
+func TestAtTimeOfDay(t *testing.T) {
+	cairo, err := time.LoadLocation("Africa/Cairo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ParseTimeOfDay("25:00"); ok {
+		t.Error("25:00 read")
+	}
+	m, ok := ParseTimeOfDay(" 01:30 ")
+	if !ok || m != 90 {
+		t.Fatalf("minute = %v, %v", m, ok)
+	}
+	// A date-only day (midnight UTC) keeps its date in the user's zone.
+	day := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+	got := AtTimeOfDay(day, m, cairo)
+	if want := time.Date(2026, 11, 3, 1, 30, 0, 0, cairo); !got.Equal(want) || got.Format(time.DateOnly) != "2026-11-03" {
+		t.Errorf("at = %v, want %v", got, want)
+	}
+	if HasTimeOfDay(day) || !HasTimeOfDay(got) {
+		t.Error("HasTimeOfDay")
+	}
+}

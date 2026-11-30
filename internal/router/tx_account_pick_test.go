@@ -15,6 +15,7 @@ import (
 	"github.com/omareloui/tyche/internal/router"
 	"github.com/omareloui/tyche/internal/sanitizer"
 	"github.com/omareloui/tyche/internal/valid"
+	"github.com/omareloui/tyche/web/views"
 )
 
 // TestTxAccountPick moves a transaction to another account of its currency
@@ -158,5 +159,125 @@ func TestTxAccountPick(t *testing.T) {
 	}
 	if b := balance(bank.ID); b != 900 {
 		t.Errorf("bank = %v after moving the adjustment, want 900", b)
+	}
+}
+
+// TestTxTimePick moves a transaction to a time of day on its day, in the
+// user's zone, from its details: when it's scheduled and fulfilled.
+func TestTxTimePick(t *testing.T) {
+	repo, ctx, usr := setupTenant(t)
+	egp, err := repo.GetCurrencyByString(ctx, "EGP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usr.Email, usr.DefaultCurrency = "e2e@example.com", *egp
+	if err := repo.CreateUser(ctx, usr); err != nil {
+		t.Fatal(err)
+	}
+	cairo, err := time.LoadLocation("Africa/Cairo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetTimezone(ctx, cairo); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := jwt.NewPair(usr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank := newTestAccount(t, repo, ctx, "Bank", "EGP", models.AccKindBankAcc, 1000)
+
+	srv := httptest.NewServer(router.New(handler.New(repo, valid.New(), sanitizer.New(), nil, sharedTemplates(t), nil)))
+	t.Cleanup(srv.Close)
+	do := func(method, path string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", "txd-panel")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: pair.Access.Encoded})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res, string(b)
+	}
+
+	day := time.Now().In(cairo).AddDate(0, 0, -2).Format(time.DateOnly)
+	res, body := do("POST", "/transactions", url.Values{
+		"kind": {models.ExpenseTxKind.String()}, "account_id": {bank.ID}, "amount": {"100"},
+		"scheduled_to": {day}, "description": {"Lunch"}, "is_recurrent": {""},
+	})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", res.StatusCode, body)
+	}
+	page, err := repo.GetTransactionsPage(ctx, models.TxFilter{}, time.Time{}, &time.Time{})
+	if err != nil || len(page.History) != 1 {
+		t.Fatalf("history = %v, %v", len(page.History), err)
+	}
+	tx := page.History[0]
+	path := "/transactions/" + tx.ID + "/pick/time"
+
+	if _, body = do("GET", path, nil); !strings.Contains(body, "data-time-select") || !strings.Contains(body, "timeSelect(-1, true)") {
+		t.Error("no time select opened, without a max for a past day")
+	}
+	if res, _ = do("PUT", path, url.Values{"time": {"later"}}); res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("HX-Trigger"), "toast") {
+		t.Errorf("no time: status %d, trigger %q", res.StatusCode, res.Header.Get("HX-Trigger"))
+	}
+	if res, body = do("PUT", path, url.Values{"time": {"13:45"}}); res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", res.StatusCode, body)
+	}
+	got, err := repo.GetTransaction(ctx, tx.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(got.ScheduledTo.Year(), got.ScheduledTo.Month(), got.ScheduledTo.Day(), 13, 45, 0, 0, cairo)
+	if got.ScheduledTo.Format(time.DateOnly) != day || !got.ScheduledTo.Equal(want) {
+		t.Errorf("scheduled to = %v, want %v at 13:45 Cairo", got.ScheduledTo, day)
+	}
+	if !got.FulfilledAt.Equal(want) {
+		t.Errorf("fulfilled at = %v, want %v", got.FulfilledAt, want)
+	}
+	if got.NeedsReview {
+		t.Error("still needs review")
+	}
+	if a, err := repo.GetAccount(ctx, bank.ID); err != nil || a.Amount != 900 {
+		t.Errorf("balance = %v, %v, want 900", a.Amount, err)
+	}
+
+	// A fulfilled one dated today can't move ahead of now.
+	now := time.Now().In(cairo)
+	if now.Hour() < 23 {
+		res, body = do("POST", "/transactions", url.Values{
+			"kind": {models.ExpenseTxKind.String()}, "account_id": {bank.ID}, "amount": {"5"},
+			"scheduled_to": {now.Format(time.DateOnly)}, "description": {"Tea"}, "is_recurrent": {""},
+		})
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("status %d: %s", res.StatusCode, body)
+		}
+		page, err = repo.GetTransactionsPage(ctx, models.TxFilter{Q: "Tea"}, time.Time{}, &time.Time{})
+		if err != nil || len(page.History) != 1 {
+			t.Fatalf("tea = %v, %v", len(page.History), err)
+		}
+		teaPath := "/transactions/" + page.History[0].ID + "/pick/time"
+		// Dated today and fulfilled: the times after now are locked, and
+		// the days after today.
+		if _, body = do("GET", teaPath, nil); strings.Contains(body, "timeSelect(-1") {
+			t.Error("today's: no max time")
+		}
+		datePick := "/transactions/" + page.History[0].ID + "/pick/date"
+		if _, body = do("GET", datePick, nil); !strings.Contains(body, `data-datepicker-max="`+now.Format(time.DateOnly)+`"`) {
+			t.Error("fulfilled: no max day")
+		}
+		res, body = do("PUT", teaPath, url.Values{"time": {"23:59"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("HX-Trigger"), "ahead of now") ||
+			res.Header.Get("HX-Retarget") != "#"+views.QuickPickID("tx", page.History[0].ID, views.QuickPickTime) {
+			t.Errorf("ahead: status %d, trigger %q, retarget %q", res.StatusCode, res.Header.Get("HX-Trigger"), res.Header.Get("HX-Retarget"))
+		}
+		if strings.Contains(body, "Tea") || !strings.Contains(body, "data-time-select") {
+			t.Error("ahead: the pick should come back alone")
+		}
 	}
 }

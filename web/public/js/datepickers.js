@@ -9,7 +9,10 @@ function loadDatePickers(root = document) {
       loadRangePicker(el);
       continue;
     }
-    const picker = new Litepicker({ element: el });
+    // data-datepicker-max (YYYY-MM-DD) dims and locks the days after it.
+    const opts = { element: el };
+    if (el.dataset.datepickerMax) opts.maxDate = el.dataset.datepickerMax;
+    const picker = new Litepicker(opts);
     keepInViewport(picker);
     // Litepicker sets the value silently, data-datepicker-change opts into a
     // change event (e.g. for hx-trigger="change"). Litepicker reads the input

@@ -1,11 +1,13 @@
 package views
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/internal/slicesutils"
+	"github.com/omareloui/tyche/internal/tzctx"
 	"github.com/omareloui/tyche/web/views/components"
 	"github.com/omareloui/tyche/web/views/form"
 	"github.com/omareloui/tyche/web/views/icons"
@@ -112,6 +114,7 @@ const (
 	// QuickPickAccount and QuickPickDate are a transaction's only.
 	QuickPickAccount = "account"
 	QuickPickDate    = "date"
+	QuickPickTime    = "time"
 )
 
 // TxDateEditable tells the details can move the transaction to another day
@@ -133,7 +136,8 @@ func txDatePick(tx *models.Transaction) QuickPickProps {
 }
 
 // TxDatePicker moves a transaction to another day (its time of day kept),
-// a datepicker opened right away saving the picked day.
+// a datepicker opened right away saving the picked day; a fulfilled one's
+// days after today dimmed and locked.
 templ TxDatePicker(tx *models.Transaction) {
 	<div
 		id={ QuickPickID("tx", tx.ID, QuickPickDate) }
@@ -149,6 +153,9 @@ templ TxDatePicker(tx *models.Transaction) {
 			readonly
 			data-datepicker
 			data-datepicker-change
+			if !tx.FulfilledAt.IsZero() {
+				data-datepicker-max={ tzctx.Today(ctx).Format(time.DateOnly) }
+			}
 			hx-put={ txPickURL(tx.ID, QuickPickDate) }
 			hx-trigger="change"
 			hx-target="#txd-panel"
@@ -156,6 +163,71 @@ templ TxDatePicker(tx *models.Transaction) {
 			class="combo-chip txd-pick w-full cursor-pointer"
 		/>
 	</div>
+}
+
+// txShownTime is the time the row shows: when it was fulfilled, else when
+// it's scheduled; zero when a scheduled one has no time of day.
+func txShownTime(tx *models.Transaction) time.Time {
+	if !tx.FulfilledAt.IsZero() {
+		return tx.FulfilledAt
+	}
+	if models.HasTimeOfDay(tx.ScheduledTo) {
+		return tx.ScheduledTo
+	}
+	return time.Time{}
+}
+
+templ txTimeDisplay(at time.Time) {
+	if at.IsZero() {
+		<span class="truncate text-zinc-500">No time</span>
+	} else {
+		<span class="truncate tabular-nums">{ tzctx.In(ctx, at).Format("3:04pm") }</span>
+	}
+}
+
+// TxTimePicker is the transaction's time of day picked in place (on its
+// day, in the user's zone): a form.TimeSelect (open: right away) saving the
+// time set; a fulfilled one dated today can't pick a time ahead of now.
+templ TxTimePicker(tx *models.Transaction, open bool) {
+	{{ at := txShownTime(tx) }}
+	{{ id := QuickPickID("tx", tx.ID, QuickPickTime) }}
+	if !TxDateEditable(tx) {
+		<span id={ id } class="inline-flex items-center gap-1.5 min-w-0">
+			@txTimeDisplay(at)
+		</span>
+	} else {
+		{{ value := "" }}
+		if !at.IsZero() {
+			{{ value = tzctx.In(ctx, at).Format("15:04") }}
+		}
+		<form
+			id={ id }
+			class="min-w-0 txd-pick max-w-full"
+			hx-put={ txPickURL(tx.ID, QuickPickTime) }
+			hx-trigger="change"
+			hx-target="#txd-panel"
+			hx-swap="innerHTML"
+		>
+			@form.TimeSelect(form.TimeSelectProps{
+				Name: "time", Label: "Change the time", Value: value, Placeholder: "No time",
+				Max: txTimeMax(ctx, tx), Open: open, ButtonClass: "combo-chip txd-pick w-full",
+			})
+		</form>
+	}
+}
+
+// txTimeMax is the latest minute of the day a transaction's time can be
+// set to: now's when it's fulfilled and dated today, else -1 (any).
+func txTimeMax(ctx context.Context, tx *models.Transaction) int {
+	if tx.FulfilledAt.IsZero() {
+		return -1
+	}
+	today := tzctx.Today(ctx)
+	if tx.ScheduledTo.Format(time.DateOnly) != today.Format(time.DateOnly) {
+		return -1
+	}
+	now := tzctx.In(ctx, time.Now())
+	return now.Hour()*60 + now.Minute()
 }
 
 // TxAccountEditable tells the details can move the transaction to another

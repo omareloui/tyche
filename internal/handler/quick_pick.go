@@ -16,6 +16,7 @@ import (
 	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/internal/resperr"
 	"github.com/omareloui/tyche/web/views"
+	"github.com/omareloui/tyche/web/views/components"
 )
 
 // Quick picks: a details drawer's category / counterparty picked again in
@@ -36,10 +37,11 @@ func pickField(r *http.Request) (string, error) {
 	return "", errUnknownPick
 }
 
-// txPickField is a transaction's {field}: pickField's, its account or its
-// date.
+// txPickField is a transaction's {field}: pickField's, its account, its
+// date or its time of day.
 func txPickField(r *http.Request) (string, error) {
-	if f := r.PathValue("field"); f == views.QuickPickAccount || f == views.QuickPickDate {
+	switch f := r.PathValue("field"); f {
+	case views.QuickPickAccount, views.QuickPickDate, views.QuickPickTime:
 		return f, nil
 	}
 	return pickField(r)
@@ -114,10 +116,13 @@ func (h Handler) TxPicker(w http.ResponseWriter, r *http.Request) (templ.Compone
 	if err != nil {
 		return nil, err
 	}
-	if field == views.QuickPickDate {
+	if field == views.QuickPickDate || field == views.QuickPickTime {
 		tx, err := h.datePickableTx(r)
 		if err != nil {
 			return nil, err
+		}
+		if field == views.QuickPickTime {
+			return views.TxTimePicker(tx, true), nil
 		}
 		return views.TxDatePicker(tx), nil
 	}
@@ -158,7 +163,7 @@ func (h Handler) SetTxPick(w http.ResponseWriter, r *http.Request) (templ.Compon
 		return nil, err
 	}
 	pickable := h.pickableTx
-	if field == views.QuickPickDate {
+	if field == views.QuickPickDate || field == views.QuickPickTime {
 		pickable = h.datePickableTx
 	}
 	tx, err := pickable(r)
@@ -171,6 +176,9 @@ func (h Handler) SetTxPick(w http.ResponseWriter, r *http.Request) (templ.Compon
 
 	if field == views.QuickPickAccount {
 		return h.setTxAccountPick(w, r, tx, pickID)
+	}
+	if field == views.QuickPickTime {
+		return h.setTxTimePick(w, r, tx, pickID)
 	}
 
 	var edit models.TxBulkEdit
@@ -226,6 +234,47 @@ func (h Handler) SetTxPick(w http.ResponseWriter, r *http.Request) (templ.Compon
 		return nil, err
 	}
 	l.Info("picked transaction ref", zap.String("id", tx.ID), zap.String("field", field))
+
+	if err := h.renderTransactionsListOOB(w, r); err != nil {
+		return nil, err
+	}
+	d, err := h.txDetails(ctx, tx.ID)
+	if err != nil {
+		return nil, err
+	}
+	return views.TxDetailsPanel(d, &getClaims(ctx).DefaultCurrency), nil
+}
+
+// setTxTimePick moves a transaction to the picked time of day (HH:MM, in
+// the user's zone) on its day, fulfilled then when fulfilled, answering its
+// details and the list out of band.
+func (h Handler) setTxTimePick(w http.ResponseWriter, r *http.Request, tx *models.Transaction, pickID string) (templ.Component, error) {
+	ctx := r.Context()
+	l := logger.FromCtx(ctx)
+	// A refusal is told in a toast, the pick back to the time it had.
+	refused := func(msg string) (templ.Component, error) {
+		setHXTriggerJSON(w, map[string]any{components.ToastEvent: map[string]any{"lines": []string{msg}, "level": "error"}})
+		w.Header().Set("HX-Retarget", "#"+pickID)
+		w.Header().Set("HX-Reswap", "outerHTML")
+		return views.TxTimePicker(tx, false), nil
+	}
+	minute, ok := models.ParseTimeOfDay(r.FormValue("time"))
+	if !ok {
+		return refused("Pick a time.")
+	}
+	loc, err := h.repo.GetTimezone(ctx)
+	if err != nil {
+		loc = time.UTC
+	}
+	at := models.AtTimeOfDay(tx.ScheduledTo, minute, loc)
+	if !tx.FulfilledAt.IsZero() && at.After(time.Now()) {
+		return refused("A fulfilled transaction can't be ahead of now.")
+	}
+	if err := h.repo.SetTransactionTime(ctx, tx.ID, at); err != nil {
+		l.Error("saving transaction time", zap.Error(err), zap.String("id", tx.ID))
+		return nil, err
+	}
+	l.Info("picked transaction time", zap.String("id", tx.ID))
 
 	if err := h.renderTransactionsListOOB(w, r); err != nil {
 		return nil, err
