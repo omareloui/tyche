@@ -119,6 +119,12 @@ func (h Handler) SaveTxSplit(w http.ResponseWriter, r *http.Request) (templ.Comp
 	for _, it := range s.Tx.Items {
 		if it.Kind.IsCharge() {
 			charges[it.ID] = models.ParseChargeSplitMode(&it, r.FormValue("charge_"+it.ID))
+			// Who it's split between when equally; kept when not sent (by share).
+			if r.Form.Has("share_" + it.ID) {
+				shares[it.ID] = models.ParseSplitItemShare(r.Form["share_"+it.ID], people, 0)
+			} else {
+				shares[it.ID] = models.SplitItemShare{With: it.SharedWith}
+			}
 			continue
 		}
 		var qty float64

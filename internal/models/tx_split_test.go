@@ -85,6 +85,37 @@ func TestTxSplitCompute(t *testing.T) {
 			want: map[string]float64{SplitMe: 138, "ali": 358},
 		},
 		{
+			name: "a charge shared equally goes to the ones picked for it",
+			items: []TxItem{
+				{Name: "Steak", Total: 300, SharedWith: with("ali")},
+				{Name: "Salad", Total: 100, SharedWith: with("sara")},
+				{Kind: TxItemTip, Total: 30, SplitMode: ChargeSplitEqually, SharedWith: []ItemShare{{SplitMe, 1}}},
+				{Kind: TxItemDelivery, Total: 40, SharedWith: with("ali", "sara")},
+			},
+			people: []SplitPerson{ali, sara},
+			// The tip the user's alone, the delivery Ali's and Sara's.
+			want: map[string]float64{SplitMe: 30, "ali": 320, "sara": 120},
+		},
+		{
+			name: "a charge shared equally picked for nobody still in the split is everyone's",
+			items: []TxItem{
+				{Name: "Steak", Total: 300, SharedWith: with("ali")},
+				{Kind: TxItemTip, Total: 30, SharedWith: with("gone")},
+			},
+			people: []SplitPerson{ali, sara},
+			want:   map[string]float64{SplitMe: 10, "ali": 310, "sara": 10},
+		},
+		{
+			name: "a charge shared by share ignores its picks",
+			items: []TxItem{
+				{Name: "Steak", Total: 300, SharedWith: with("ali")},
+				{Name: "Salad", Total: 100},
+				{Kind: TxItemVAT, Rate: ptr(10), Total: 40, SharedWith: []ItemShare{{SplitMe, 1}}},
+			},
+			people: []SplitPerson{ali},
+			want:   map[string]float64{SplitMe: 110, "ali": 330},
+		},
+		{
 			name: "charges included in the prices add nothing",
 			items: []TxItem{
 				{Name: "Coffee", Total: 60, SharedWith: with("ali")},

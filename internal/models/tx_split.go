@@ -138,7 +138,8 @@ const (
 	ChargeSplitDefault ChargeSplitMode = iota
 	// ChargeSplitByShare follows what each one's items come to.
 	ChargeSplitByShare
-	// ChargeSplitEqually is the same for everyone.
+	// ChargeSplitEqually is the same for each one picked for it
+	// (TxItem.SharedWith), everyone when none is.
 	ChargeSplitEqually
 )
 
@@ -222,7 +223,7 @@ func (s *TxSplit) units(it *TxItem, at map[string]int, heads int) []float64 {
 
 // Compute works out everyone's share: each item split among who shares it,
 // the charges not included in the prices by share or per head
-// (ChargeByShare).
+// (ChargeByShare), per head of the ones picked for it (everyone when none).
 //
 // The lines may be in another currency than the account's: the parts then
 // stay in theirs, each one's total converted with the transaction's own rate
@@ -278,10 +279,20 @@ func (s *TxSplit) Compute() SplitResult {
 		if !it.Kind.IsCharge() || it.Included || it.Total == 0 {
 			continue
 		}
+		byShare := ChargeByShare(it)
+		payers := s.chargePayers(it, at, heads)
+		n := 0
+		for _, p := range payers {
+			if p {
+				n++
+			}
+		}
 		for o := range shares {
-			part := it.Total / float64(heads)
-			if ChargeByShare(it) && math.Abs(sub) > 0.000001 {
+			part := it.Total / float64(n)
+			if byShare && math.Abs(sub) > 0.000001 {
 				part = it.Total * shares[o].Subtotal / sub
+			} else if !payers[o] {
+				continue
 			}
 			if math.Abs(part) < 0.000001 {
 				continue
@@ -321,6 +332,37 @@ func (s *TxSplit) Compute() SplitResult {
 		Shares: shares, Total: total, Mismatch: TxItemsMismatch(s.Tx.Items, s.Tx.Amount, acc),
 		LinesCur: cur, LinesTotal: linesTotal, Foreign: foreign,
 	}
+}
+
+// chargePayers are the heads (the user first, then the people) a charge
+// shared equally is split between: the ones picked for it still in the
+// split, everyone when none is (or when shared by everyone).
+func (s *TxSplit) chargePayers(it *TxItem, at map[string]int, heads int) []bool {
+	p := make([]bool, heads)
+	found := false
+	if !it.SharedByAll {
+		for _, sh := range it.SharedWith {
+			if i, ok := at[sh.Person]; ok {
+				p[i] = true
+				found = true
+			}
+		}
+	}
+	if !found {
+		for i := range p {
+			p[i] = true
+		}
+	}
+	return p
+}
+
+// ChargeShares is who a charge shared equally is split between, for its
+// toggles: the ones picked for it still in the split, else SplitEveryone.
+func (s *TxSplit) ChargeShares(it *TxItem) []string {
+	if ids := s.ItemShares(it); len(ids) > 0 {
+		return ids
+	}
+	return []string{SplitEveryone}
 }
 
 // ItemShares is how the item is shared, for its toggles: SplitEveryone, or

@@ -50,7 +50,7 @@ func TestItemSharesKeptOnReplace(t *testing.T) {
 		{ID: "pizza", Name: "Pizza", Total: 60, SharedWith: []models.ItemShare{{Person: models.SplitMe, Units: 1}, {Person: "ali", Units: 1}}},
 		{ID: "fries", Name: "Fries", Total: 30, SharedByAll: true},
 		{ID: "soda", Name: "Soda", Total: 10},
-		{ID: "tip", Kind: models.TxItemTip, Total: 5, SplitMode: models.ChargeSplitByShare},
+		{ID: "tip", Kind: models.TxItemTip, Total: 5, SplitMode: models.ChargeSplitByShare, SharedWith: []models.ItemShare{{Person: models.SplitMe, Units: 1}}},
 	}
 	if err := replaceItemsWithTxn(ctx, q, owner, items); err != nil {
 		t.Fatal(err)
@@ -74,8 +74,12 @@ func TestItemSharesKeptOnReplace(t *testing.T) {
 	if got := shares["pizza"]; len(got) != 2 || !slices.Contains(got, models.ItemShare{Person: models.SplitMe, Units: 1}) || !slices.Contains(got, models.ItemShare{Person: "ali", Units: 1}) {
 		t.Errorf("pizza shared with %v, want me and ali", got)
 	}
-	if len(shares) != 1 {
-		t.Errorf("shares = %v, want only pizza's", shares)
+	// A charge's: who it's split between equally.
+	if got := shares["tip"]; !slices.Equal(got, []models.ItemShare{{Person: models.SplitMe, Units: 1}}) {
+		t.Errorf("tip shared with %v, want me", got)
+	}
+	if len(shares) != 2 {
+		t.Errorf("shares = %v, want only pizza's and the tip's", shares)
 	}
 	rows, err := q.GetTransactionItemsOf(ctx, sql.NullString{String: "tx", Valid: true})
 	if err != nil {

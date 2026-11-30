@@ -188,7 +188,7 @@ templ TxSplitPanel(s *models.TxSplit, cps []models.Counterparty, msg TxSplitMsg)
 					<ul class="grid grid-cols-1 gap-2">
 						for i := range tx.Items {
 							if tx.Items[i].Kind.IsCharge() {
-								@splitCharge(&tx.Items[i], cur)
+								@splitCharge(s, &tx.Items[i], cur)
 							}
 						}
 					</ul>
@@ -391,26 +391,52 @@ templ splitUnitsRow(name, id, label string, n int, more bool) {
 }
 
 // splitCharge is a charge with how it's shared: by what each one's items
-// come to, or equally (charge_<id>, its default from its rate); one
-// included in the prices adds nothing.
-templ splitCharge(it *models.TxItem, cur *models.Currency) {
-	<li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 text-sm text-zinc-400">
-		<span class="min-w-0 truncate">
-			{ it.Label() }
-			if it.Included {
-				<span class="text-zinc-500">· in the prices</span>
+// come to, or equally (charge_<id>, its default from its rate) between the
+// ones picked for it (share_<id>, like an item's chips; everyone when none,
+// e.g. only the user for a tip they paid alone); one included in the prices
+// adds nothing.
+templ splitCharge(s *models.TxSplit, it *models.TxItem, cur *models.Currency) {
+	{{ equally := !it.Included && !models.ChargeByShare(it) && len(s.People) > 0 }}
+	<li class="grid gap-2 px-3 text-sm text-zinc-400">
+		<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+			<span class="min-w-0 truncate">
+				{ it.Label() }
+				if it.Included {
+					<span class="text-zinc-500">· in the prices</span>
+				}
+			</span>
+			<span class="ml-auto inline-flex items-center gap-3">
+				if !it.Included {
+					{{ byShare := models.ChargeByShare(it) }}
+					<span class="inline-flex p-0.5 rounded-full ring-1 ring-zinc-700" role="radiogroup" aria-label={ "How " + it.Label() + " is shared" }>
+						@splitChargeOption(it.ID, "share", "By share", byShare)
+						@splitChargeOption(it.ID, "equal", "Equally", !byShare)
+					</span>
+				}
+				<span class={ "sensitive tabular-nums", templ.KV("line-through decoration-zinc-600 text-zinc-500", it.Included) }>{ cur.Format(it.Total) }</span>
+			</span>
+		</div>
+		if equally {
+			{{ picked := s.ChargeShares(it) }}
+			{{ name := "share_" + it.ID }}
+			// Sent even with no chip picked (then everyone), unlike a charge
+			// shared by share, whose picks are kept.
+			<input type="hidden" name={ name } value=""/>
+			<div x-data="splitChips" @change="pick($event)" class="flex flex-wrap gap-1.5" role="group" aria-label={ "Who pays " + it.Label() }>
+				@splitChip(name, models.SplitEveryone, "Everyone", slices.Contains(picked, models.SplitEveryone))
+				@splitChip(name, models.SplitMe, "You", slices.Contains(picked, models.SplitMe))
+				for _, p := range s.People {
+					@splitChip(name, p.ID, p.Name, slices.Contains(picked, p.ID))
+				}
+			</div>
+			{{ n := len(picked) }}
+			if picked[0] == models.SplitEveryone {
+				{{ n = len(s.People) + 1 }}
 			}
-		</span>
-		<span class="ml-auto inline-flex items-center gap-3">
-			if !it.Included {
-				{{ byShare := models.ChargeByShare(it) }}
-				<span class="inline-flex p-0.5 rounded-full ring-1 ring-zinc-700" role="radiogroup" aria-label={ "How " + it.Label() + " is shared" }>
-					@splitChargeOption(it.ID, "share", "By share", byShare)
-					@splitChargeOption(it.ID, "equal", "Equally", !byShare)
-				</span>
+			if n > 1 {
+				<p class="-mt-1 text-xs text-zinc-500 tabular-nums">{ fmt.Sprintf("%s each", cur.Format(cur.Round(it.Total/float64(n)))) }</p>
 			}
-			<span class={ "sensitive tabular-nums", templ.KV("line-through decoration-zinc-600 text-zinc-500", it.Included) }>{ cur.Format(it.Total) }</span>
-		</span>
+		}
 	</li>
 }
 

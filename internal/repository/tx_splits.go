@@ -123,7 +123,8 @@ func (r *Repository) TxSplitOf(ctx context.Context, tx *models.Transaction) (*mo
 
 // SaveTxSplit writes who the transaction's bill is split with (counterparty
 // ids, in order) and how each of its lines is shared (by line id; lines left
-// out are the user's) and each charge's (by line id; left out, kept).
+// out are the user's; a charge's are who it's split between equally, none
+// = everyone) and each charge's mode (by line id; left out, kept).
 func (r *Repository) SaveTxSplit(ctx context.Context, txID string, people []string, shares map[string]models.SplitItemShare, charges map[string]models.ChargeSplitMode) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
 		l := logger.FromCtx(ctx)
@@ -164,10 +165,13 @@ func (r *Repository) SaveTxSplit(ctx context.Context, txID string, people []stri
 					l.Error("setting charge split mode", zap.Error(err), zap.String("item_id", it.ID))
 					return err
 				}
-				continue
 			}
 			sh, ok := shares[it.ID]
-			if !ok || models.TxItemKindOf(it.Kind).IsCharge() {
+			if !ok {
+				continue
+			}
+			// A charge shared by everyone is one picked for nobody.
+			if sh.All && models.TxItemKindOf(it.Kind).IsCharge() {
 				continue
 			}
 			if sh.All {

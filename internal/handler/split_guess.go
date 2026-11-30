@@ -145,6 +145,7 @@ func (h Handler) describeSplit(r *http.Request, s *models.TxSplit) (templ.Compon
 	for _, it := range s.Tx.Items {
 		if it.Kind.IsCharge() {
 			charges[it.ID] = it.SplitMode
+			shares[it.ID] = models.SplitItemShare{With: it.SharedWith}
 			continue
 		}
 		sh, ok := out.Shares[it.ID]
