@@ -21,6 +21,7 @@ templ Main(
 			// Drawers fetched on demand (components.DrawerSlot) open here.
 			<div id="drawer" class="contents"></div>
 			@components.ConfirmDialog()
+			@components.Toast()
 			<script>
 				document.body.addEventListener("htmx:beforeSwap", function (ev) {
 					const status = ev.detail.xhr.status;

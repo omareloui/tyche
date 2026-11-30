@@ -1068,3 +1068,36 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 });
+
+// toast is the app's passing message (components.Toast): lines shown for a
+// few seconds, from an HX-Trigger "toast" {lines} or show(lines).
+document.addEventListener("alpine:init", () => {
+  Alpine.store("toast", {
+    lines: [],
+    timer: null,
+
+    show(lines) {
+      clearTimeout(this.timer);
+      this.lines = Array.isArray(lines) ? lines : [String(lines)];
+      this.timer = setTimeout(() => this.dismiss(), 6000);
+    },
+
+    dismiss() {
+      clearTimeout(this.timer);
+      this.lines = [];
+    },
+
+    // hold keeps it while it's being swiped, release gives it its time back.
+    hold() {
+      clearTimeout(this.timer);
+    },
+    release() {
+      if (this.lines.length) this.timer = setTimeout(() => this.dismiss(), 4000);
+    },
+  });
+
+  document.addEventListener("toast", (ev) => {
+    const lines = ev.detail?.lines;
+    if (lines?.length) Alpine.store("toast").show(lines);
+  });
+});

@@ -1,0 +1,45 @@
+package components
+
+import "github.com/omareloui/tyche/web/views/icons"
+
+// ToastEvent is the HX-Trigger event showing Toast, with {"lines": [...]}:
+// a passing message of what an action did (e.g. the payments a split's
+// change updated), dismissed by × or a swipe, or after a few seconds.
+const ToastEvent = "toast"
+
+// Toast is the app's passing message (the toast store in main.js), in every
+// page; quick add's and the delete's undo toasts look alike.
+templ Toast() {
+	<div
+		x-data
+		x-cloak
+		x-show="$store.toast.lines.length"
+		x-transition.opacity.duration.150ms
+	>
+		<div
+			x-data="toastSwipe"
+			x-bind="swipe"
+			@toast-hold="$store.toast.hold()"
+			@toast-release="$store.toast.release()"
+			@toast-dismiss="$store.toast.dismiss()"
+			role="status"
+			class="fixed z-60 bottom-[calc(6rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 w-max max-w-[calc(100vw-2rem)] sm:max-w-md pl-4 pr-1.5 py-1.5 touch-none select-none rounded-3xl bg-zinc-800/25 backdrop-blur-2xl backdrop-saturate-200 ring-1 ring-white/15 shadow-lg shadow-black/30"
+		>
+			@icons.Check("16", &templ.Attributes{"class": "shrink-0 text-emerald-400"})
+			<ul class="grid gap-0.5 py-1.5 min-w-0 text-base">
+				<template x-for="(line, i) in $store.toast.lines" :key="i">
+					<li x-text="line"></li>
+				</template>
+			</ul>
+			<button
+				type="button"
+				@click="$store.toast.dismiss()"
+				title="Dismiss"
+				aria-label="Dismiss"
+				class="shrink-0 grid place-items-center size-9 rounded-full text-zinc-400 cursor-pointer transition-colors hover:bg-white/5 hover:text-zinc-200"
+			>
+				@icons.X("16")
+			</button>
+		</div>
+	</div>
+}

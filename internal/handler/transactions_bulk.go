@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 	"github.com/oklog/ulid"
@@ -209,13 +211,33 @@ func (h Handler) BulkTagOption(w http.ResponseWriter, r *http.Request) (templ.Co
 	return form.ComboOptionItem(form.ComboOption{Value: names[0], Label: names[0]}, false), nil
 }
 
-// setHXTriggerJSON sets the answer's HX-Trigger to events with details.
+// setHXTriggerJSON sets the answer's HX-Trigger to events with details,
+// anything past ASCII escaped (asciiJSON): browsers read headers as Latin-1,
+// so "E£" or "→" would come out garbled.
 func setHXTriggerJSON(w http.ResponseWriter, events map[string]any) {
 	b, err := json.Marshal(events)
 	if err != nil {
 		return
 	}
-	w.Header().Set("HX-Trigger", string(b))
+	w.Header().Set("HX-Trigger", asciiJSON(b))
+}
+
+// asciiJSON is the JSON b with every non-ASCII character as a \u escape
+// (surrogate pairs past the BMP), valid JSON safe in a header.
+func asciiJSON(b []byte) string {
+	var sb strings.Builder
+	for _, r := range string(b) {
+		switch {
+		case r < utf8.RuneSelf:
+			sb.WriteRune(r)
+		case r > 0xFFFF:
+			r1, r2 := utf16.EncodeRune(r)
+			fmt.Fprintf(&sb, "\\u%04x\\u%04x", r1, r2)
+		default:
+			fmt.Fprintf(&sb, "\\u%04x", r)
+		}
+	}
+	return sb.String()
 }
 
 func (h Handler) bulkEditDeps(r *http.Request) ([]models.Category, []models.Counterparty, error) {
