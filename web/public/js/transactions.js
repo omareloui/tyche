@@ -1757,6 +1757,15 @@ document.addEventListener("htmx:beforeRequest", (e) => {
 
 document.addEventListener("htmx:beforeHistorySave", () => Alpine.store("txs")?.flush());
 
+// tx-open (an answer's HX-Trigger, e.g. a shared receipt attached to a
+// transaction) opens the transaction's details.
+document.addEventListener("tx-open", (e) => {
+  const id = e.detail?.value;
+  if (id && document.getElementById("tx-details")) {
+    htmx.ajax("GET", txDetailsURL(id), { target: "#tx-details", swap: "innerHTML" });
+  }
+});
+
 // Bulk actions (txSel's review, the bulk edit's save, deleting all of the
 // filter's) show the rows they act on busy.
 document.addEventListener("htmx:beforeRequest", (e) => {

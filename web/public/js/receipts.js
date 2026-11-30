@@ -115,11 +115,21 @@
   });
 
   // An image shared to the installed app: the service worker (sw.js) keeps
-  // it and opens /transactions?new&shared=receipt, the create form opening
-  // by ?new; the image is scanned there, then dropped (a reload doesn't scan
-  // it again).
+  // it and opens /transactions?shared=receipt. It's read once (POST
+  // /receipts/shared) into a drawer asking what it's for
+  // (views.SharedReceiptDrawer): a new transaction (the create form scanning
+  // it, answered from the scan's cache) or one already there, whose lines it
+  // replaces. Then dropped (a reload doesn't read it again).
   const SHARED = "tyche-shared";
   const SHARED_URL = "/__shared-receipt";
+  // sharedFile is the image as shared, for the create form's scan, which
+  // resizes it the same way, so it hits the cache.
+  let sharedFile = null;
+
+  function openCreateForm() {
+    const scope = document.querySelector("[x-init^='createFormFromURL']");
+    if (scope) Alpine.$data(scope).openCreateForm = true;
+  }
 
   async function takeShared() {
     let res;
@@ -133,8 +143,38 @@
     if (!res) return;
     const name = decodeURIComponent(res.headers.get("X-File-Name") || "receipt");
     const blob = await res.blob();
-    scanInCreateForm(new File([blob], name, { type: blob.type }));
+    sharedFile = new File([blob], name, { type: blob.type });
+    // Scanning off: the create form, to type it.
+    if (!document.querySelector("#tx-create [data-receipt-input]")) {
+      openCreateForm();
+      return;
+    }
+    const form = document.createElement("form");
+    form.hidden = true;
+    form.enctype = "multipart/form-data";
+    form.setAttribute("hx-encoding", "multipart/form-data");
+    const input = document.createElement("input");
+    input.type = "file";
+    input.name = "receipt";
+    const dt = new DataTransfer();
+    dt.items.add(await resize(sharedFile));
+    input.files = dt.files;
+    form.append(input);
+    document.body.append(form);
+    Alpine.store("toast").show(["Reading the receipt with AI…"]);
+    try {
+      await htmx.ajax("POST", "/receipts/shared", { source: form, target: "#drawer", swap: "innerHTML" });
+    } finally {
+      form.remove();
+    }
   }
+
+  // The shared receipt's "New transaction" (its drawer closing itself).
+  document.addEventListener("click", (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest("[data-shared-new]")) return;
+    openCreateForm();
+    scanInCreateForm(sharedFile);
+  });
 
   const url = new URL(location.href);
   if (url.searchParams.get("shared") === "receipt") {

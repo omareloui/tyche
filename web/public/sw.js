@@ -57,8 +57,8 @@ self.addEventListener("activate", (e) => {
 });
 
 // An image shared to the app (the manifest's share_target posts it here) is
-// kept for the transactions page, which opens the create form and scans it
-// (receipts.js), then deletes it.
+// kept for the transactions page, which asks whether it's a new transaction
+// or one there (receipts.js), then deletes it.
 const SHARED = "tyche-shared";
 const SHARED_URL = "/__shared-receipt";
 const SHARE_ACTION = "/share-receipt";
@@ -70,7 +70,7 @@ async function takeShare(req) {
     if (file) {
       const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || "receipt") };
       await c.put(SHARED_URL, new Response(file, { headers }));
-      return Response.redirect("/transactions?new&shared=receipt", 303);
+      return Response.redirect("/transactions?shared=receipt", 303);
     }
   } catch {}
   return Response.redirect("/transactions?new", 303);

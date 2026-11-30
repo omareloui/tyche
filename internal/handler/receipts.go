@@ -441,16 +441,8 @@ func (h Handler) ScanReceiptIntoTx(w http.ResponseWriter, r *http.Request) (temp
 	if err != nil {
 		return nil, scanError(w, "#txd-scan-error-"+tx.ID, err)
 	}
-	items := scan.result.TxItems()
-	if models.TxWindowsEditable(tx) {
-		// The items' printed warranties, from its day.
-		items = scan.result.TxItemsOn(tx.ScheduledTo)
-	}
-	lineCur, warning := h.receiptCurrency(r.Context(), scan.result, &tx.Account)
-	models.SetTxItemsCurrency(items, lineCur, &tx.Account.Currency)
-	models.NormalizeTxItems(items, lineCur)
-	items = models.SortTxItems(items)
-	if err := h.repo.SetTxItems(r.Context(), tx.ID, items, scan.receiptID); err != nil {
+	items, warning, err := h.applyReceiptToTx(r.Context(), tx, scan.result, scan.receiptID)
+	if err != nil {
 		return nil, err
 	}
 	rec := &views.ReceiptFD{
@@ -464,6 +456,25 @@ func (h Handler) ScanReceiptIntoTx(w http.ResponseWriter, r *http.Request) (temp
 		rec.Notice += " Merchant: " + m + " (set it from Edit)."
 	}
 	return h.txItemsAnswer(w, r, tx.ID, nil, rec)
+}
+
+// applyReceiptToTx makes what a receipt read the saved transaction's lines
+// (replacing the ones it had) and links its image, answering the lines and
+// a warning to show (another currency than the account's, unknown).
+func (h Handler) applyReceiptToTx(ctx context.Context, tx *models.Transaction, res *receiptocr.Result, receiptID string) ([]models.TxItem, string, error) {
+	items := res.TxItems()
+	if models.TxWindowsEditable(tx) {
+		// The items' printed warranties, from its day.
+		items = res.TxItemsOn(tx.ScheduledTo)
+	}
+	lineCur, warning := h.receiptCurrency(ctx, res, &tx.Account)
+	models.SetTxItemsCurrency(items, lineCur, &tx.Account.Currency)
+	models.NormalizeTxItems(items, lineCur)
+	items = models.SortTxItems(items)
+	if err := h.repo.SetTxItems(ctx, tx.ID, items, receiptID); err != nil {
+		return nil, "", err
+	}
+	return items, warning, nil
 }
 
 // EstimateItemsAmount answers the form's lines' "Use as the amount": their

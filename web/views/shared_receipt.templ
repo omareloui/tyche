@@ -1,0 +1,129 @@
+package views
+
+import (
+	"fmt"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// SharedReceiptData is an image shared to the app, read: what it read and
+// the transactions to attach it to, or the error reading it.
+type SharedReceiptData struct {
+	// ReceiptID is the receipt stored (unlinked), ImageURL its image.
+	ReceiptID string
+	ImageURL  string
+	// Merchant, Day and Total are what it read, empty when it didn't.
+	Merchant string
+	Day      string
+	Total    string
+	// Error is why it couldn't be read: only a new transaction then.
+	Error string
+	Q     string
+	Cands []SharedReceiptCandidate
+}
+
+// SharedReceiptCandidate is a transaction a shared receipt can go to.
+type SharedReceiptCandidate struct {
+	Tx     models.Transaction
+	Likely bool
+}
+
+// SharedReceiptListID is the candidates' list, re-fetched by the search.
+const SharedReceiptListID = "shared-receipt-list"
+
+func sharedReceiptCandidatesURL(receiptID string) string {
+	return fmt.Sprintf("/receipts/shared/%s/candidates", receiptID)
+}
+
+// SharedReceiptDrawer asks what an image shared to the app is for: a new
+// transaction (the create form scanning it, receipts.js) or one already
+// there, whose lines it replaces.
+templ SharedReceiptDrawer(d *SharedReceiptData) {
+	@components.Drawer(components.DrawerProps{Label: "Shared receipt", Attrs: templ.Attributes{"data-shared-receipt": ""}}) {
+		<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
+			if d.ImageURL != "" {
+				<a href={ templ.SafeURL(d.ImageURL) } target="_blank" class="shrink-0">
+					<img src={ d.ImageURL } alt="The receipt" class="w-12 h-16 object-cover rounded-lg bg-zinc-800"/>
+				</a>
+			} else {
+				<div class="grid place-items-center shrink-0 w-12 h-16 rounded-lg bg-zinc-800/70">
+					@icons.Receipt("20", &templ.Attributes{"class": "text-zinc-500"})
+				</div>
+			}
+			<div class="flex-1 min-w-0">
+				<h2 class="text-lg font-bold leading-snug">Shared receipt</h2>
+				if d.Error == "" {
+					<p class="text-sm text-zinc-400 truncate">
+						if d.Merchant != "" {
+							{ d.Merchant }
+						} else {
+							Unknown merchant
+						}
+						if d.Day != "" {
+							· { d.Day }
+						}
+					</p>
+					if d.Total != "" {
+						<p class="text-sm font-semibold tabular-nums sensitive">{ d.Total }</p>
+					}
+				}
+			</div>
+			@components.DrawerClose()
+		</header>
+		<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-3 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain">
+			if d.Error != "" {
+				<p class="text-sm text-red-300" role="alert">{ d.Error }</p>
+			}
+			<button type="button" class="btn-primary w-full justify-center" data-shared-new @click="$dispatch('drawer-saved')">
+				@icons.Plus("16")
+				New transaction
+			</button>
+			if d.Error == "" {
+				<p class="text-sm text-zinc-400 pt-2">Or add it to a transaction already there (its lines are replaced):</p>
+				<input
+					type="search"
+					name="q"
+					value={ d.Q }
+					placeholder="Search the expenses"
+					aria-label="Search the expenses"
+					autocomplete="off"
+					class="input-field"
+					hx-get={ sharedReceiptCandidatesURL(d.ReceiptID) }
+					hx-trigger="input changed delay:300ms, search"
+					hx-target={ "#" + SharedReceiptListID }
+					hx-swap="outerHTML"
+				/>
+				@SharedReceiptCandidates(d.ReceiptID, d.Cands)
+			}
+		</div>
+	}
+}
+
+// SharedReceiptCandidates are the expenses to attach the receipt to, the
+// likely ones first.
+templ SharedReceiptCandidates(receiptID string, cands []SharedReceiptCandidate) {
+	<ul id={ SharedReceiptListID } class="grid gap-2">
+		if len(cands) == 0 {
+			<li class="text-sm text-zinc-500">No expense matches.</li>
+		}
+		for i := range cands {
+			{{ c := &cands[i] }}
+			<li>
+				<button
+					type="button"
+					hx-put={ fmt.Sprintf("/transactions/%s/receipt", c.Tx.ID) }
+					hx-vals={ fmt.Sprintf(`{"receipt_id": %q}`, receiptID) }
+					hx-swap="none"
+					if c.Tx.ItemsCount > 0 {
+						hx-confirm={ fmt.Sprintf("Replace its %s with the receipt's?", txItemsCountLabel(c.Tx.ItemsCount)) }
+						data-confirm-label="Replace"
+					}
+					class="cursor-pointer w-full flex items-start gap-3 px-3 py-2.5 rounded-xl bg-zinc-700/30 text-left transition-colors hover:bg-zinc-600/40"
+				>
+					@txCandidateBody(&c.Tx, c.Likely)
+				</button>
+			</li>
+		}
+	</ul>
+}

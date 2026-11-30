@@ -142,6 +142,10 @@ func New(h *handler.Handler) Router {
 	mux.Handle("POST /receipts/scan/{id}", handle(h.ScanReceiptIntoForm, middleware.HTMXOnly))
 	mux.Handle("POST /receipts/estimate/{id}", handle(h.EstimateItemsAmount, middleware.HTMXOnly))
 	mux.Handle("POST /transactions/{id}/receipt", handle(h.ScanReceiptIntoTx, middleware.HTMXOnly))
+	// An image shared to the installed app: a new transaction or one there.
+	mux.Handle("POST /receipts/shared", handle(h.SharedReceipt, middleware.HTMXOnly))
+	mux.Handle("GET /receipts/shared/{id}/candidates", handle(h.SharedReceiptCandidates, middleware.HTMXOnly))
+	mux.Handle("PUT /transactions/{id}/receipt", handle(h.AttachReceiptToTx, middleware.HTMXOnly))
 	mux.Handle("POST /transactions/{id}/items", handle(h.AddTxItem))
 	mux.Handle("DELETE /transactions/{id}/items/{itemID}", handle(h.DeleteTxItem))
 	mux.Handle("PUT /transactions/{id}/items/{itemID}", handle(h.UpdateTxItem, middleware.HTMXOnly))

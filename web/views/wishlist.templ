@@ -467,7 +467,6 @@ templ WishTxCandidates(item *models.WishlistItem, cands []WishTxCandidate) {
 		}
 		for i := range cands {
 			{{ c := &cands[i] }}
-			{{ v := newTxView(ctx, &c.Tx) }}
 			<li>
 				<button
 					type="button"
@@ -477,67 +476,75 @@ templ WishTxCandidates(item *models.WishlistItem, cands []WishTxCandidate) {
 					hx-swap="outerHTML"
 					class="cursor-pointer w-full flex items-start gap-3 px-3 py-2.5 rounded-xl bg-zinc-700/30 text-left transition-colors hover:bg-zinc-600/40"
 				>
-					@wishTxTile(&c.Tx, &v)
-					<div class="flex-1 min-w-0 grid gap-0.5">
-						<p class="flex items-center gap-2 min-w-0">
-							<span class="truncate font-medium">{ v.title }</span>
-							if c.Likely {
-								<span class="chip shrink-0 text-emerald-300">Likely</span>
-							}
-						</p>
-						if v.subtitle != "" {
-							<p class={ "text-sm text-zinc-400 truncate", templ.KV("sensitive", v.subtitleSensitive) }>{ v.subtitle }</p>
-						}
-						<p class="text-xs text-zinc-500 truncate">
-							{ formatTxDay(c.Tx.ScheduledTo) }
-							if v.time != "" {
-								· { v.time }
-							}
-							· { v.account }
-							if c.Tx.FulfilledAt.IsZero() {
-								· Scheduled
-							}
-						</p>
-						if c.Tx.Category != nil || c.Tx.ItemsCount > 0 || c.Tx.Receipt != nil || len(c.Tx.Wishes) > 0 || c.Tx.FromSMS {
-							<div class="flex flex-wrap gap-1 mt-1">
-								if c.Tx.Category != nil {
-									<span class="chip max-w-40">
-										@categoryDot(c.Tx.Category.Color)
-										<span class="truncate">{ c.Tx.Category.Name }</span>
-									</span>
-								}
-								if c.Tx.ItemsCount > 0 {
-									<span class="chip">
-										@icons.Receipt("12")
-										{ txItemsCountLabel(c.Tx.ItemsCount) }
-									</span>
-								}
-								if c.Tx.Receipt != nil {
-									<span class="chip">
-										@icons.Image("12")
-										Receipt
-									</span>
-								}
-								if c.Tx.FromSMS {
-									<span class="chip">SMS</span>
-								}
-								if len(c.Tx.Wishes) > 0 {
-									<span class="chip max-w-40 text-pink-300" title={ txWishesTitle(c.Tx.Wishes) }>
-										@icons.Gift("12")
-										<span class="truncate">{ c.Tx.Wishes[0].Name }</span>
-										if len(c.Tx.Wishes) > 1 {
-											<span class="text-zinc-400">{ fmt.Sprintf("+%d", len(c.Tx.Wishes)-1) }</span>
-										}
-									</span>
-								}
-							</div>
-						}
-					</div>
-					<span class={ "shrink-0 self-start tabular-nums font-semibold", templ.KV("sensitive", v.sensitive) }>{ v.amount }</span>
+					@txCandidateBody(&c.Tx, c.Likely)
 				</button>
 			</li>
 		}
 	</ul>
+}
+
+// txCandidateBody is a transaction to pick in a picker's list (a wish's
+// expense, a shared receipt's): its avatar, title, day, account, chips and
+// amount, a likely one flagged.
+templ txCandidateBody(tx *models.Transaction, likely bool) {
+	{{ v := newTxView(ctx, tx) }}
+	@wishTxTile(tx, &v)
+	<div class="flex-1 min-w-0 grid gap-0.5">
+		<p class="flex items-center gap-2 min-w-0">
+			<span class="truncate font-medium">{ v.title }</span>
+			if likely {
+				<span class="chip shrink-0 text-emerald-300">Likely</span>
+			}
+		</p>
+		if v.subtitle != "" {
+			<p class={ "text-sm text-zinc-400 truncate", templ.KV("sensitive", v.subtitleSensitive) }>{ v.subtitle }</p>
+		}
+		<p class="text-xs text-zinc-500 truncate">
+			{ formatTxDay(tx.ScheduledTo) }
+			if v.time != "" {
+				· { v.time }
+			}
+			· { v.account }
+			if tx.FulfilledAt.IsZero() {
+				· Scheduled
+			}
+		</p>
+		if tx.Category != nil || tx.ItemsCount > 0 || tx.Receipt != nil || len(tx.Wishes) > 0 || tx.FromSMS {
+			<div class="flex flex-wrap gap-1 mt-1">
+				if tx.Category != nil {
+					<span class="chip max-w-40">
+						@categoryDot(tx.Category.Color)
+						<span class="truncate">{ tx.Category.Name }</span>
+					</span>
+				}
+				if tx.ItemsCount > 0 {
+					<span class="chip">
+						@icons.Receipt("12")
+						{ txItemsCountLabel(tx.ItemsCount) }
+					</span>
+				}
+				if tx.Receipt != nil {
+					<span class="chip">
+						@icons.Image("12")
+						Receipt
+					</span>
+				}
+				if tx.FromSMS {
+					<span class="chip">SMS</span>
+				}
+				if len(tx.Wishes) > 0 {
+					<span class="chip max-w-40 text-pink-300" title={ txWishesTitle(tx.Wishes) }>
+						@icons.Gift("12")
+						<span class="truncate">{ tx.Wishes[0].Name }</span>
+						if len(tx.Wishes) > 1 {
+							<span class="text-zinc-400">{ fmt.Sprintf("+%d", len(tx.Wishes)-1) }</span>
+						}
+					</span>
+				}
+			</div>
+		}
+	</div>
+	<span class={ "shrink-0 self-start tabular-nums font-semibold", templ.KV("sensitive", v.sensitive) }>{ v.amount }</span>
 }
 
 // wishTxTile is a candidate's avatar: its counterparty's icon, else its
