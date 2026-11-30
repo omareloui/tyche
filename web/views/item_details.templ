@@ -369,7 +369,10 @@ templ itemDetailsMerchants(st *models.ItemStats) {
 					}
 					<div class="flex-1 min-w-0">
 						if m.Merchant != nil {
-							<a href={ templ.SafeURL("/counterparties?" + CounterpartyDetailsParam + "=" + m.Merchant.ID) } class="block text-sm truncate hover:underline">{ m.Merchant.Name }</a>
+							<div class="flex items-center gap-2 min-w-0">
+								<a href={ templ.SafeURL("/counterparties?" + CounterpartyDetailsParam + "=" + m.Merchant.ID) } class="text-sm truncate hover:underline">{ m.Merchant.Name }</a>
+								@itemMerchantRating(m.Merchant.Rating)
+							</div>
 						} else {
 							<p class="text-sm truncate text-zinc-400">No merchant</p>
 						}
@@ -390,6 +393,20 @@ templ itemDetailsMerchants(st *models.ItemStats) {
 				</li>
 			}
 		</ul>
+	}
+}
+
+// itemMerchantRating shows a merchant's stars read only (rated on its
+// details), nothing when unrated.
+templ itemMerchantRating(rating int) {
+	if rating > 0 {
+		<span class="flex items-center shrink-0" role="img" aria-label={ fmt.Sprintf("Rated %d of %d stars", rating, models.MaxRating) } title={ fmt.Sprintf("Rated %d of %d", rating, models.MaxRating) }>
+			for i := 1; i <= models.MaxRating; i++ {
+				<span class={ templ.KV("text-amber-400 [&_svg]:fill-amber-400", i <= rating), templ.KV("text-zinc-700", i > rating) }>
+					@icons.Star("11")
+				</span>
+			}
+		</span>
 	}
 }
 

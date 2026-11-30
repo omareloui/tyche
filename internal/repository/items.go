@@ -212,6 +212,7 @@ func (r *Repository) itemLines(ctx context.Context, q *queries.Queries, itemID s
 			lines[i].Merchant = &models.Counterparty{
 				ID: row.CounterpartyID.String, Name: row.CounterpartyName.String,
 				Icon: row.CounterpartyIcon.String, Color: row.CounterpartyColor.String,
+				Rating: int(row.CounterpartyRating.Int64),
 			}
 		}
 	}

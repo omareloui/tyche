@@ -143,7 +143,8 @@ SELECT
     cp.id AS counterparty_id,
     cp.name AS counterparty_name,
     cp.icon AS counterparty_icon,
-    cp.color AS counterparty_color
+    cp.color AS counterparty_color,
+    cp.rating AS counterparty_rating
 FROM transaction_items AS ti
 JOIN transactions AS t ON t.id = ti.transaction_id
 JOIN accounts AS a ON a.id = t.account_id
