@@ -432,6 +432,16 @@ templ ArrowRight(size string, attrs ...*templ.Attributes) {
 	}
 }
 
+// PanelRightOpen is a panel sliding in from the right (lucide's
+// panel-right-open): opens something's details.
+templ PanelRightOpen(size string, attrs ...*templ.Attributes) {
+	@strokeIcon(size, attrs...) {
+		<rect width="18" height="18" x="3" y="3" rx="2"></rect>
+		<path d="M15 3v18"></path>
+		<path d="m10 15-3-3 3-3"></path>
+	}
+}
+
 templ ArrowLeft(size string, attrs ...*templ.Attributes) {
 	@strokeIcon(size, attrs...) {
 		<path d="M19 12H5"></path>

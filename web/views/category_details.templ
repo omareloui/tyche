@@ -1,0 +1,545 @@
+package views
+
+import (
+	"fmt"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/internal/tzctx"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// CategoryDetailsData is what a category's details drawer shows.
+type CategoryDetailsData struct {
+	Details *models.CategoryDetails
+	// AllTime sums its fulfilled transactions (count, last one).
+	AllTime *models.TxSummary
+	// Recent are its last fulfilled transactions, newest first.
+	Recent []models.Transaction
+}
+
+// CategoryDetailsParam is the categories page's query param holding the
+// category whose details are open.
+const CategoryDetailsParam = "cat"
+
+// CategoryFromDetails is the `from` of a request made from a category's
+// details (its delete closes them).
+const CategoryFromDetails = "details"
+
+func categoryDetailsURL(id string) string {
+	return fmt.Sprintf("/categories/%s/details", id)
+}
+
+// categoryDetailsURLIf is the details url of id, empty for no id.
+func categoryDetailsURLIf(id string) string {
+	if id == "" {
+		return ""
+	}
+	return categoryDetailsURL(id)
+}
+
+func categoryAllTxsURL(id string) templ.SafeURL {
+	return templ.SafeURL("/transactions?" + url.Values{models.TxFilterCategory: {id}}.Encode())
+}
+
+// CategoryDetails is a category in full, in a drawer like a counterparty's
+// details: its budget this month, its last months, who the money went to (or
+// came from) and its last transactions.
+templ CategoryDetails(d *CategoryDetailsData) {
+	{{ cd := d.Details }}
+	{{ cat := cd.Category }}
+	{{ hex := models.CategoryColorToHex(cat.Color) }}
+	@components.Drawer(components.DrawerProps{Label: cat.Name + " details", URLParam: CategoryDetailsParam, URLValue: cat.ID}) {
+		<div class="drawer-panel flex flex-col flex-1 min-h-0">
+			<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
+				<div
+					class="grid place-items-center shrink-0 w-11 h-11 rounded-xl"
+					style={ fmt.Sprintf("background-color: color-mix(in oklab, %s 18%%, transparent); color: %s", hex, hex) }
+				>
+					@icons.Tag("20")
+				</div>
+				<div class="flex-1 min-w-0">
+					<h2 class="text-lg font-bold leading-snug break-words">{ cat.Name }</h2>
+					<div class="flex flex-wrap gap-1.5 mt-1">
+						for _, kind := range cat.Kinds {
+							<span class="px-2 py-0.5 rounded-full bg-zinc-800 text-xs text-zinc-400">{ kind }</span>
+						}
+					</div>
+				</div>
+				@components.DrawerClose()
+			</header>
+			<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-6 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain">
+				@categoryDetailsActions(&cat)
+				if cd.Budget > 0 && !cd.Earns {
+					@categoryDetailsBudget(cd)
+				}
+				@categoryDetailsMoney(d)
+				if cd.Count > 0 {
+					@txDetailsSection(fmt.Sprintf("Last %d months", models.CategoryHistoryMonths)) {
+						@CategoryMonthsChart(cd, cd.Current().Period.Key(), false)
+					}
+					@CategoryDaysSection(cd, cd.DaysOf(cd.Current().Period, time.Time{}, time.Time{}))
+				}
+				if cd.Counterparties != nil {
+					@txDetailsSection(categoryCounterpartiesTitle(cd)) {
+						@components.MerchantSpendList(cd.Counterparties, false)
+					}
+				}
+				@detailsRecentTxs(d.Recent, d.AllTime.Count, categoryAllTxsURL(cat.ID), "No transactions in "+cat.Name+" yet.")
+			</div>
+		</div>
+	}
+}
+
+templ categoryDetailsActions(cat *models.Category) {
+	{{ slot := "#" + components.DrawerSlot }}
+	<div class="flex flex-wrap gap-2">
+		<button type="button" hx-get={ fmt.Sprintf("/categories/%s/edit", cat.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
+			@icons.Pencil("14")
+			Edit
+		</button>
+		<a href={ categoryAllTxsURL(cat.ID) } class="txd-action">
+			@icons.Search("14")
+			Transactions
+		</a>
+		// The answer removes the card and closes the drawer.
+		<button
+			type="button"
+			hx-delete={ fmt.Sprintf("/categories/%s?from=%s", cat.ID, CategoryFromDetails) }
+			hx-target={ "#" + CategoryID(cat.ID) }
+			hx-swap="outerHTML"
+			hx-confirm={ fmt.Sprintf("Delete %q? Its transactions stay, uncategorized.", cat.Name) }
+			data-confirm-label="Delete"
+			data-confirm-danger
+			class="txd-action text-red-300 hover:border-red-400/60! hover:text-red-300!"
+		>
+			@icons.Trash("14")
+			Delete
+		</button>
+	</div>
+}
+
+// categoryDetailsBudget is this month's spending against the budget, with a
+// mark where the month is.
+templ categoryDetailsBudget(cd *models.CategoryDetails) {
+	{{ spent := cd.Current().Spent }}
+	{{ used := cd.BudgetUsed() }}
+	{{ passed := cd.MonthPassed(time.Now()) }}
+	{{ over := spent > cd.Budget }}
+	@txDetailsSection("Budget this month") {
+		<div class="grid gap-2 px-4 py-3 rounded-2xl bg-zinc-900 ring-1 ring-zinc-800">
+			<div class="flex items-baseline justify-between gap-3 text-sm">
+				<span class="sensitive tabular-nums">
+					<span class="font-semibold">{ cd.Currency.Format(spent) }</span>
+					<span class="text-zinc-500">of { cd.Currency.Format(cd.Budget) }</span>
+				</span>
+				<span class={ "tabular-nums", templ.KV("text-red-300", over), templ.KV("text-zinc-400", !over) }>
+					{ fmt.Sprintf("%.0f%%", used) }
+				</span>
+			</div>
+			<div class="relative h-2 rounded-full bg-zinc-800">
+				<div
+					class={ "h-full rounded-full", templ.KV("bg-red-400", over), templ.KV("bg-emerald-400", !over && used <= passed), templ.KV("bg-amber-400", !over && used > passed) }
+					style={ templ.SafeCSS(fmt.Sprintf("width:%.2f%%", min(used, 100))) }
+				></div>
+				<div
+					title="Today"
+					class="absolute -top-1 -bottom-1 w-0.5 rounded-full bg-zinc-300"
+					style={ templ.SafeCSS(fmt.Sprintf("left:%.2f%%", min(passed, 100))) }
+				></div>
+			</div>
+			<p class="sensitive text-xs text-zinc-500 tabular-nums">
+				if over {
+					Over by { cd.Currency.Format(spent - cd.Budget) }
+				} else {
+					{ cd.Currency.Format(cd.Budget - spent) } left
+					if used > passed {
+						· ahead of the month
+					}
+				}
+				· { cd.Current().Period.RangeLabel() }
+			</p>
+		</div>
+	}
+}
+
+templ categoryDetailsMoney(d *CategoryDetailsData) {
+	{{ cd := d.Details }}
+	{{ verb := "Spent" }}
+	if cd.Earns {
+		{{ verb = "Earned" }}
+	}
+	@txDetailsSection("Money") {
+		<dl class="grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-zinc-800/60 ring-1 ring-zinc-800">
+			@counterpartyDetailsStat(verb+" this month", cd.Currency.Format(cd.Value(cd.Current())))
+			@counterpartyDetailsStat(verb+" last month", cd.Currency.Format(cd.Value(cd.Previous())))
+			if cd.AvgMonths > 0 {
+				@counterpartyDetailsStat(fmt.Sprintf("Average a month (%d)", cd.AvgMonths), cd.Currency.Format(cd.Avg))
+			}
+			@counterpartyDetailsStat(fmt.Sprintf("%s in %d months", verb, models.CategoryHistoryMonths), cd.Currency.Format(cd.Total))
+			@counterpartyDetailsStat("Transactions", fmt.Sprint(d.AllTime.Count))
+			if len(d.Recent) > 0 {
+				@counterpartyDetailsStat("Last one", formatTxDay(d.Recent[0].ScheduledTo))
+			} else {
+				@counterpartyDetailsStat("Last one", "Never")
+			}
+		</dl>
+	}
+}
+
+func categoryCounterpartiesTitle(cd *models.CategoryDetails) string {
+	if cd.Earns {
+		return "From"
+	}
+	return "Where it went"
+}
+
+func categoryMonthsID(id string) string { return "category-months-" + id }
+
+// CategoryMonthsChart is a bar a month stacked by counterparty (the top ones
+// in their brand colors, the rest as "Other"), the budget a dotted line, the
+// month whose days show (selected, YYYY-MM) marked; oob swaps it in place.
+templ CategoryMonthsChart(cd *models.CategoryDetails, selected string, oob bool) {
+	<div
+		id={ categoryMonthsID(cd.Category.ID) }
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		@categoryMonthsChart(cd, selected)
+	</div>
+}
+
+templ categoryMonthsChart(cd *models.CategoryDetails, selected string) {
+	{{ tops := make([]float64, len(cd.Months)) }}
+	{{ labels := make([]string, len(cd.Months)) }}
+	for i, m := range cd.Months {
+		for _, sg := range m.Segments {
+			{{ tops[i] += sg.Amount }}
+		}
+		{{ labels[i] = m.Period.Month.Format("Jan") }}
+		if m.Period.Month.Month() == 1 || i == 0 {
+			{{ labels[i] = m.Period.Month.Format("Jan 06") }}
+		}
+	}
+	{{ budget := 0.0 }}
+	if !cd.Earns {
+		{{ budget = cd.Budget }}
+	}
+	{{ axisMax := axisOf(append(slices.Clone(tops), budget)...) }}
+	@adminBarPlotWith(axisMax, labels, max(1, (len(cd.Months)+5)/6), categoryBudgetLine(budget, axisMax, &cd.Currency)) {
+		for i, m := range cd.Months {
+			{{ total := cd.Value(m) }}
+			{{ over := 0.0 }}
+			if budget > 0 && total > budget {
+				{{ over = total - budget }}
+			}
+			@categoryStackBar(cd, m.Segments, total, axisMax, m.Period.Month.Format("January 2006"), over, i, len(cd.Months), m.Period.Key() == selected, templ.Attributes{
+				"hx-get":    categoryDaysURL(cd.Category.ID, m.Period.Key()),
+				"hx-target": "#" + categoryDaysID(cd.Category.ID),
+				"hx-swap":   "outerHTML",
+				// One month at a time: a bar clicked while another's days
+				// load replaces that request (both swap the same section).
+				"hx-sync": "#" + components.DrawerSlot + ":replace",
+				"title":   "See its days",
+			})
+		}
+	}
+	{{ top, other := cd.ChartLegend() }}
+	if len(top) > 0 || other {
+		<div class="flex flex-wrap gap-x-3 gap-y-1 mt-3 text-xs text-zinc-400">
+			for _, cp := range top {
+				<span class="inline-flex items-center gap-1.5 min-w-0">
+					<span class="shrink-0 size-2 rounded-full" style={ "background-color:" + components.BrandFill(cp.Color) }></span>
+					<span class="truncate">{ cp.Name }</span>
+				</span>
+			}
+			if other {
+				<span class="inline-flex items-center gap-1.5">
+					<span class="size-2 rounded-full" style={ "background-color:" + categoryOtherColor }></span>
+					Other
+				</span>
+			}
+			if budget > 0 {
+				<span class="inline-flex items-center gap-1.5">
+					<span class="w-3 border-t-2 border-dotted border-zinc-200/80"></span>
+					Budget
+				</span>
+			}
+		</div>
+	}
+}
+
+// categoryOtherColor is the chart's "Other" segment, zinc-600.
+const categoryOtherColor = "#52525B"
+
+// categoryBudgetLine is the monthly budget across the chart, dotted over the
+// bars, its amount at the right end (under the tooltips).
+templ categoryBudgetLine(budget, axisMax float64, cur *models.Currency) {
+	if budget > 0 {
+		<div
+			aria-hidden="true"
+			class="absolute inset-x-0 z-5 border-t-2 border-dotted border-zinc-200/80 pointer-events-none"
+			style={ templ.SafeCSS(fmt.Sprintf("bottom:%.2f%%", axisPct(budget, axisMax))) }
+		>
+			<span class="sensitive absolute right-0 bottom-0.5 px-1 rounded bg-zinc-900/80 text-[10px] leading-4 text-zinc-300 tabular-nums">
+				{ cur.Format(budget) }
+			</span>
+		</div>
+	}
+}
+
+func categorySegmentColor(sg models.CategorySegment) string {
+	if sg.Counterparty == nil {
+		return categoryOtherColor
+	}
+	return components.BrandFill(sg.Counterparty.Color)
+}
+
+func categorySegmentName(sg models.CategorySegment) string {
+	if sg.Counterparty == nil {
+		return "Other"
+	}
+	return sg.Counterparty.Name
+}
+
+// categoryStackBar is a bar of segments (bottom first) with its tooltip
+// listing them top first, then the total and what's over the budget; the
+// tooltip kept inside the chart at its edges (bar i of n); a selected one's
+// column lit up.
+templ categoryStackBar(cd *models.CategoryDetails, segs []models.CategorySegment, total, axisMax float64, title string, over float64, i, n int, selected bool, attrs templ.Attributes) {
+	{{ pos := "left-1/2 -translate-x-1/2" }}
+	if i < n/4 {
+		{{ pos = "left-0" }}
+	} else if i >= n-n/4 {
+		{{ pos = "right-0" }}
+	}
+	<div
+		tabindex="0"
+		class={ "group relative flex-1 min-w-0 flex flex-col-reverse items-center justify-start h-full outline-none", templ.KV("cursor-pointer", attrs["hx-get"] != nil) }
+		if selected {
+			aria-current="true"
+		}
+		{ attrs... }
+	>
+		<div
+			class={
+				"absolute inset-0 rounded-md transition-colors",
+				templ.KV("bg-white/10 ring-1 ring-white/20", selected),
+				templ.KV("group-hover:bg-white/4 group-focus:bg-white/4 group-[.is-active]:bg-white/4", !selected),
+			}
+		></div>
+		for j, sg := range segs {
+			<div
+				class={ "relative w-full max-w-4", templ.KV("rounded-t-[4px]", j == len(segs)-1), templ.KV("mt-[2px]", j > 0) }
+				style={ templ.SafeCSS(fmt.Sprintf("height:%.2f%%;background:%s;", axisPct(sg.Amount, axisMax), categorySegmentColor(sg))) }
+			></div>
+		}
+		<div class={ "absolute bottom-full mb-1 hidden group-hover:block group-focus:block group-[.is-active]:block z-10 pointer-events-none", pos }>
+			<div class="glass-tooltip whitespace-nowrap">
+				<p class="text-zinc-400">{ title }</p>
+				for j := len(segs) - 1; j >= 0; j-- {
+					{{ sg := segs[j] }}
+					<p class="flex items-center gap-1.5 tabular-nums text-zinc-200">
+						<span class="size-1.5 rounded-full" style={ "background-color:" + categorySegmentColor(sg) }></span>
+						{ categorySegmentName(sg) } <span class="sensitive">{ cd.Currency.Format(sg.Amount) }</span>
+					</p>
+				}
+				if total == 0 && len(segs) == 0 {
+					<p class="text-zinc-400">
+						if cd.Earns {
+							Nothing earned
+						} else {
+							Nothing spent
+						}
+					</p>
+				} else {
+					<p class="tabular-nums text-zinc-200 font-semibold">
+						Total <span class="sensitive">{ cd.Currency.Format(total) }</span>
+					</p>
+				}
+				if over > 0 {
+					<p class="tabular-nums text-red-300">Over by <span class="sensitive">{ cd.Currency.Format(over) }</span></p>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+func categoryDaysID(id string) string { return "category-days-" + id }
+
+func categoryDaysURL(id, month string) string {
+	return fmt.Sprintf("/categories/%s/days?month=%s", id, month)
+}
+
+// categoryDaysTxsURL lists the category's transactions of r's days.
+func categoryDaysTxsURL(id string, r *models.CategoryRange) templ.SafeURL {
+	return templ.SafeURL("/transactions?" + url.Values{
+		models.TxFilterCategory: {id},
+		models.TxFilterFrom:     {r.From.Format(time.DateOnly)},
+		models.TxFilterTo:       {r.To.Format(time.DateOnly)},
+	}.Encode())
+}
+
+// CategoryDaysSection is the details' day chart of one of the months shown
+// (its arrows, or a click on the month's bar, pick another), each day's bar
+// split like the months', and the breakdown of the days picked on it
+// (dragging across bars, or tapping two; the tags' tagDaysChart, main.js),
+// else of the month.
+templ CategoryDaysSection(cd *models.CategoryDetails, days *models.CategoryDays) {
+	{{ id := categoryDaysID(cd.Category.ID) }}
+	<section id={ id } class="grid grid-cols-1 gap-3" hx-target={ "#" + id } hx-swap="outerHTML">
+		<div class="flex items-center justify-between gap-2">
+			<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">By day</h3>
+			<div class="flex items-center gap-1 min-w-0">
+				@monthNavButtonTo(categoryDaysURLIf(cd.Category.ID, days.Prev), "Previous month", "M3.828 7l4.95 4.95-1.414 1.414L1 7 7.364.636 8.778 2.05z")
+				<span class="px-1 text-sm text-zinc-300 whitespace-nowrap">{ tagMonthLabel(days.Period, tzctx.Today(ctx)) }</span>
+				@monthNavButtonTo(categoryDaysURLIf(cd.Category.ID, days.Next), "Next month", "M6.172 7L1.222 2.05 2.636.636 9 7l-6.364 6.364-1.414-1.414z")
+			</div>
+		</div>
+		@categoryDaysChart(cd, days)
+		@categoryDaysBreakdown(cd, days)
+	</section>
+}
+
+// categoryDaysChart is a bar per day, stacked by counterparty; hovered (or
+// scrubbed on touch screens) it tells the day per counterparty.
+templ categoryDaysChart(cd *models.CategoryDetails, days *models.CategoryDays) {
+	{{ n := len(days.Days) }}
+	<div
+		x-data="tagDaysChart"
+		data-url={ categoryDaysURL(cd.Category.ID, days.Period.Key()) }
+		data-target={ "#" + categoryDaysID(cd.Category.ID) }
+		data-has-selection?={ days.Selection != nil }
+		data-picked?={ days.Selection != nil }
+		@click.outside="away($event)"
+		class="group/chart grid gap-1.5 select-none"
+	>
+		<div x-ref="bars" x-bind="bars" class="flex items-end gap-0.5 h-32 touch-pan-y cursor-crosshair">
+			for i, d := range days.Days {
+				{{ bar := 0.0 }}
+				for _, sg := range d.Segments {
+					{{ bar += sg.Amount }}
+				}
+				<div
+					data-day={ d.Day.Format(time.DateOnly) }
+					data-selected?={ days.Selected(d.Day) }
+					class="group relative flex-1 h-full flex flex-col justify-end min-w-0 rounded-t transition-opacity group-data-has-selection/chart:opacity-35 data-selected:opacity-100! hover:bg-zinc-800/40 [&.is-active]:bg-zinc-800/40"
+				>
+					if bar > 0 {
+						<div class="w-full flex flex-col-reverse overflow-hidden rounded-t" style={ fmt.Sprintf("height: %.1f%%", tagBarHeight(bar, days.Max)) }>
+							for _, sg := range d.Segments {
+								<div data-cat={ categorySegmentKey(sg) } class="w-full shrink-0" style={ fmt.Sprintf("height: %.2f%%; background-color: %s", pctOf(sg.Amount, bar), categorySegmentColor(sg)) }></div>
+							}
+						</div>
+					}
+					@categoryDayTooltip(cd, d, i, n)
+				</div>
+			}
+		</div>
+		<div class="flex justify-between text-xs text-zinc-500">
+			<span>{ days.Period.From.Format("Jan 2") }</span>
+			<span>{ days.Period.From.AddDate(0, 0, n/2).Format("Jan 2") }</span>
+			<span>{ days.Period.Last().Format("Jan 2") }</span>
+		</div>
+	</div>
+}
+
+// categorySegmentKey is a segment's data-cat, the one under the pointer
+// highlighted in the tooltip.
+func categorySegmentKey(sg models.CategorySegment) string {
+	if sg.Counterparty == nil {
+		return "other"
+	}
+	return sg.Counterparty.ID
+}
+
+// categoryDayTooltip is a day's total and counterparties (top first, the one
+// under the pointer highlighted), over the chart's top and kept inside it.
+templ categoryDayTooltip(cd *models.CategoryDetails, d models.CategoryDay, i, n int) {
+	{{ pos := "left-1/2 -translate-x-1/2" }}
+	if i < n/4 {
+		{{ pos = "left-0" }}
+	} else if i >= n-n/4 {
+		{{ pos = "right-0" }}
+	}
+	<div class={ "glass-tooltip hidden group-hover:block group-[.is-active]:block absolute top-0 z-10 min-w-40 text-xs pointer-events-none", pos }>
+		<p class="flex justify-between gap-4 font-medium">
+			<span>{ d.Day.Format("Mon, Jan 2") }</span>
+			if d.Total != 0 {
+				<span class="sensitive tabular-nums">{ cd.Currency.Format(d.Total) }</span>
+			}
+		</p>
+		if len(d.Segments) == 0 {
+			<p class="text-zinc-400">
+				if cd.Earns {
+					Nothing earned
+				} else {
+					Nothing spent
+				}
+			</p>
+		} else {
+			<ul class="mt-1 grid gap-0.5 text-zinc-400">
+				for j := len(d.Segments) - 1; j >= 0; j-- {
+					{{ sg := d.Segments[j] }}
+					<li class="flex items-center gap-1.5" :class={ fmt.Sprintf("hoverCat === '%s' && 'text-zinc-100 font-semibold'", categorySegmentKey(sg)) }>
+						<span class="size-2 shrink-0 rounded-full" style={ "background-color:" + categorySegmentColor(sg) }></span>
+						<span class="truncate">{ categorySegmentName(sg) }</span>
+						<span class="sensitive ml-auto pl-3 tabular-nums">{ cd.Currency.Format(sg.Amount) }</span>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+// categoryDaysBreakdown is what the picked days (else the month) moved, per
+// counterparty.
+templ categoryDaysBreakdown(cd *models.CategoryDetails, days *models.CategoryDays) {
+	{{ r := days.Shown() }}
+	<div class="grid gap-2 rounded-xl bg-zinc-800/30 p-3">
+		<div class="flex items-start justify-between gap-3">
+			<div class="min-w-0">
+				<p class="text-sm text-zinc-400">
+					if days.Selection != nil {
+						if r.Days() == 1 {
+							{ r.From.Format("Mon, Jan 2") }
+						} else {
+							{ r.From.Format("Jan 2") } – { r.To.Format("Jan 2") } · { fmt.Sprint(r.Days()) } days
+						}
+					} else {
+						{ days.Period.RangeLabel() }
+					}
+				</p>
+				<p class="sensitive text-lg font-semibold tabular-nums">{ cd.Currency.Format(r.Total) }</p>
+			</div>
+			<div class="flex shrink-0 gap-2">
+				if r.Total != 0 {
+					<a href={ categoryDaysTxsURL(cd.Category.ID, r) } class="txd-action">
+						@icons.Receipt("14")
+						Transactions
+					</a>
+				}
+				if days.Selection != nil {
+					<button type="button" hx-get={ categoryDaysURL(cd.Category.ID, days.Period.Key()) } class="txd-action">Clear</button>
+				}
+			</div>
+		</div>
+		if r.Counterparties != nil {
+			@components.MerchantSpendList(r.Counterparties, false)
+		}
+		if days.Selection == nil {
+			<p class="text-xs text-zinc-500">Drag across the bars, or tap two, to see a range of days.</p>
+		}
+	</div>
+}
+
+func categoryDaysURLIf(id, month string) string {
+	if month == "" {
+		return ""
+	}
+	return categoryDaysURL(id, month)
+}

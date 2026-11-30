@@ -318,7 +318,7 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 		@txDetailsRow("Account", icons.Wallet("15")) {
 			if TxAccountEditable(tx) {
 				@QuickPick(txAccountPick(tx))
-				@txDetailsFilterBy(models.TxFilterAccount, tx.Account.ID, tx.Account.Name)
+				@txDetailsPickLinks(models.TxFilterAccount, tx.Account.ID, tx.Account.Name, txAccountURL(&tx.Account))
 			} else {
 				<button
 					type="button"
@@ -326,6 +326,7 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 					title={ "Show only " + tx.Account.Name }
 					class="txd-link"
 				>{ tx.Account.DisplayName() }</button>
+				@txDetailsOpen(txAccountURL(&tx.Account), tx.Account.Name)
 				if tx.ToAccount != nil && tx.ToAccount.Name != "" {
 					<span class="text-zinc-500">→</span>
 					<button
@@ -334,6 +335,7 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 						title={ "Show only " + tx.ToAccount.Name }
 						class="txd-link"
 					>{ tx.ToAccount.DisplayName() }</button>
+					@txDetailsOpen(txAccountURL(tx.ToAccount), tx.ToAccount.Name)
 				}
 			}
 		}
@@ -369,7 +371,7 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 				if pickable {
 					@QuickPick(txCategoryPick(tx))
 					if tx.Category != nil {
-						@txDetailsFilterBy(models.TxFilterCategory, tx.Category.ID, tx.Category.Name)
+						@txDetailsPickLinks(models.TxFilterCategory, tx.Category.ID, tx.Category.Name, txCategoryURL(tx.Category))
 					}
 				} else {
 					<button
@@ -381,6 +383,7 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 						@categoryDot(tx.Category.Color)
 						{ tx.Category.Name }
 					</button>
+					@txDetailsOpen(txCategoryURL(tx.Category), tx.Category.Name)
 				}
 			}
 		}
@@ -391,14 +394,14 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 					<span id={ txMerchantGuessID(tx.ID) } class="contents">
 						@QuickPick(txCounterpartyPick(tx))
 						if tx.Counterparty != nil {
-							@txDetailsFilterBy(models.TxFilterCounterparty, tx.Counterparty.ID, tx.Counterparty.Name)
+							@txDetailsPickLinks(models.TxFilterCounterparty, tx.Counterparty.ID, tx.Counterparty.Name, txCounterpartyURL(tx.Counterparty))
 						}
 						@txMerchantGuess(tx, d.MerchantGuess)
 					</span>
 				} else if pickable {
 					@QuickPick(txCounterpartyPick(tx))
 					if tx.Counterparty != nil {
-						@txDetailsFilterBy(models.TxFilterCounterparty, tx.Counterparty.ID, tx.Counterparty.Name)
+						@txDetailsPickLinks(models.TxFilterCounterparty, tx.Counterparty.ID, tx.Counterparty.Name, txCounterpartyURL(tx.Counterparty))
 					}
 				} else {
 					<button
@@ -410,6 +413,7 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 						@components.CounterpartyIcon(tx.Counterparty.Name, tx.Counterparty.Icon, tx.Counterparty.Color, "w-5 h-5 text-[10px]")
 						{ tx.Counterparty.Name }
 					</button>
+					@txDetailsOpen(txCounterpartyURL(tx.Counterparty), tx.Counterparty.Name)
 				}
 			}
 		}
@@ -439,7 +443,7 @@ templ txDetailsFields(d *models.TxDetails, v *txView) {
 		}
 		if d.Recurrent != nil {
 			@txDetailsRow("Repeats", icons.Repeat("15")) {
-				<a href={ templ.SafeURL("/recurrent-tx#" + RecurrentTxID(d.Recurrent.ID)) } class="txd-link">{ d.Recurrent.ViewRecurrence() }</a>
+				<a href={ templ.SafeURL("/recurrent-tx?" + RecurrentTxDetailsParam + "=" + url.QueryEscape(d.Recurrent.ID)) } class="txd-link">{ d.Recurrent.ViewRecurrence() }</a>
 			}
 		}
 		@txDetailsRow("Added", icons.Clock("15")) {
@@ -456,10 +460,63 @@ templ txDetailsFilterBy(key, id, name string) {
 		{ txFilterBy(key, id)... }
 		title={ "Show only " + name }
 		aria-label={ "Show only " + name }
-		class="shrink-0 p-1.5 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+		class={ txDetailsIconClass }
 	>
 		@icons.Filter("14")
 	</button>
+}
+
+// txDetailsIconClass is a details row's icon button (filter, open), small to
+// keep them on the value's line; a touch screen's a bigger target.
+const txDetailsIconClass = "shrink-0 p-1 [@media(pointer:coarse)]:p-1.5 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+
+// txDetailsPickLinks are a quick pick's filter and open buttons, side by
+// side (apart enough for a finger on touch screens), pulled back over the
+// room the pick's chip leaves after it (shifted left by .txd-pick, main.css).
+templ txDetailsPickLinks(key, id, name, href string) {
+	<span class="inline-flex items-center shrink-0 gap-0.5 [@media(pointer:coarse)]:gap-2.5 -ml-3 [@media(pointer:coarse)]:-ml-2">
+		@txDetailsFilterBy(key, id, name)
+		@txDetailsOpen(href, name)
+	</span>
+}
+
+// txDetailsOpen links a row's value to its own page (its details opened
+// there), nothing when it has none.
+templ txDetailsOpen(href, name string) {
+	if href != "" {
+		<a
+			href={ templ.SafeURL(href) }
+			title={ "Open " + name }
+			aria-label={ "Open " + name }
+			class={ txDetailsIconClass }
+		>
+			@icons.PanelRightOpen("14")
+		</a>
+	}
+}
+
+// txAccountURL is an account's details on /accounts, "" for a deleted one
+// or a goal's (404 there; the goal's row links the goal).
+func txAccountURL(a *models.Account) string {
+	if a == nil || a.ID == "" || a.IsDeleted() || a.IsGoal() {
+		return ""
+	}
+	return "/accounts?" + AccountDetailsParam + "=" + url.QueryEscape(a.ID)
+}
+
+// txCategoryURL is a category's details on /categories.
+func txCategoryURL(c *models.Category) string {
+	if c == nil || c.ID == "" {
+		return ""
+	}
+	return "/categories?" + CategoryDetailsParam + "=" + url.QueryEscape(c.ID)
+}
+
+func txCounterpartyURL(cp *models.Counterparty) string {
+	if cp == nil || cp.ID == "" {
+		return ""
+	}
+	return "/counterparties?" + CounterpartyDetailsParam + "=" + url.QueryEscape(cp.ID)
 }
 
 templ txDetailsRow(label string, icon templ.Component) {
@@ -924,7 +981,7 @@ templ txGoalProgress(tx *models.Transaction) {
 	{{ pct := gl.ProgressPercentage() }}
 	<div class="grid gap-2 w-full min-w-0">
 		<div class="flex items-baseline justify-between gap-3">
-			<a href={ templ.SafeURL("/goals") } class="txd-link truncate">{ gl.Name }</a>
+			<a href={ templ.SafeURL("/goals?" + GoalDetailsParam + "=" + url.QueryEscape(gl.ID)) } class="txd-link truncate">{ gl.Name }</a>
 			<span class="shrink-0 text-sm tabular-nums text-zinc-400">
 				if gl.PayingOff() {
 					{ fmt.Sprintf("%.0f%% paid", gl.PayoffPercentage()) }

@@ -29,11 +29,13 @@ templ Categories(
 	fd *CategoryFD,
 	knds []models.TxKind,
 	categories []models.Category,
-	curs []models.Currency) {
+	curs []models.Currency,
+	openID string) {
 	@layouts.WithCreateForm(claims, "Categories", "New category", balances,
 		CreateCategoryForm(fd, knds, curs, &claims.DefaultCurrency)) {
 		@categoriesBudgetLazy()
 		@categoriesList(categories)
+		@components.DrawerOnLoad(categoryDetailsURLIf(openID))
 	}
 }
 
@@ -136,6 +138,13 @@ const categoriesFilterData = `{
 	},
 	filtered() {
 		return this.q.trim() || this.kind || this.budget
+	},
+	// openCategoryDetails opens the card's details on a click on it, unless
+	// on one of its controls or selecting its text, like a counterparty's.
+	openCategoryDetails(e, card) {
+		if (e.target !== card && e.target.closest('button, a, input, [role=menu]')) return
+		if (getSelection()?.toString()) return
+		htmx.ajax('GET', card.dataset.details, {target: '#drawer', swap: 'innerHTML'})
 	},
 	any() {
 		this.q
@@ -283,7 +292,14 @@ templ Category(cat *models.Category) {
 		x-show="matches($el)"
 		:style="{order: order($el)}"
 	>
-		<div class="flex items-center gap-4 h-full px-4 py-4 rounded-2xl bg-zinc-700/20">
+		<div
+			tabindex="0"
+			data-details={ categoryDetailsURL(cat.ID) }
+			@click="openCategoryDetails($event, $el)"
+			@keydown.enter.self="openCategoryDetails($event, $el)"
+			aria-label={ cat.Name + " details" }
+			class="flex items-center gap-4 h-full px-4 py-4 rounded-2xl bg-zinc-700/20 cursor-pointer transition hover:bg-zinc-700/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+		>
 			<div
 				class="grid place-items-center shrink-0 w-12 h-12 rounded-xl"
 				style={ fmt.Sprintf("background-color: color-mix(in oklab, %s 18%%, transparent); color: %s", hex, hex) }
@@ -307,6 +323,8 @@ templ Category(cat *models.Category) {
 				}
 			</div>
 			@components.EntryMenuAnchored("openMenu", "Category actions", []templ.Component{
+				components.EntryMenuDrawerItem("Details", categoryDetailsURL(cat.ID),
+					components.WithEntryMenuItemIcon(icons.Eye("16"))),
 				components.EntryMenuEditItem(fmt.Sprintf("/categories/%s/edit", cat.ID)),
 				components.EntryMenuSeparator(),
 				components.EntryMenuDeleteItem(fmt.Sprintf("/categories/%s", cat.ID)),

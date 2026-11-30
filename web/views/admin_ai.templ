@@ -244,6 +244,15 @@ templ adminChartCard(title string) {
 // adminBarPlot is a chart's plot: y axis, grid, the bars (children) and the
 // x labels (every labelEvery-th, nil for none).
 templ adminBarPlot(axisMax float64, labels []string, labelEvery int) {
+	@adminBarPlotWith(axisMax, labels, labelEvery, nil) {
+		{ children... }
+	}
+}
+
+// adminBarPlotWith is adminBarPlot with an overlay drawn over the plot area
+// on top of the bars (e.g. a budget line; it should be pointer-events-none),
+// out of the scrubbed targets.
+templ adminBarPlotWith(axisMax float64, labels []string, labelEvery int, overlay templ.Component) {
 	<div class="flex">
 		@dashYAxis(axisMax)
 		<div class="grow min-w-0">
@@ -252,6 +261,9 @@ templ adminBarPlot(axisMax float64, labels []string, labelEvery int) {
 				<div x-data="chartScrub" x-bind="scrub" class="relative flex h-full items-end gap-px touch-pan-y">
 					{ children... }
 				</div>
+				if overlay != nil {
+					@overlay
+				}
 			</div>
 			<div class="flex gap-px mt-2 text-xs text-zinc-500">
 				for i, l := range labels {

@@ -85,6 +85,8 @@ func New(h *handler.Handler) Router {
 	mux.Handle("POST /categories/quick", handle(h.QuickCreateCategory))
 	mux.Handle("GET /categories/budget", handle(h.CategoriesBudget))
 	mux.Handle("GET /categories/{id}", handle(h.Category))
+	mux.Handle("GET /categories/{id}/details", handle(h.CategoryDetails))
+	mux.Handle("GET /categories/{id}/days", handle(h.CategoryDays))
 	mux.Handle("GET /categories/{id}/edit", handle(h.GetEditCategory))
 	mux.Handle("PUT /categories/{id}", handle(h.EditCategory))
 	mux.Handle("DELETE /categories/{id}", handle(h.DeleteCategory))

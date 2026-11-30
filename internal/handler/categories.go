@@ -44,7 +44,70 @@ func (h Handler) Categories(w http.ResponseWriter, r *http.Request) (templ.Compo
 	}
 
 	claims := getClaims(r.Context())
-	return views.Categories(claims, b, h.mapCategoryToFD(dfltCategory(&claims.DefaultCurrency, knds), knds, &errs.ValidationError{}), knds, cats, currs), nil
+	openID := r.URL.Query().Get(views.CategoryDetailsParam)
+	return views.Categories(claims, b, h.mapCategoryToFD(dfltCategory(&claims.DefaultCurrency, knds), knds, &errs.ValidationError{}), knds, cats, currs, openID), nil
+}
+
+// categoryRecentTxs is how many transactions a category's details list.
+const categoryRecentTxs = 8
+
+// CategoryDetails is the category in full, in a drawer: its budget, its
+// last months, who it went to or came from and its last transactions.
+func (h Handler) CategoryDetails(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	id := r.PathValue("id")
+	if id == "" {
+		return nil, errs.ErrInvalidID
+	}
+
+	l := logger.FromCtx(r.Context())
+
+	cat, err := h.repo.GetCategory(r.Context(), id)
+	if err != nil {
+		l.Error("fetching category", zap.Error(err), zap.String("category_id", id))
+		return nil, err
+	}
+
+	def := &getClaims(r.Context()).DefaultCurrency
+	d := &views.CategoryDetailsData{}
+	if d.Details, err = h.repo.GetCategoryDetails(r.Context(), cat, def); err != nil {
+		l.Error("fetching category details", zap.Error(err), zap.String("category_id", id))
+		return nil, err
+	}
+	if d.AllTime, err = h.repo.GetTransactionsSummary(r.Context(), models.TxFilter{CategoryID: id, Status: models.TxStatusFulfilled}, def); err != nil {
+		l.Error("summing category transactions", zap.Error(err), zap.String("category_id", id))
+		return nil, err
+	}
+	if d.Recent, err = h.repo.GetCategoryRecentTransactions(r.Context(), id, categoryRecentTxs); err != nil {
+		l.Error("fetching category transactions", zap.Error(err), zap.String("category_id", id))
+		return nil, err
+	}
+	return views.CategoryDetails(d), nil
+}
+
+// CategoryDays is the category details' day chart of the month named in
+// ?month= (YYYY-MM), one of the months they show.
+func (h Handler) CategoryDays(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	id := r.PathValue("id")
+	if id == "" {
+		return nil, errs.ErrInvalidID
+	}
+	cat, err := h.repo.GetCategory(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	cd, err := h.repo.GetCategoryDetails(r.Context(), cat, &getClaims(r.Context()).DefaultCurrency)
+	if err != nil {
+		logger.FromCtx(r.Context()).Error("fetching category details", zap.Error(err), zap.String("category_id", id))
+		return nil, err
+	}
+	p := cd.MonthOf(r.URL.Query().Get("month"))
+	if err := renderToBody(w, r, views.CategoryMonthsChart(cd, p.Key(), true)); err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	from, _ := time.Parse(time.DateOnly, q.Get("from"))
+	to, _ := time.Parse(time.DateOnly, q.Get("to"))
+	return views.CategoryDaysSection(cd, cd.DaysOf(p, from, to)), nil
 }
 
 func (h Handler) CategoriesBudget(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
@@ -289,7 +352,10 @@ func (h Handler) DeleteCategory(w http.ResponseWriter, r *http.Request) (templ.C
 		return nil, err
 	}
 	l.Info("deleted category")
-	w.Header().Set("HX-Trigger", views.BudgetChangedEvent)
+	addHXTrigger(w, views.BudgetChangedEvent)
+	if r.FormValue("from") == views.CategoryFromDetails {
+		addHXTrigger(w, drawerSavedEvent)
+	}
 
 	return nil, nil
 }

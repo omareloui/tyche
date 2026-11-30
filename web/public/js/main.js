@@ -721,8 +721,8 @@ document.addEventListener("alpine:init", () => {
   }));
 });
 
-// tagDaysChart picks a range of days on a tag's day chart (views.tagDaysChart)
-// and fetches its breakdown: dragging across the bars (mouse or a horizontal
+// tagDaysChart picks a range of days on a tag's day chart (views.tagDaysChart;
+// a category's too, views.categoryDaysChart) and fetches its breakdown: dragging across the bars (mouse or a horizontal
 // finger), clicking one (a mouse), shift-clicking to extend the picked days,
 // or tapping two bars one after the other. On touch screens the bar under the
 // finger shows its tooltip like chartScrub; hoverCat is the category under the
@@ -854,8 +854,11 @@ document.addEventListener("alpine:init", () => {
 
     away(e) {
       // Not the section's own controls (the breakdown, the month), nor a
-      // click closing the drawer.
-      if (e.target.closest(this.$root.dataset.target) || !e.target.closest(".drawer-sheet")) return;
+      // click closing the drawer, nor one loading the section itself (a
+      // category's month bars): its answer replaces the selection, and a
+      // second request swapping the same section would find it detached.
+      const target = this.$root.dataset.target;
+      if (e.target.closest(target) || e.target.closest(`[hx-target="${target}"]`) || !e.target.closest(".drawer-sheet")) return;
       this.tapAnchor = -1;
       if (this.$root.hasAttribute("data-picked")) {
         htmx.ajax("GET", this.$root.dataset.url, { target: this.$root.dataset.target, swap: "outerHTML" });

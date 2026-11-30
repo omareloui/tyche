@@ -119,10 +119,14 @@ templ merchantSpendLink(ms *models.MerchantSpending, it models.MerchantSpend, ra
 }
 
 func merchantTxsURL(ms *models.MerchantSpending, id string) string {
-	return fmt.Sprintf("/transactions?%s=%s&%s=%s&%s=%s",
+	u := fmt.Sprintf("/transactions?%s=%s&%s=%s&%s=%s",
 		models.TxFilterCounterparty, id,
 		models.TxFilterFrom, ms.Period.From.Format(time.DateOnly),
 		models.TxFilterTo, ms.Period.Last().Format(time.DateOnly))
+	if ms.CategoryID != "" {
+		u += "&" + models.TxFilterCategory + "=" + ms.CategoryID
+	}
+	return u
 }
 
 func merchantBarStyle(pct float64, color string) templ.SafeCSS {

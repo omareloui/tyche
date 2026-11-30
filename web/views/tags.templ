@@ -554,15 +554,25 @@ templ TagDaysSection(s *models.TagSummary, m *models.TagMonth) {
 }
 
 templ tagMonthNav(id, month, label, path string) {
+	{{ u := "" }}
+	if month != "" {
+		{{ u = tagDaysURL(id, month) }}
+	}
+	@monthNavButtonTo(u, label, path)
+}
+
+// monthNavButtonTo is a month picker's arrow, GETting url (into the hx-target
+// it inherits), disabled without one.
+templ monthNavButtonTo(url, label, path string) {
 	<button
 		type="button"
 		aria-label={ label }
 		title={ label }
 		class="p-1.5 rounded-full enabled:cursor-pointer enabled:hover:bg-zinc-700 disabled:opacity-30"
-		if month == "" {
+		if url == "" {
 			disabled
 		} else {
-			hx-get={ tagDaysURL(id, month) }
+			hx-get={ url }
 		}
 	>
 		<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true">

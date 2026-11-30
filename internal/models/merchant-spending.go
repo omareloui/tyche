@@ -20,6 +20,9 @@ type MerchantSpending struct {
 	Prev, Next string
 	Currency   Currency
 	Items      []MerchantSpend
+	// CategoryID narrows each merchant's transactions link to a category
+	// (a category's details).
+	CategoryID string
 }
 
 // MerchantSpendingTop is how many merchants show before "Show more".

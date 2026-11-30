@@ -50,6 +50,12 @@ func brandIconStyle(icon, color string) templ.SafeCSS {
 
 // brandFill is the color's hex, lightened for near-black brands since the
 // theme is dark only and they would be invisible.
+// BrandFill is a brand color as a fill on the dark background (a chart's
+// segment, a bar), a light gray for dark brands.
+func BrandFill(color string) string {
+	return brandFill(color)
+}
+
 func brandFill(color string) string {
 	if brandicons.IsDark(color) {
 		return "#E4E4E7" // zinc-200

@@ -380,11 +380,17 @@ templ counterpartyDetailsLocation(loc models.CounterpartyLocation) {
 }
 
 templ counterpartyDetailsRecent(d *CounterpartyDetailsData) {
+	@detailsRecentTxs(d.Recent, d.AllTime.Count, counterpartyTxsURL(d.Counterparty.ID), "No transactions with "+d.Counterparty.Name+" yet.")
+}
+
+// detailsRecentTxs is a details drawer's "Recent": the last transactions,
+// each linking to its details, then "See all" when there are more (total).
+templ detailsRecentTxs(txs []models.Transaction, total int, seeAll templ.SafeURL, empty string) {
 	@txDetailsSection("Recent") {
-		if len(d.Recent) == 0 {
-			<p class="text-sm text-zinc-500">No transactions with { d.Counterparty.Name } yet.</p>
+		if len(txs) == 0 {
+			<p class="text-sm text-zinc-500">{ empty }</p>
 		} else {
-			for _, tx := range d.Recent {
+			for _, tx := range txs {
 				{{ v := txMiniView(ctx, &tx) }}
 				<a
 					href={ goalTxURL(&tx) }
@@ -404,9 +410,9 @@ templ counterpartyDetailsRecent(d *CounterpartyDetailsData) {
 					>{ v.amount }</p>
 				</a>
 			}
-			if d.AllTime.Count > len(d.Recent) {
-				<a href={ counterpartyTxsURL(d.Counterparty.ID) } class="justify-self-start text-sm text-sky-400 hover:text-sky-300">
-					See all { fmt.Sprint(d.AllTime.Count) }
+			if total > len(txs) {
+				<a href={ seeAll } class="justify-self-start text-sm text-sky-400 hover:text-sky-300">
+					See all { fmt.Sprint(total) }
 				</a>
 			}
 		}
