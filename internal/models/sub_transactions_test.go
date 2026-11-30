@@ -305,8 +305,12 @@ func TestSubAnalysisAndPredicates(t *testing.T) {
 		t.Error(sub.AnalysisAmount())
 	}
 	sub.ForOthers = true
+	if sub.AnalysisAmount() != 912 {
+		t.Error("a sub given as a gift counts whole")
+	}
+	sub.Reimbursed = 912
 	if sub.AnalysisAmount() != 0 {
-		t.Error("a sub bought for someone counts 0")
+		t.Error("a sub bought for someone who pays it back counts 0")
 	}
 
 	ok := Transaction{Kind: ExpenseTxKind, FulfilledAt: now}

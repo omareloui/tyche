@@ -27,7 +27,8 @@ func txForOthersURL(id string) string {
 }
 
 // txDetailsForOthers is the details' "Bought for" row: you, or who it was
-// bought for (out of every analysis), picked in place; "Ask back" schedules
+// bought for (a gift counted as spent, else net of what they pay back),
+// picked in place; "Ask back" schedules
 // the income paying back what isn't yet.
 templ txDetailsForOthers(tx *models.Transaction) {
 	if editable := TxForOthersEditable(tx) || (tx.ForOthers && tx.CanBeForOthers()); editable || tx.ForOthers {
@@ -58,14 +59,23 @@ templ forOthersMeDisplay() {
 	<span class="truncate text-zinc-400">Me</span>
 }
 
-templ forOthersSomeoneDisplay() {
+templ forOthersSomeoneDisplay(note string) {
 	<span class="truncate">Someone</span>
-	<span class="text-xs text-zinc-500">· not counted</span>
+	<span class="text-xs text-zinc-500">· { note }</span>
 }
 
-templ forOthersPersonDisplay(cp *models.Counterparty) {
+templ forOthersPersonDisplay(cp *models.Counterparty, note string) {
 	@counterpartyDisplay(cp)
-	<span class="text-xs text-zinc-500">· not counted</span>
+	<span class="text-xs text-zinc-500">· { note }</span>
+}
+
+// forOthersNote tells how the analyses count it: a gift as spent, else net
+// of what they pay back.
+func forOthersNote(tx *models.Transaction) string {
+	if tx.Reimbursed > 0 {
+		return "pays back"
+	}
+	return "a gift"
 }
 
 func forOthersDisplay(tx *models.Transaction) templ.Component {
@@ -73,9 +83,9 @@ func forOthersDisplay(tx *models.Transaction) templ.Component {
 	case !tx.ForOthers:
 		return forOthersMeDisplay()
 	case tx.ForPerson != nil && tx.ForPerson.Name != "":
-		return forOthersPersonDisplay(tx.ForPerson)
+		return forOthersPersonDisplay(tx.ForPerson, forOthersNote(tx))
 	default:
-		return forOthersSomeoneDisplay()
+		return forOthersSomeoneDisplay(forOthersNote(tx))
 	}
 }
 

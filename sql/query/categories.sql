@@ -55,8 +55,8 @@ WHERE id = sqlc.arg(id);
 -- name: GetCategoryFlow :many
 -- A category's fulfilled money since from_date, following the analysis rule
 -- (expenses net of their reimbursements and sub transactions, refunds
--- subtracting, no reimbursements, transfer pair legs nor what was bought for
--- someone), per day (scheduled_to's), counterparty and account currency.
+-- subtracting, no reimbursements nor transfer pair legs; bought for someone
+-- net of what they pay back), per day (scheduled_to's), counterparty and account currency.
 SELECT
     CAST(SUBSTR(t.scheduled_to, 1, 10) AS TEXT) AS day,
     CAST(IFNULL(cp.id, '') AS TEXT) AS counterparty_id,
@@ -85,7 +85,8 @@ WHERE
     AND t.kind IN (1, 2, 5)
     AND t.reimburses_id IS NULL
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND t.scheduled_to >= sqlc.arg(from_date)
 GROUP BY day, cp.id, cur.id

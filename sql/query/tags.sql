@@ -126,7 +126,8 @@ WHERE
     t.kind IN (1, 5)
     AND t.reimburses_id IS NULL
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND (sqlc.narg(tag_id) IS NULL OR tt.tag_id = sqlc.narg(tag_id))
 GROUP BY tt.tag_id, day, t.category_id, cur.id

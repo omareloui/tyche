@@ -18,8 +18,8 @@ import (
 )
 
 // TestBoughtForOthers saves expenses the user bought for someone else, with
-// and without the income paying them back, and checks they stay out of
-// every analysis while still moving the balance.
+// and without the income paying them back, and checks a gift counts in the
+// analyses while one paid back nets to nothing.
 func TestBoughtForOthers(t *testing.T) {
 	repo, ctx, usr := setupTenant(t)
 	egp, err := repo.GetCurrencyByString(ctx, "EGP")
@@ -135,7 +135,7 @@ func TestBoughtForOthers(t *testing.T) {
 		t.Fatalf("status %d: %s", res.StatusCode, body)
 	}
 
-	t.Run("a gift is out of every analysis, the balance moves", func(t *testing.T) {
+	t.Run("a gift counts as spent, the balance moves", func(t *testing.T) {
 		res, body := create("Gift", "300", url.Values{"for_others_on": {"on"}, "for_person": {sara.ID}})
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("status %d: %s", res.StatusCode, body)
@@ -144,15 +144,15 @@ func TestBoughtForOthers(t *testing.T) {
 		if gift == nil || !gift.ForOthers || gift.ForPerson == nil || gift.ForPerson.Name != "Sara" {
 			t.Fatalf("gift = %+v", gift)
 		}
-		if gift.AnalysisAmount() != 0 {
+		if gift.AnalysisAmount() != 300 {
 			t.Errorf("analysis amount = %v", gift.AnalysisAmount())
 		}
 		if b := balance(); b != 600 {
 			t.Errorf("bank = %v, want 600", b)
 		}
 		cat, budget, sum, flow := spent()
-		if cat != 100 || budget != 100 || sum != 100 || flow != 100 {
-			t.Errorf("spent = %v / %v / %v / %v, want 100 everywhere", cat, budget, sum, flow)
+		if cat != 400 || budget != 400 || sum != 400 || flow != 400 {
+			t.Errorf("spent = %v / %v / %v / %v, want 400 everywhere", cat, budget, sum, flow)
 		}
 	})
 
@@ -168,12 +168,12 @@ func TestBoughtForOthers(t *testing.T) {
 		if len(c.Reimbursements) != 1 || c.Reimbursements[0].Amount != 250 || !c.Reimbursements[0].FulfilledAt.IsZero() {
 			t.Fatalf("reimbursements = %+v", c.Reimbursements)
 		}
-		if c.ForOthersOwed() != 0 {
-			t.Errorf("owed = %v", c.ForOthersOwed())
+		if c.ForOthersOwed() != 0 || c.AnalysisAmount() != 0 {
+			t.Errorf("owed = %v, analysis = %v", c.ForOthersOwed(), c.AnalysisAmount())
 		}
 		cat, budget, sum, flow := spent()
-		if cat != 100 || budget != 100 || sum != 100 || flow != 100 {
-			t.Errorf("spent = %v / %v / %v / %v, want 100 everywhere", cat, budget, sum, flow)
+		if cat != 400 || budget != 400 || sum != 400 || flow != 400 {
+			t.Errorf("spent = %v / %v / %v / %v, want 400 everywhere (the gift's, not the concert's)", cat, budget, sum, flow)
 		}
 		// Asking again schedules nothing more.
 		res, body = do("PUT", "/transactions/"+c.ID+"/for-others", url.Values{"for_person": {"someone"}, "payback": {"1"}}, "HX-Target", "txd-panel")
@@ -255,21 +255,21 @@ func TestBoughtForOthers(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("status %d: %s", res.StatusCode, body)
 		}
-		if !strings.Contains(body, "Bought for") || !strings.Contains(body, "not counted") {
+		if !strings.Contains(body, "Bought for") || !strings.Contains(body, "a gift") {
 			t.Error("details without the row")
 		}
-		if cat, _, _, _ := spent(); cat != 0 {
-			t.Errorf("category = %v, want 0", cat)
+		if cat, _, _, _ := spent(); cat != 400 {
+			t.Errorf("category = %v, want 400 (a gift counts)", cat)
 		}
 		res, body = do("PUT", "/transactions/"+lunch.ID+"/for-others", url.Values{"for_person": {"me"}}, "HX-Target", "txd-panel")
-		if res.StatusCode != http.StatusOK || !strings.Contains(body, "Bought for") || strings.Contains(body, "not counted") {
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, "Bought for") || strings.Contains(body, "a gift") {
 			t.Fatalf("status %d: details not answered", res.StatusCode)
 		}
 		if l := find("Lunch", models.ExpenseTxKind); l.ForOthers || l.ForPerson != nil {
 			t.Errorf("lunch = %+v", l)
 		}
-		if cat, _, _, _ := spent(); cat != 100 {
-			t.Errorf("category = %v, want 100", cat)
+		if cat, _, _, _ := spent(); cat != 400 {
+			t.Errorf("category = %v, want 400", cat)
 		}
 	})
 
@@ -297,22 +297,33 @@ func TestBoughtForOthers(t *testing.T) {
 		}
 	})
 
-	t.Run("a scheduled one counts in safe to spend despite its budget", func(t *testing.T) {
+	t.Run("a scheduled gift goes through its budget, one paid back counts apart", func(t *testing.T) {
 		ahead := time.Now().AddDate(0, 0, 3).Format(time.DateOnly)
+		outflows := func() float64 {
+			t.Helper()
+			out, err := repo.GetUnbudgetedScheduledOutflows(ctx, time.Now().AddDate(0, 1, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var total float64
+			for _, b := range out {
+				total += b.Amount
+			}
+			return total
+		}
 		res, body := create("Later gift", "70", url.Values{"for_others_on": {"on"}, "scheduled_to": {ahead}})
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("status %d: %s", res.StatusCode, body)
 		}
-		out, err := repo.GetUnbudgetedScheduledOutflows(ctx, time.Now().AddDate(0, 1, 0))
-		if err != nil {
-			t.Fatal(err)
+		if total := outflows(); total != 0 {
+			t.Errorf("unbudgeted outflows = %v, want 0 (the gift's budget covers it)", total)
 		}
-		var total float64
-		for _, b := range out {
-			total += b.Amount
+		res, body = create("Later loan", "80", url.Values{"for_others_on": {"on"}, "for_others_payback": {"on"}, "scheduled_to": {ahead}})
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("status %d: %s", res.StatusCode, body)
 		}
-		if total != 70 {
-			t.Errorf("unbudgeted outflows = %v, want 70", total)
+		if total := outflows(); total != 80 {
+			t.Errorf("unbudgeted outflows = %v, want 80", total)
 		}
 	})
 }

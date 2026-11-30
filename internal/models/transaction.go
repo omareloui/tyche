@@ -73,7 +73,8 @@ type Transaction struct {
 	// user, nested under it.
 	BoughtBy []Transaction
 	// ForOthers is an expense the user bought for someone else (a gift, or
-	// paid back by incomes reimbursing it): out of every analysis.
+	// paid back by incomes reimbursing it): counts like any expense, net of
+	// what they pay back, so a gift counts whole.
 	// ForPerson is who, nil when unnamed (see bought_for_others.go).
 	ForOthers bool
 	ForPerson *Counterparty
@@ -169,10 +170,11 @@ func (t *Transaction) NetAmount() float64 {
 // use: expenses count net of their reimbursements and of their sub
 // transactions (counted on their own), and the reimbursements themselves
 // count as 0, as they're already netted from their expense. Both legs of a
-// transfer pair count as 0, the money stays the user's, and so does what the
-// user bought for others.
+// transfer pair count as 0, the money stays the user's. What the user bought
+// for someone else counts net of what they pay back: a gift whole, nothing
+// once paid back.
 func (t *Transaction) AnalysisAmount() float64 {
-	if t.IsReimbursement() || t.IsTransferLeg() || t.ForOthers {
+	if t.IsReimbursement() || t.IsTransferLeg() {
 		return 0
 	}
 	return t.NetAmount() - t.SubsTotal

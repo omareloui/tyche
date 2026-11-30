@@ -258,8 +258,8 @@ templ boughtByField(id string, fd BoughtByFD, accs []models.Account) {
 	</div>
 }
 
-// forOthersField saves an expense the user bought for someone else, out of
-// every analysis, optionally scheduling the income paying it back (only for
+// forOthersField saves an expense the user bought for someone else (counted
+// net of what they pay back), optionally scheduling the income paying it back (only for
 // expenses, on creating them).
 templ forOthersField(id string, fd ForOthersFD, cps []models.Counterparty) {
 	<div
@@ -280,7 +280,7 @@ templ forOthersField(id string, fd ForOthersFD, cps []models.Counterparty) {
 				})
 			}
 			@form.Toggle("They'll pay me back", "for_others_payback", id, icons.Coins("18"), fd.Payback, nil)
-			<p class="text-xs text-zinc-500">It's left out of your budgets and spending. Paying back schedules an income from them for its amount, upcoming until they pay.</p>
+			<p class="text-xs text-zinc-500">A gift counts in your budgets and spending. Paying back schedules an income from them for its amount, upcoming until they pay.</p>
 		</div>
 	</div>
 }

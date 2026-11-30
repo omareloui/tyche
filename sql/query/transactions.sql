@@ -259,8 +259,8 @@ LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 -- What the transactions list's filter matches as a whole, per account
 -- currency and fulfilled or not: how many rows the list shows, what they
 -- earn and spend following the analysis rule (expenses net of their
--- reimbursements, refunds netted against spending, transfer pairs and what
--- was bought for others left out).
+-- reimbursements, so bought for someone counts net of what they pay back,
+-- refunds netted against spending, transfer pairs left out).
 -- Keep the WHERE in sync with GetTransactions'.
 SELECT
     sqlc.embed(c),
@@ -269,7 +269,7 @@ SELECT
     -- sums are of every row: a sub counts on its own, its parent net of it.
     CAST(TOTAL(IIF(t.parent_id IS NULL OR NOT CAST(sqlc.arg(nest_subs) AS BOOLEAN), 1, 0)) AS INTEGER) AS count,
     CAST(TOTAL(IIF(t.kind = 2 AND t.transfer_pair_id IS NULL, t.amount, 0)) AS FLOAT) AS income,
-    CAST(TOTAL(CASE WHEN t.transfer_pair_id IS NOT NULL OR t.for_others THEN 0 ELSE CASE t.kind
+    CAST(TOTAL(CASE WHEN t.transfer_pair_id IS NOT NULL THEN 0 ELSE CASE t.kind
         WHEN 1 THEN t.amount - (
             SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
         ) - (
@@ -636,7 +636,8 @@ WHERE
     AND t.reimburses_id IS NULL
     -- Transfer pairs move money between own accounts.
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND cp.is_merchant IS TRUE
     AND t.scheduled_to >= sqlc.arg(from_date)
@@ -653,7 +654,8 @@ JOIN counterparties AS cp ON t.counterparty_id = cp.id
 WHERE
     t.kind = 1
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND cp.is_merchant IS TRUE
 ORDER BY day DESC;
@@ -686,7 +688,8 @@ WHERE
     t.kind IN (1, 2, 5)
     AND t.reimburses_id IS NULL
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND cp.is_merchant IS TRUE
     AND t.scheduled_to >= sqlc.arg(from_date)
@@ -1000,7 +1003,8 @@ WHERE id = sqlc.arg(id);
 
 -- name: SetTransactionForOthers :exec
 -- Marks the expense as bought for someone (for_person_id, NULL = unnamed):
--- out of every analysis. Off clears the person too.
+-- it counts in the analyses net of what they pay back. Off clears the person
+-- too.
 UPDATE transactions
 SET
     for_others = sqlc.arg(for_others),
@@ -1472,7 +1476,8 @@ WHERE
     AND t.reimburses_id IS NULL
     -- Transfer pairs move money between own accounts.
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND t.scheduled_to >= sqlc.arg(from_date)
 GROUP BY day, cur.id
@@ -1506,7 +1511,8 @@ WHERE
     t.kind IN (1, 5)
     AND t.reimburses_id IS NULL
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.loan_goal_id IS NULL
     AND a.goal_id IS NULL
     AND t.fulfilled_at IS NOT NULL
@@ -1536,7 +1542,8 @@ WHERE
     t.kind IN (1, 5)
     AND t.reimburses_id IS NULL
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND t.scheduled_to >= sqlc.arg(from_date)
     AND t.scheduled_to < sqlc.arg(to_date)
@@ -1565,7 +1572,8 @@ WHERE
     t.kind IN (1, 5)
     AND t.reimburses_id IS NULL
     AND t.transfer_pair_id IS NULL
-    AND NOT t.for_others
+    -- Bought for someone counts but what they pay back (a gift whole).
+    AND (NOT t.for_others OR t.amount > (SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id))
     AND t.fulfilled_at IS NOT NULL
     AND t.scheduled_to >= sqlc.arg(from_date)
     AND t.scheduled_to < sqlc.arg(to_date)
@@ -1580,7 +1588,11 @@ SELECT
     CAST(MAX(SUBSTR(t.scheduled_to, 1, 10), SUBSTR(sqlc.arg(from_date), 1, 10)) AS TEXT) AS day,
     CAST(IFNULL(t.category_id, '') AS TEXT) AS category_id,
     sqlc.embed(cur),
-    CAST(TOTAL(t.amount) AS FLOAT) AS total
+    -- Net of the incomes reimbursing them: bought for someone who pays it
+    -- back takes nothing of the budget, a gift takes it whole.
+    CAST(TOTAL(t.amount - (
+        SELECT TOTAL(rt.amount) FROM transactions AS rt WHERE rt.reimburses_id = t.id
+    )) AS FLOAT) AS total
 FROM transactions AS t
 JOIN accounts AS a ON t.account_id = a.id
 JOIN currencies AS cur ON a.currency_id = cur.id
@@ -1588,8 +1600,6 @@ WHERE
     t.kind = 1
     AND t.fulfilled_at IS NULL
     AND t.category_id IS NOT NULL
-    -- Bought for others: out of the budgets, the forecast counts it apart.
-    AND NOT t.for_others
     AND t.scheduled_to < sqlc.arg(to_date)
 GROUP BY day, t.category_id, cur.id
 ORDER BY day;
@@ -1618,7 +1628,8 @@ WHERE fulfilled_at IS NOT NULL;
 -- The unfulfilled money scheduled to leave the balance before to_date (the
 -- overdue included) that no budget covers, per currency, for the
 -- dashboard's safe to spend: expenses of a category without a budget (or
--- none, or bought for others), but a goal's loan payments (its plan asks them), and transfers /
+-- none, or bought for someone who pays it back), but a goal's loan payments
+-- (its plan asks them), and transfers /
 -- debts to an account out of the balance (a gam'yaa, a goal, lent money).
 SELECT
     sqlc.embed(cur),
@@ -1638,8 +1649,11 @@ WHERE
         (
             t.kind = 1
             AND t.loan_goal_id IS NULL
-            -- Bought for others is out of the budgets whatever its category.
-            AND (t.for_others OR cat.id IS NULL OR cat.budget_currency_id IS NULL OR IFNULL(cat.budget_amount, 0) <= 0)
+            -- Bought for someone who pays it back is out of the budgets
+            -- whatever its category (a gift goes through its category's).
+            AND ((t.for_others AND EXISTS (
+                SELECT 1 FROM transactions AS rt WHERE rt.reimburses_id = t.id
+            )) OR cat.id IS NULL OR cat.budget_currency_id IS NULL OR IFNULL(cat.budget_amount, 0) <= 0)
         )
         OR (
             t.kind IN (3, 4)

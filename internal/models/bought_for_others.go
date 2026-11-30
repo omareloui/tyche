@@ -4,11 +4,10 @@ import "errors"
 
 // When the user buys something for someone else, the expense stays a plain
 // one (its account, merchant, lines and receipt) flagged ForOthers, with who
-// it was for (ForPerson, a non-merchant counterparty), and is left out of
-// every analysis: a budget, a category's or a merchant's spending only count
-// what the user bought for themselves. Gift or not: when they'll pay it back,
-// an income reimbursing it is scheduled (like a split bill's payments), which
-// counts 0 too.
+// it was for (ForPerson, a non-merchant counterparty). When they'll pay it
+// back, an income reimbursing it is scheduled (like a split bill's payments),
+// and the analyses count it net of that like any expense: nothing once paid
+// back, a gift (nothing to pay back) whole, as the user spent it.
 
 var (
 	ErrForOthersKind     = errors.New("only an expense of yours (not a goal's, a loan's payment, a transfer's leg nor a reimbursement) can be bought for someone")
