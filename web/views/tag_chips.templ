@@ -3,6 +3,7 @@ package views
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -55,23 +56,35 @@ templ TxDetailsTags(tx *models.Transaction, suggestions []string, err string) {
 					for i := range tx.Tags {
 						{{ t := &tx.Tags[i] }}
 						if editable {
-							<button
-								type="button"
-								hx-put={ url }
-								hx-vals={ tagsVals(without(names, t.Name)) }
-								title={ "Remove " + t.Name }
-								aria-label={ "Remove the " + t.Name + " tag" }
-								class="group/tag inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-sm cursor-pointer transition-colors hover:bg-red-500/15! hover:text-red-300!"
+							// The name opens its details, the × takes it off.
+							<span
+								class="inline-flex items-center h-8 rounded-lg text-sm"
 								style={ fmt.Sprintf("color: %s; background-color: %s1a", t.Hex(), t.Hex()) }
 							>
-								@icons.Tag("13", &templ.Attributes{"class": "group-hover/tag:hidden"})
-								@icons.X("13", &templ.Attributes{"class": "hidden group-hover/tag:block"})
-								{ t.Name }
-							</button>
+								<a
+									href={ tagDetailsPageURL(t.ID) }
+									title={ "Open " + t.Name }
+									class="inline-flex items-center gap-1 h-full pl-2.5 pr-1.5 rounded-l-lg transition-colors hover:bg-white/8"
+								>
+									@icons.Tag("13")
+									{ t.Name }
+								</a>
+								<button
+									type="button"
+									hx-put={ url }
+									hx-vals={ tagsVals(without(names, t.Name)) }
+									title={ "Remove " + t.Name }
+									aria-label={ "Remove the " + t.Name + " tag" }
+									class="grid place-items-center h-full px-1.5 [@media(pointer:coarse)]:px-2 rounded-r-lg opacity-70 cursor-pointer transition-colors hover:opacity-100 hover:bg-red-500/15 hover:text-red-300"
+								>
+									@icons.X("13")
+								</button>
+							</span>
 						} else {
 							<a
-								href={ templ.SafeURL("/tags?tg=" + t.ID) }
-								class="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-sm"
+								href={ tagDetailsPageURL(t.ID) }
+								title={ "Open " + t.Name }
+								class="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-sm transition-colors hover:brightness-125"
 								style={ fmt.Sprintf("color: %s; background-color: %s1a", t.Hex(), t.Hex()) }
 							>
 								@icons.Tag("13")
@@ -116,6 +129,11 @@ templ TxDetailsTags(tx *models.Transaction, suggestions []string, err string) {
 			@form.ErrorMessage(err)
 		}
 	</div>
+}
+
+// tagDetailsPageURL is the tags page with the tag's details open.
+func tagDetailsPageURL(id string) templ.SafeURL {
+	return templ.SafeURL("/tags?" + TagDetailsParam + "=" + url.QueryEscape(id))
 }
 
 // tagsVals is the hx-vals sending tags as the whole list.

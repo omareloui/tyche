@@ -224,9 +224,13 @@ func TestTags(t *testing.T) {
 	if res, body := do("POST", "/tags", url.Values{"name": {"Bad"}, "starts_on": {"2026-03-10"}, "ends_on": {"2026-03-01"}}); res.StatusCode != 200 || !strings.Contains(body, "the last on or after the first") {
 		t.Errorf("POST /tags with days backwards = %d, want the form with an error", res.StatusCode)
 	}
-	res, _ := do("PUT", "/transactions/"+outTrip.ID+"/tags", url.Values{"tags": {"Wedding"}, "add": {"Moving"}})
+	res, tagsBody := do("PUT", "/transactions/"+outTrip.ID+"/tags", url.Values{"tags": {"Wedding"}, "add": {"Moving"}})
 	if res.StatusCode != 200 {
 		t.Fatalf("PUT tags = %d", res.StatusCode)
+	}
+	// Each tag's name opens its details, its × takes it off.
+	if !strings.Contains(tagsBody, `href="/tags?tg=`) || !strings.Contains(tagsBody, "Remove the Moving tag") {
+		t.Error("the tx details' tags don't open their details next to removing them")
 	}
 	if got, _ := repo.GetTransaction(ctx, outTrip.ID); !slices.Equal(models.TagNames(got.Tags), []string{"Moving", "Wedding"}) {
 		t.Errorf("tags = %v, want Moving + Wedding", models.TagNames(got.Tags))
