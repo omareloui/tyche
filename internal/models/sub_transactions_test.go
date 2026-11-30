@@ -405,3 +405,46 @@ func TestFlattenSubsAndDescription(t *testing.T) {
 		t.Errorf("description = %q", d)
 	}
 }
+
+// A flat discount is off the items: it follows them by share, so moving the
+// last item out never leaves the purchase below nothing.
+func TestMoveLinesFlatDiscountFollows(t *testing.T) {
+	parent := []TxItem{
+		{ID: "bracelet", Name: "Bracelet", Quantity: 1, UnitPrice: 300, Total: 300},
+		{ID: "watch", Name: "Watch", Quantity: 1, UnitPrice: 100, Total: 100},
+		{ID: "disc", Kind: TxItemDiscount, Name: "Discounts", Quantity: 1, UnitPrice: -40, Total: -40},
+		{ID: "delivery", Kind: TxItemDelivery, Quantity: 1, UnitPrice: 18, Total: 18},
+	}
+	np, s1, err := MoveLines(parent, nil, []SubPick{{LineID: "bracelet"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chargeOf(s1, TxItemDiscount).Total != -30 || chargeOf(np, TxItemDiscount).Total != -10 {
+		t.Errorf("discount shares: sub %+v, parent %+v", s1, np)
+	}
+	if chargeOf(s1, TxItemDelivery) != nil {
+		t.Errorf("the flat delivery stays: %+v", s1)
+	}
+	np, s2, err := MoveLines(np, nil, []SubPick{{LineID: "watch"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chargeOf(np, TxItemDiscount) != nil || TxItemsTotal(np) != 18 {
+		t.Errorf("parent left = %+v", np)
+	}
+	if TxItemsTotal(s2) != 90 {
+		t.Errorf("sub = %+v", s2)
+	}
+	// Back, the discount is one line again.
+	bp, _, _, err := MoveLinesBack(np, s2, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bp, _, _, err = MoveLinesBack(bp, s1, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if TxItemsTotal(bp) != 378 || chargeOf(bp, TxItemDiscount).Total != -40 {
+		t.Errorf("back = %+v", bp)
+	}
+}

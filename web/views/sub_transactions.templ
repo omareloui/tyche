@@ -107,7 +107,7 @@ templ SubMovePanel(tx *models.Transaction, cats []models.Category, cps []models.
 		</header>
 		<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-6 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain">
 			<p class="text-sm text-zinc-400">
-				Pick the items to count apart, in their own category or bought for someone. Charges by percentage (VAT, service…) follow them; this transaction keeps the money moved and counts only what's left.
+				Pick the items to count apart, in their own category or bought for someone. Charges by percentage (VAT, service…) and discounts follow them; this transaction keeps the money moved and counts only what's left.
 			</p>
 			if fd.Error != "" {
 				<p class="text-sm text-red-400" role="alert">{ fd.Error }</p>

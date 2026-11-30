@@ -19,10 +19,10 @@ import (
 // (Transaction.AnalysisAmount), so the purchase is counted once.
 //
 // Lines move, never copied (so items' stats never count one twice), and the
-// charges by percentage (a rated VAT, service, tip or discount) follow the
-// items they're on: each gives the sub its share of it, by the moved items'
-// part of the parent's subtotal; flat charges (a delivery fee, rounding) stay
-// on the parent. Shares are subtracted once rounded, so the lines always add
+// charges by percentage (a rated VAT, service or tip) and the discounts
+// (rated or not: they're off the items) follow the items they're on: each
+// gives the sub its share of it, by the moved items' part of the parent's
+// subtotal; flat charges (a delivery fee, rounding) stay on the parent. Shares are subtracted once rounded, so the lines always add
 // up to what they did.
 
 var (
@@ -134,7 +134,14 @@ func hasProducts(items []TxItem) bool {
 }
 
 func sameRate(a, b *float64) bool {
-	return a != nil && b != nil && *a == *b
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+// followsItems tells the charge c is shared with the items it's on when they
+// move: a rated one, or a discount (a flat one too: it's off the items, so
+// leaving it on the purchase could take it below nothing).
+func followsItems(c *TxItem) bool {
+	return c.Kind.IsCharge() && (c.Rate != nil || c.Kind == TxItemDiscount)
 }
 
 // chargeFor is the index of the charge of items standing for the charge c
@@ -260,7 +267,7 @@ func MoveLines(parent, sub []TxItem, picks []SubPick, cur *Currency) (newParent,
 	if before != 0 {
 		for i := range np {
 			c := &np[i]
-			if !c.Kind.IsCharge() || c.Rate == nil {
+			if !followsItems(c) {
 				continue
 			}
 			share := round(c.Total * moved / before)
@@ -299,7 +306,7 @@ func MoveLines(parent, sub []TxItem, picks []SubPick, cur *Currency) (newParent,
 			continue
 		}
 		// Nothing left for a rated charge to be on.
-		if !left && it.Kind.IsCharge() && it.Rate != nil && it.Total == 0 {
+		if !left && followsItems(&it) && it.Total == 0 {
 			continue
 		}
 		out = append(out, it)
@@ -367,7 +374,7 @@ func MoveLinesBack(parent, sub []TxItem, lineIDs []string, cur *Currency) (newPa
 		}
 		share := c.Total
 		if !empty {
-			if before == 0 || c.Rate == nil {
+			if before == 0 || !followsItems(&c) {
 				kept = append(kept, c)
 				continue
 			}
