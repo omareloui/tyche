@@ -13,6 +13,7 @@ import (
 	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/internal/resperr"
 	"github.com/omareloui/tyche/web/views"
+	"github.com/omareloui/tyche/web/views/components"
 	"go.uber.org/zap"
 )
 
@@ -156,10 +157,15 @@ func (h Handler) RequestTxSplitPayments(w http.ResponseWriter, r *http.Request) 
 	}
 	l := logger.FromCtx(r.Context())
 
+	fromDetails := r.FormValue("from") == "details"
 	res := s.Compute()
 	n, err := h.repo.RequestSplitPayments(r.Context(), s.Tx, res.ToRequest(), h.userToday(r.Context()))
 	if errors.Is(err, models.ErrReimbursementExceeds) {
-		return h.splitAnswer(r, s, views.TxSplitMsg{Error: "The shares add up to more than the expense's amount: check its items."})
+		const msg = "The shares add up to more than the expense's amount: check its items."
+		if fromDetails {
+			return nil, resperr.New(http.StatusUnprocessableEntity, msg)
+		}
+		return h.splitAnswer(r, s, views.TxSplitMsg{Error: msg})
 	}
 	if err != nil {
 		l.Error("requesting split payments", zap.Error(err))
@@ -168,6 +174,14 @@ func (h Handler) RequestTxSplitPayments(w http.ResponseWriter, r *http.Request) 
 
 	if err := h.renderTransactionsListOOB(w, r); err != nil {
 		return nil, err
+	}
+	// From the details' "Update payments": the details again.
+	if fromDetails {
+		d, err := h.txDetails(r.Context(), s.Tx.ID)
+		if err != nil {
+			return nil, err
+		}
+		return views.TxDetailsPanel(d, &getClaims(r.Context()).DefaultCurrency), nil
 	}
 	s, err = h.repo.GetTxSplit(r.Context(), s.Tx.ID)
 	if err != nil {
@@ -178,23 +192,30 @@ func (h Handler) RequestTxSplitPayments(w http.ResponseWriter, r *http.Request) 
 
 // syncSplitPaybacks has the payments already requested of the split saved
 // follow its shares (raised, lowered or dropped, never a new one: that's
-// "Request payments"), re-rendering the list out of band when one changed;
-// it's the split again. Shares adding up to more than the expense leave them
-// as they were.
+// "Request payments"), telling what changed in a toast and re-rendering the
+// list out of band; it's the split again. Shares adding up to more than the
+// expense leave them as they were.
 func (h Handler) syncSplitPaybacks(w http.ResponseWriter, r *http.Request, txID string) (*models.TxSplit, error) {
 	s, err := h.repo.GetTxSplit(r.Context(), txID)
 	if err != nil {
 		return nil, err
 	}
 	res := s.Compute()
-	n, err := h.repo.SyncSplitPaybacks(r.Context(), s.Tx, res.Others())
-	if errors.Is(err, models.ErrReimbursementExceeds) || n == 0 {
+	changes, err := h.repo.SyncSplitPaybacks(r.Context(), s.Tx, res.Others())
+	if errors.Is(err, models.ErrReimbursementExceeds) {
 		return s, nil
 	}
 	if err != nil {
 		logger.FromCtx(r.Context()).Error("syncing split payments", zap.Error(err))
 		return nil, err
 	}
+	if len(changes) == 0 {
+		return s, nil
+	}
+	// Before the list is written: headers go first.
+	setHXTriggerJSON(w, map[string]any{components.ToastEvent: map[string]any{
+		"lines": views.SplitSyncedLines(changes, s.People, &s.Tx.Account.Currency),
+	}})
 	if err := h.renderTransactionsListOOB(w, r); err != nil {
 		return nil, err
 	}

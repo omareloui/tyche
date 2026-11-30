@@ -66,6 +66,30 @@ func joinNames(names []string) string {
 	}
 }
 
+// SplitSyncedLines tell the payments already asked that followed the split
+// saved, one per person, e.g. "Hussam's payment: E£ 78 → E£ 85" (the toast's
+// lines).
+func SplitSyncedLines(changes []models.PaybackChange, people []models.SplitPerson, cur *models.Currency) []string {
+	lines := make([]string, 0, len(changes))
+	for _, c := range changes {
+		name := "Someone"
+		for _, p := range people {
+			if p.ID == c.PersonID {
+				name = p.Name
+			}
+		}
+		switch {
+		case c.To <= 0:
+			lines = append(lines, fmt.Sprintf("%s's payment dropped: nothing left to pay", name))
+		case c.From <= 0:
+			lines = append(lines, fmt.Sprintf("Asked %s for %s", name, cur.Format(c.To)))
+		default:
+			lines = append(lines, fmt.Sprintf("%s's payment: %s → %s", name, cur.Format(c.From), cur.Format(c.To)))
+		}
+	}
+	return lines
+}
+
 // SplitRequestedNotice tells how many incomes requesting the shares were
 // scheduled.
 func SplitRequestedNotice(n int) string {
@@ -220,7 +244,7 @@ templ TxSplitPanel(s *models.TxSplit, cps []models.Counterparty, msg TxSplitMsg)
 					class="btn-primary busy-swap"
 				>
 					@icons.Clock("16")
-					Request payments
+					{ splitRequestLabel(req) }
 				</button>
 			}
 		</footer>
@@ -310,10 +334,34 @@ templ splitDescribe(txID string, d *TxSplitDescribe) {
 }
 
 func splitRequestConfirm(req []models.SplitShare) string {
+	if splitRequestUpdates(req) {
+		if len(req) == 1 {
+			return fmt.Sprintf("Update the payment asked from %s to their share?", req[0].Person.Name)
+		}
+		return fmt.Sprintf("Update the payments asked from the %d people to their shares?", len(req))
+	}
 	if len(req) == 1 {
 		return fmt.Sprintf("Schedule a payment to receive from %s?", req[0].Person.Name)
 	}
 	return fmt.Sprintf("Schedule a payment to receive from each of the %d people?", len(req))
+}
+
+// splitRequestUpdates tells requesting changes a payment already asked (the
+// split changed since), not only schedules new ones.
+func splitRequestUpdates(req []models.SplitShare) bool {
+	for _, sh := range req {
+		if sh.Pending > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func splitRequestLabel(req []models.SplitShare) string {
+	if splitRequestUpdates(req) {
+		return "Update payments"
+	}
+	return "Request payments"
 }
 
 // splitItem is an item with who had it: everyone, or the ones picked (the
@@ -550,6 +598,8 @@ func splitShareStatus(sh models.SplitShare, cur *models.Currency) string {
 	switch {
 	case sh.Person.IsMe():
 		return "Your part of the bill"
+	case sh.Pending > 0 && sh.OffTarget():
+		return fmt.Sprintf("Asked %s, the share is now %s: update it", cur.Format(sh.Pending+sh.Paid), cur.Format(sh.Total))
 	case sh.Total <= 0:
 		return "Nothing to pay"
 	case sh.Paid > 0 && sh.Paid+0.005 >= sh.Total:
@@ -578,16 +628,33 @@ templ txDetailsSplit(s *models.TxSplit) {
 		</ul>
 		@splitForeignNote(res, acc)
 		if s.Tx.CanSplit() {
-			<button
-				type="button"
-				hx-get={ txSplitURL(s.Tx.ID) }
-				hx-target="#txd-panel"
-				hx-swap="innerHTML"
-				class="txd-action justify-self-start"
-			>
-				@icons.Pencil("14")
-				Edit split
-			</button>
+			<div class="flex flex-wrap gap-2">
+				<button
+					type="button"
+					hx-get={ txSplitURL(s.Tx.ID) }
+					hx-target="#txd-panel"
+					hx-swap="innerHTML"
+					class="txd-action"
+				>
+					@icons.Pencil("14")
+					Edit split
+				</button>
+				if req := res.ToRequest(); len(req) > 0 {
+					<button
+						type="button"
+						hx-post={ txSplitURL(s.Tx.ID) + "/request" }
+						hx-vals='{"from": "details"}'
+						hx-target="#txd-panel"
+						hx-swap="innerHTML"
+						hx-confirm={ splitRequestConfirm(req) }
+						hx-disabled-elt="this"
+						class="txd-action"
+					>
+						@icons.Clock("14")
+						{ splitRequestLabel(req) }
+					</button>
+				}
+			</div>
 		}
 	}
 }

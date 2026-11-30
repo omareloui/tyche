@@ -203,17 +203,18 @@ func (r *Repository) SaveTxSplit(ctx context.Context, txID string, people []stri
 // scheduled on day from them into the expense's account, reimbursing it. It's
 // how many paybacks were created or changed.
 func (r *Repository) RequestSplitPayments(ctx context.Context, expense *models.Transaction, shares []models.SplitShare, day time.Time) (int, error) {
-	return r.syncSplitPaybacks(ctx, expense, shares, day, true)
+	changes, err := r.syncSplitPaybacks(ctx, expense, shares, day, true)
+	return len(changes), err
 }
 
 // SyncSplitPaybacks is RequestSplitPayments for the shares with a payback
-// already pending only (the split saved): none is created.
-func (r *Repository) SyncSplitPaybacks(ctx context.Context, expense *models.Transaction, shares []models.SplitShare) (int, error) {
+// already pending only (the split saved): none is created. It's what changed.
+func (r *Repository) SyncSplitPaybacks(ctx context.Context, expense *models.Transaction, shares []models.SplitShare) ([]models.PaybackChange, error) {
 	return r.syncSplitPaybacks(ctx, expense, shares, time.Time{}, false)
 }
 
-func (r *Repository) syncSplitPaybacks(ctx context.Context, expense *models.Transaction, shares []models.SplitShare, day time.Time, create bool) (int, error) {
-	n := 0
+func (r *Repository) syncSplitPaybacks(ctx context.Context, expense *models.Transaction, shares []models.SplitShare, day time.Time, create bool) ([]models.PaybackChange, error) {
+	var changes []models.PaybackChange
 	err := r.transact(ctx, func(qtx *queries.Queries) error {
 		l := logger.FromCtx(ctx)
 		expenseID := sql.NullString{String: expense.ID, Valid: true}
@@ -250,7 +251,7 @@ func (r *Repository) syncSplitPaybacks(ctx context.Context, expense *models.Tran
 					return err
 				}
 				reimbursed += target
-				n++
+				changes = append(changes, models.PaybackChange{PersonID: s.Person.ID, To: target})
 				continue
 			}
 
@@ -275,18 +276,18 @@ func (r *Repository) syncSplitPaybacks(ctx context.Context, expense *models.Tran
 				}
 			}
 			reimbursed += target - current
-			n++
+			changes = append(changes, models.PaybackChange{PersonID: s.Person.ID, From: cur.Round(current), To: target})
 		}
 		if reimbursed > expense.Amount+amountEpsilon {
 			return models.ErrReimbursementExceeds
 		}
-		l.Info("synced split payments", zap.String("transaction_id", expense.ID), zap.Int("count", n), zap.Bool("create", create))
+		l.Info("synced split payments", zap.String("transaction_id", expense.ID), zap.Int("count", len(changes)), zap.Bool("create", create))
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return n, nil
+	return changes, nil
 }
 
 // scheduleReimbursementWithTxn schedules an income of amount from personID

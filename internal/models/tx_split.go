@@ -141,6 +141,14 @@ func (r *SplitResult) Others() []SplitShare {
 	return r.Shares[1:]
 }
 
+// PaybackChange is a person's pending payback of a split bill brought to
+// their share: From what was pending (0 = none, one scheduled), To what is
+// now (0 = dropped).
+type PaybackChange struct {
+	PersonID string
+	From, To float64
+}
+
 // ToRequest are the shares whose pending paybacks don't come to what they
 // owe (OffTarget): nothing requested yet, or the split changed since.
 func (r *SplitResult) ToRequest() []SplitShare {
