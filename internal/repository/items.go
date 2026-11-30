@@ -113,7 +113,7 @@ func withItemImage(item models.Item, hash sql.NullString, w, h sql.NullInt64) mo
 
 func dbItemToItem(it queries.Item, catName, catColor sql.NullString) models.Item {
 	aliases, _ := unmarshalStrings(it.Aliases)
-	item := models.Item{ID: it.ID, Name: it.Name, Aliases: aliases, CreatedAt: it.CreatedAt}
+	item := models.Item{ID: it.ID, Name: it.Name, Aliases: aliases, Note: it.Note, CreatedAt: it.CreatedAt}
 	if it.CategoryID.Valid {
 		item.Category = &models.ItemCategory{ID: it.CategoryID.String, Name: catName.String, Color: catColor.String}
 	}
@@ -214,6 +214,7 @@ func (r *Repository) itemLines(ctx context.Context, q *queries.Queries, itemID s
 				Icon: row.CounterpartyIcon.String, Color: row.CounterpartyColor.String,
 				Rating: int(row.CounterpartyRating.Int64),
 			}
+			lines[i].Rating = int(row.ItemRating.Int64)
 		}
 	}
 	return lines, nil
@@ -338,6 +339,9 @@ func (r *Repository) MergeItems(ctx context.Context, fromID, intoID string) (*mo
 		}); err != nil {
 			return err
 		}
+		if err := qtx.KeepItemMerchantRatings(ctx, queries.KeepItemMerchantRatingsParams{IntoID: intoID, FromID: fromID}); err != nil {
+			return err
+		}
 		if err := qtx.MoveItemMerchants(ctx, queries.MoveItemMerchantsParams{IntoID: intoID, FromID: fromID}); err != nil {
 			return err
 		}
@@ -345,6 +349,9 @@ func (r *Repository) MergeItems(ctx context.Context, fromID, intoID string) (*mo
 			return err
 		}
 		if err := qtx.DeleteItem(ctx, fromID); err != nil {
+			return err
+		}
+		if _, err := qtx.SetItemNote(ctx, queries.SetItemNoteParams{ID: intoID, Note: into.Note}); err != nil {
 			return err
 		}
 		return updateItemWithTxn(ctx, qtx, &into)
@@ -508,4 +515,40 @@ func (r *Repository) GetChargeStats(ctx context.Context, def models.Currency, cp
 		}
 	}
 	return models.NewChargeStats(lines, def, monthStartFromCtx(ctx)), nil
+}
+
+// SetItemMerchantRating sets an item's stars at a merchant that sold it
+// (0 clears them); sql.ErrNoRows when the merchant never sold it.
+func (r *Repository) SetItemMerchantRating(ctx context.Context, itemID, cpID string, rating int) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := q.SetItemMerchantRating(ctx, queries.SetItemMerchantRatingParams{
+		ItemID: itemID, CounterpartyID: cpID,
+		Rating: sql.NullInt64{Int64: int64(rating), Valid: rating > 0},
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// SetItemNote sets an item's note; sql.ErrNoRows when there's no such item.
+func (r *Repository) SetItemNote(ctx context.Context, id, note string) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := q.SetItemNote(ctx, queries.SetItemNoteParams{ID: id, Note: note})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }

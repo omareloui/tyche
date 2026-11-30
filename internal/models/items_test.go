@@ -138,3 +138,40 @@ func TestParseItemsRange(t *testing.T) {
 		}
 	}
 }
+
+func TestItemStatsSortMerchants(t *testing.T) {
+	a, b, c := &Counterparty{ID: "a"}, &Counterparty{ID: "b"}, &Counterparty{ID: "c"}
+	s := &ItemStats{PerMerchant: []ItemMerchantPrice{
+		{Avg: 10, Spent: 50},
+		{Merchant: a, Avg: 12, Spent: 20},
+		{Merchant: b, Avg: 15, Spent: 90, Rating: 4},
+		{Merchant: c, Avg: 9, Spent: 10, Rating: 4},
+	}}
+	order := func() string {
+		out := ""
+		for _, m := range s.PerMerchant {
+			if m.Merchant == nil {
+				out += "-"
+			} else {
+				out += m.Merchant.ID
+			}
+		}
+		return out
+	}
+	for _, tt := range []struct{ sort, want string }{
+		{ItemMerchantsBest, "cba-"}, // rated first, the cheaper of a tie; none last
+		{ItemMerchantsCheapest, "cab-"},
+		{ItemMerchantsMost, "bac-"},
+		{"nope", "cba-"},
+	} {
+		s.SortMerchants(ParseItemMerchantsSort(tt.sort))
+		if got := order(); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.sort, got, tt.want)
+		}
+	}
+	it := Item{Note: "a"}
+	it.Absorb(&Item{Name: "x", Note: "b"})
+	if it.Note != "a\n\nb" {
+		t.Errorf("absorbed note = %q", it.Note)
+	}
+}

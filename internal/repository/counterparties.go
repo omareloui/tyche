@@ -196,6 +196,9 @@ func (r *Repository) MergeCounterparties(ctx context.Context, fromID, intoID str
 		if err := qtx.ReassignTxItemShares(ctx, queries.ReassignTxItemSharesParams{ToID: to, FromID: from}); err != nil {
 			return err
 		}
+		if err := qtx.KeepCounterpartyItemRatings(ctx, queries.KeepCounterpartyItemRatingsParams{IntoID: intoID, FromID: fromID}); err != nil {
+			return err
+		}
 		if err := qtx.MoveCounterpartyItems(ctx, queries.MoveCounterpartyItemsParams{IntoID: intoID, FromID: fromID}); err != nil {
 			return err
 		}

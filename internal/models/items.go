@@ -50,7 +50,9 @@ type Item struct {
 	// the budget ones); never used by an analysis.
 	Category *ItemCategory `validate:"-"`
 	// Image is its picture's, nil when it has none.
-	Image     *ItemImage `validate:"-"`
+	Image *ItemImage `validate:"-"`
+	// Note is free text (Markdown) about the item, set from its details.
+	Note      string `validate:"-"`
 	CreatedAt time.Time
 }
 
@@ -117,6 +119,13 @@ func (it *Item) Absorb(other *Item) {
 	it.CleanAliases()
 	if it.Category == nil {
 		it.Category = other.Category
+	}
+	switch {
+	case other.Note == "" || other.Note == it.Note:
+	case it.Note == "":
+		it.Note = other.Note
+	default:
+		it.Note += "\n\n" + other.Note
 	}
 }
 

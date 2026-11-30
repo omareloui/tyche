@@ -8,6 +8,7 @@ import (
 
 	"github.com/omareloui/tyche/internal/formatters"
 	"github.com/omareloui/tyche/internal/jwt"
+	"github.com/omareloui/tyche/internal/markdown"
 	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/web/views/components"
 	"github.com/omareloui/tyche/web/views/form"
@@ -443,7 +444,7 @@ func itemsRangePickerValue(r models.ItemsRange) string {
 }
 
 func itemSearch(it *models.Item) string {
-	return strings.ToLower(strings.Join(append([]string{it.Name}, it.Aliases...), " "))
+	return strings.ToLower(strings.Join(append([]string{it.Name, markdown.Plain(it.Note)}, it.Aliases...), " "))
 }
 
 // itemTile is an item's picture as a square tile (class sizing it), its
@@ -517,6 +518,12 @@ templ itemRow(s *models.ItemSummary, def *models.Currency) {
 						<span class="truncate">{ it.Category.Name }</span>
 					</button>
 				</div>
+			}
+			if it.Note != "" {
+				<p title={ markdown.Plain(it.Note) } class="flex items-center gap-1.5 mt-0.5 min-w-0 text-sm text-zinc-400">
+					@icons.StickyNote("13", &templ.Attributes{"class": "shrink-0 text-zinc-500"})
+					<span class="truncate">{ markdown.FirstLine(it.Note) }</span>
+				</p>
 			}
 			<p class="text-xs text-zinc-500 truncate tabular-nums">
 				if st.Times == 0 {

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -113,8 +114,56 @@ func (h Handler) itemDetails(r *http.Request, it *models.ItemSummary) (templ.Com
 		logger.FromCtx(r.Context()).Error("fetching item stats", zap.Error(err), zap.String("id", it.Item.ID))
 		return nil, err
 	}
+	stats.SortMerchants(models.ItemMerchantsBest)
 	it.Stats = stats
 	return views.ItemDetails(it), nil
+}
+
+// ItemMerchants is the item details' "By merchant" section in the `sort`
+// order.
+func (h Handler) ItemMerchants(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	it, err := h.item(r)
+	if err != nil {
+		return nil, err
+	}
+	return h.itemMerchants(r, it.Item.ID)
+}
+
+func (h Handler) itemMerchants(r *http.Request, id string) (templ.Component, error) {
+	def := getClaims(r.Context()).DefaultCurrency
+	stats, err := h.repo.GetItemStats(r.Context(), id, def)
+	if err != nil {
+		logger.FromCtx(r.Context()).Error("fetching item stats", zap.Error(err), zap.String("id", id))
+		return nil, err
+	}
+	sort := models.ParseItemMerchantsSort(r.FormValue("sort"))
+	stats.SortMerchants(sort)
+	return views.ItemDetailsMerchants(id, stats, sort), nil
+}
+
+// SetItemMerchantRating sets the item's stars at a merchant that sold it
+// (`rating` 0 clears them), answering the "By merchant" section.
+func (h Handler) SetItemMerchantRating(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	it, err := h.item(r)
+	if err != nil {
+		return nil, err
+	}
+	rating, err := strconv.Atoi(r.FormValue("rating"))
+	if err != nil || rating < 0 || rating > models.MaxRating {
+		return nil, resperr.New(http.StatusUnprocessableEntity, fmt.Sprintf("Pick 1 to %d stars.", models.MaxRating))
+	}
+	ctx := r.Context()
+	l := logger.FromCtx(ctx)
+	cpID := r.PathValue("cp")
+	if err := h.repo.SetItemMerchantRating(ctx, it.Item.ID, cpID, rating); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, resperr.New(http.StatusNotFound, "This merchant never sold it")
+		}
+		l.Error("setting item merchant rating", zap.Error(err), zap.String("id", it.Item.ID), zap.String("counterparty_id", cpID))
+		return nil, err
+	}
+	l.Info("set item merchant rating", zap.String("id", it.Item.ID), zap.String("counterparty_id", cpID), zap.Int("rating", rating))
+	return h.itemMerchants(r, it.Item.ID)
 }
 
 // itemCategories are the categories an item can be in.

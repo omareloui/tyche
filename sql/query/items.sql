@@ -86,6 +86,37 @@ SELECT COUNT(*) FROM transaction_items WHERE item_id = sqlc.arg(item_id);
 -- Merging items: the lines of from_id become into_id's.
 UPDATE transaction_items SET item_id = sqlc.arg(into_id) WHERE item_id = sqlc.arg(from_id);
 
+-- name: KeepItemMerchantRatings :exec
+-- Merging items: into_id's merchants without a rating take from_id's at the
+-- same merchant (MoveItemMerchants then drops from_id's row).
+UPDATE counterparty_items
+SET rating = (
+    SELECT src.rating FROM counterparty_items AS src
+    WHERE src.item_id = sqlc.arg(from_id) AND src.counterparty_id = counterparty_items.counterparty_id
+)
+WHERE counterparty_items.item_id = sqlc.arg(into_id) AND counterparty_items.rating IS NULL;
+
+-- name: KeepCounterpartyItemRatings :exec
+-- Merging counterparties: into_id's items without a rating take from_id's
+-- rating of the same item (MoveCounterpartyItems then drops from_id's row).
+UPDATE counterparty_items
+SET rating = (
+    SELECT src.rating FROM counterparty_items AS src
+    WHERE src.counterparty_id = sqlc.arg(from_id) AND src.item_id = counterparty_items.item_id
+)
+WHERE counterparty_items.counterparty_id = sqlc.arg(into_id) AND counterparty_items.rating IS NULL;
+
+-- name: SetItemMerchantRating :execrows
+-- An item's stars at a merchant that sold it (NULL clears them).
+UPDATE counterparty_items
+SET rating = sqlc.narg(rating)
+WHERE item_id = sqlc.arg(item_id) AND counterparty_id = sqlc.arg(counterparty_id);
+
+-- name: SetItemNote :execrows
+UPDATE items
+SET note = sqlc.arg(note), updated_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg(id);
+
 -- name: MoveItemMerchants :exec
 -- Merging items: from_id's merchants become into_id's (the ones it already
 -- has go with from_id's delete).
@@ -144,9 +175,12 @@ SELECT
     cp.name AS counterparty_name,
     cp.icon AS counterparty_icon,
     cp.color AS counterparty_color,
-    cp.rating AS counterparty_rating
+    cp.rating AS counterparty_rating,
+    ci.rating AS item_rating
 FROM transaction_items AS ti
 JOIN transactions AS t ON t.id = ti.transaction_id
+LEFT JOIN counterparty_items AS ci
+    ON ci.counterparty_id = t.counterparty_id AND ci.item_id = ti.item_id
 JOIN accounts AS a ON a.id = t.account_id
 JOIN currencies AS cur ON cur.id = a.currency_id
 LEFT JOIN counterparties AS cp ON cp.id = t.counterparty_id

@@ -213,3 +213,27 @@ func (h Handler) SetCounterpartyNote(w http.ResponseWriter, r *http.Request) (te
 	p.Note = note
 	return views.NoteEditor(p), nil
 }
+
+func (h Handler) SetItemNote(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	it, err := h.item(r)
+	if err != nil {
+		return nil, err
+	}
+	p := views.NoteEditorProps{
+		ID: views.NoteEditorID("item", it.Item.ID), URL: fmt.Sprintf("/item-notes/%s", it.Item.ID),
+		Note: it.Item.Note, Editable: true,
+	}
+	note, msg := parseNote(r, models.MaxNoteLen)
+	if msg != "" {
+		return noteRefused(p, note, msg), nil
+	}
+	l := logger.FromCtx(r.Context())
+	if err := h.repo.SetItemNote(r.Context(), it.Item.ID, note); err != nil {
+		l.Error("setting item note", zap.Error(err), zap.String("id", it.Item.ID))
+		return nil, notFoundOr(err, "Item not found")
+	}
+	l.Info("set item note", zap.String("id", it.Item.ID))
+	addHXTrigger(w, views.ItemsChangedEvent)
+	p.Note = note
+	return views.NoteEditor(p), nil
+}

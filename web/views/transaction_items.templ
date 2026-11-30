@@ -575,6 +575,9 @@ templ txItemLine(it models.TxItem, cur *models.Currency, lineURL func(models.TxI
 				<p class="text-sm [overflow-wrap:anywhere]">
 					if it.ItemID != "" && !it.Kind.IsCharge() {
 						<a href={ ItemURL(it.ItemID) } class="hover:underline" title="The item's prices over time">{ it.Label() }</a>
+						<span class="inline-flex align-middle">
+							@txDetailsOpen(string(ItemURL(it.ItemID)), it.Label())
+						</span>
 					} else {
 						{ it.Label() }
 					}

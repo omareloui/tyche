@@ -171,6 +171,47 @@ func TestItems(t *testing.T) {
 		t.Errorf("unknown item: %d, want 404", res.StatusCode)
 	}
 
+	// The item's stars at a merchant: set, answered in the asked order,
+	// refused at a merchant that never sold it or out of range.
+	rating := func(item, cp string) int {
+		t.Helper()
+		st, err := repo.GetItemStats(ctx, item, *egp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range st.PerMerchant {
+			if m.Merchant != nil && m.Merchant.ID == cp {
+				return m.Rating
+			}
+		}
+		t.Fatalf("no merchant %s", cp)
+		return 0
+	}
+	res, body = do("PUT", "/items/"+milk.Item.ID+"/merchants/"+mart.ID+"/rating", url.Values{"rating": {"4"}, "sort": {"cheapest"}})
+	if res.StatusCode != 200 || !strings.Contains(body, "Cheapest") || strings.Index(body, ">Shop<") > strings.Index(body, ">Mart<") {
+		t.Errorf("rate: %d, cheapest (shop) first", res.StatusCode)
+	}
+	if got := rating(milk.Item.ID, mart.ID); got != 4 {
+		t.Errorf("milk at mart = %d, want 4", got)
+	}
+	if _, body := do("GET", "/items/"+milk.Item.ID+"/merchants?sort=best", nil); strings.Index(body, ">Mart<") > strings.Index(body, ">Shop<") {
+		t.Error("best: the rated mart isn't first")
+	}
+	if res, _ := do("PUT", "/items/"+milk.Item.ID+"/merchants/"+idgen.New()+"/rating", url.Values{"rating": {"3"}}); res.StatusCode != http.StatusNotFound {
+		t.Errorf("rating at a merchant that never sold it: %d, want 404", res.StatusCode)
+	}
+	if res, _ := do("PUT", "/items/"+milk.Item.ID+"/merchants/"+mart.ID+"/rating", url.Values{"rating": {"6"}}); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("6 stars: %d, want 422", res.StatusCode)
+	}
+
+	// The item's note, edited in place.
+	if res, body := do("PUT", "/item-notes/"+milk.Item.ID, url.Values{"note": {"Fresh only"}}); res.StatusCode != 200 || !strings.Contains(body, "Fresh only") || res.Header.Get("HX-Trigger") == "" {
+		t.Errorf("note: %d", res.StatusCode)
+	}
+	if m, _ := repo.GetItem(ctx, milk.Item.ID); m.Item.Note != "Fresh only" {
+		t.Errorf("note = %q", m.Item.Note)
+	}
+
 	res, body = do("GET", "/items/suggest?"+url.Values{"q": {"MIL"}, "cp": {mart.ID}}.Encode(), nil)
 	var sugg []repository.ItemSuggestion
 	if err := json.Unmarshal([]byte(body), &sugg); err != nil || res.StatusCode != 200 {
@@ -215,6 +256,15 @@ func TestItems(t *testing.T) {
 		t.Errorf("transactions filtered by item: %d", res.StatusCode)
 	}
 
+	// Merging keeps the merged item's stars where the target has none, and
+	// joins the notes.
+	if res, _ := do("PUT", "/items/"+bread+"/merchants/"+shop.ID+"/rating", url.Values{"rating": {"5"}}); res.StatusCode != 200 {
+		t.Fatalf("rate bread: %d", res.StatusCode)
+	}
+	if err := repo.SetItemNote(ctx, bread, "Crusty"); err != nil {
+		t.Fatal(err)
+	}
+
 	// Deleting an item on lines is refused; merging moves its lines.
 	if res, _ := do("DELETE", "/items/"+bread, nil); res.StatusCode != http.StatusConflict {
 		t.Errorf("deleting an item in use: %d, want 409", res.StatusCode)
@@ -232,6 +282,15 @@ func TestItems(t *testing.T) {
 	m, _ := repo.GetItem(ctx, milk.Item.ID)
 	if !slices.Contains(m.Item.Aliases, "Bread") || !slices.Contains(m.Item.Aliases, "Baguette") {
 		t.Errorf("merged aliases = %v", m.Item.Aliases)
+	}
+	if m.Item.Note != "Fresh only\n\nCrusty" {
+		t.Errorf("merged note = %q", m.Item.Note)
+	}
+	if got := rating(milk.Item.ID, shop.ID); got != 5 {
+		t.Errorf("milk at shop after the merge = %d, want bread's 5", got)
+	}
+	if got := rating(milk.Item.ID, mart.ID); got != 4 {
+		t.Errorf("milk at mart after the merge = %d, want its own 4", got)
 	}
 
 	// Item categories: quick created from the item form, picked, renamed,
@@ -267,12 +326,19 @@ func TestItems(t *testing.T) {
 		t.Errorf("milk category after deleting it = %+v", m.Item.Category)
 	}
 
-	// Merging counterparties moves their items.
+	// Merging counterparties moves their items, the target's unrated ones
+	// taking the merged one's stars.
+	if err := repo.SetItemMerchantRating(ctx, milk.Item.ID, shop.ID, 0); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := repo.MergeCounterparties(ctx, mart.ID, shop.ID); err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := repo.GetItem(ctx, milk.Item.ID); m.Merchants != 1 {
 		t.Errorf("milk merchants after merging the counterparties = %d", m.Merchants)
+	}
+	if got := rating(milk.Item.ID, shop.ID); got != 4 {
+		t.Errorf("milk at shop after merging mart in = %d, want mart's 4", got)
 	}
 
 	// Resetting the items unlinks the lines.

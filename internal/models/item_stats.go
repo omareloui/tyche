@@ -25,6 +25,8 @@ type ItemLine struct {
 	Merchant *Counterparty
 	// Warranty is the line's warranty: its own, else its transaction's.
 	Warranty *time.Time
+	// Rating is the item's stars at its merchant, 0 when unrated.
+	Rating int
 }
 
 // ItemPurchase is one line of an item, in the default currency.
@@ -37,6 +39,8 @@ type ItemPurchase struct {
 	Total     float64
 	// Warranty is the purchase's warranty's last day, nil when none.
 	Warranty *time.Time
+	// Rating is the item's stars at its merchant, 0 when unrated.
+	Rating int
 }
 
 // ItemMerchantPrice is what an item cost at one merchant.
@@ -48,6 +52,9 @@ type ItemMerchantPrice struct {
 	// Last, Min and Avg are unit prices (Avg weighted by quantity).
 	Last, Min, Avg float64
 	LastOn         time.Time
+	// Rating is the item's stars at this merchant (not the merchant's own
+	// rating, Merchant.Rating), 0 when unrated.
+	Rating int
 }
 
 // ItemStats is what was bought of an item, in the default currency at
@@ -99,6 +106,7 @@ func itemPurchase(l ItemLine, def Currency) (ItemPurchase, bool) {
 	return ItemPurchase{
 		TxID: l.TxID, Day: l.Day, Merchant: l.Merchant, Quantity: qty,
 		UnitPrice: def.Round(total / qty), Total: def.Round(total), Warranty: l.Warranty,
+		Rating: l.Rating,
 	}, true
 }
 
@@ -132,6 +140,7 @@ func NewItemStats(lines []ItemLine, def Currency) *ItemStats {
 		m.Qty += p.Quantity
 		m.Spent += p.Total
 		m.Last, m.LastOn = p.UnitPrice, p.Day
+		m.Rating = p.Rating
 		m.Min = min(m.Min, p.UnitPrice)
 	}
 	s.finish()
@@ -188,4 +197,48 @@ func NewItemSummaries(items []ItemSummary, lines []ItemLine, def Currency) []Ite
 		items[i].Stats.PerMerchant = nil
 	}
 	return items
+}
+
+// Orders of an item's merchants (ItemStats.PerMerchant).
+const (
+	// ItemMerchantsBest: the item's rating, best first (unrated last), then
+	// the cheapest.
+	ItemMerchantsBest = "best"
+	// ItemMerchantsCheapest: the average unit price, cheapest first.
+	ItemMerchantsCheapest = "cheapest"
+	// ItemMerchantsMost: what was spent there, most first.
+	ItemMerchantsMost = "most"
+)
+
+// ParseItemMerchantsSort is a sort param's order, ItemMerchantsBest when
+// it's none of them.
+func ParseItemMerchantsSort(v string) string {
+	switch v {
+	case ItemMerchantsCheapest, ItemMerchantsMost:
+		return v
+	}
+	return ItemMerchantsBest
+}
+
+// SortMerchants orders PerMerchant by sort (ParseItemMerchantsSort), the
+// merchantless purchases always last.
+func (s *ItemStats) SortMerchants(sort string) {
+	slices.SortStableFunc(s.PerMerchant, func(a, b ItemMerchantPrice) int {
+		if (a.Merchant == nil) != (b.Merchant == nil) {
+			if a.Merchant == nil {
+				return 1
+			}
+			return -1
+		}
+		switch sort {
+		case ItemMerchantsCheapest:
+			return cmp.Compare(a.Avg, b.Avg)
+		case ItemMerchantsMost:
+			return cmp.Compare(b.Spent, a.Spent)
+		}
+		if c := cmp.Compare(b.Rating, a.Rating); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Avg, b.Avg)
+	})
 }

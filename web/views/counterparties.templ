@@ -862,8 +862,16 @@ func CounterpartyWrapperID(id string) string {
 // saved: changing it on click would reach hx-vals before htmx reads them.
 // shown is the clicked one meanwhile.
 templ counterpartyStars(cp *models.Counterparty, from, size string) {
+	@ratingStars(fmt.Sprintf("/counterparties/%s/rating", cp.ID), cp.Rating, from, size)
+}
+
+// ratingStars are 1 to 5 stars PUT to url as `rating` (+ `from`): hovering
+// previews, clicking a star sets it, clicking the current one clears it (0).
+// The answer goes where the caller's hx-target says (the button's own when
+// none).
+templ ratingStars(url string, rating int, from, size string) {
 	<div
-		x-data={ fmt.Sprintf("{rating: %d, shown: null, hover: 0, get value() { return this.hover || (this.shown ?? this.rating) }}", cp.Rating) }
+		x-data={ fmt.Sprintf("{rating: %d, shown: null, hover: 0, get value() { return this.hover || (this.shown ?? this.rating) }}", rating) }
 		@mouseleave="hover = 0"
 		@htmx:after-request="if ($event.detail.successful && shown !== null) rating = shown; shown = null"
 		class="flex items-center -ml-1 mt-0.5"
@@ -873,16 +881,16 @@ templ counterpartyStars(cp *models.Counterparty, from, size string) {
 		for i := 1; i <= models.MaxRating; i++ {
 			<button
 				type="button"
-				hx-put={ fmt.Sprintf("/counterparties/%s/rating", cp.ID) }
+				hx-put={ url }
 				:hx-vals={ fmt.Sprintf(`JSON.stringify({rating: String(rating === %d ? 0 : %d), from: %q})`, i, i, from) }
-				hx-vals={ fmt.Sprintf(`{"rating": "%d", "from": %q}`, nextRating(cp.Rating, i), from) }
+				hx-vals={ fmt.Sprintf(`{"rating": "%d", "from": %q}`, nextRating(rating, i), from) }
 				:aria-label={ fmt.Sprintf("rating === %d ? 'Clear the %d stars rating' : 'Rate %d stars'", i, i, i) }
 				aria-label={ fmt.Sprintf("Rate %d stars", i) }
 				:aria-pressed={ fmt.Sprintf("rating === %d", i) }
 				@mouseenter={ fmt.Sprintf("hover = %d", i) }
 				@click={ fmt.Sprintf("shown = rating === %d ? 0 : %d; hover = 0", i, i) }
 				:class={ fmt.Sprintf("{'text-amber-400 [&_svg]:fill-amber-400': value >= %d, 'text-zinc-600': value < %d}", i, i) }
-				class={ "grid place-items-center w-6 h-6 rounded cursor-pointer transition-colors hover:bg-zinc-800", starButtonClass(i <= cp.Rating) }
+				class={ "grid place-items-center w-6 h-6 rounded cursor-pointer transition-colors hover:bg-zinc-800", starButtonClass(i <= rating) }
 			>
 				@icons.Star(size)
 			</button>

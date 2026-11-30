@@ -64,6 +64,12 @@ templ ItemDetails(s *models.ItemSummary) {
 						}
 					}
 				</dl>
+				@txDetailsSection("Note") {
+					@NoteEditor(NoteEditorProps{
+						ID: NoteEditorID("item", it.ID), URL: fmt.Sprintf("/item-notes/%s", it.ID),
+						Note: it.Note, Editable: true,
+					})
+				}
 				if st.Times > 0 {
 					@itemDetailsPrices(st)
 					if len(st.Purchases) > 1 {
@@ -71,7 +77,7 @@ templ ItemDetails(s *models.ItemSummary) {
 							@itemPriceChart(st)
 						}
 					}
-					@itemDetailsMerchants(st)
+					@ItemDetailsMerchants(it.ID, st, models.ItemMerchantsBest)
 				}
 				if len(it.Aliases) > 0 {
 					@txDetailsSection("Also named") {
@@ -354,9 +360,44 @@ templ itemPriceChart(st *models.ItemStats) {
 	</div>
 }
 
-templ itemDetailsMerchants(st *models.ItemStats) {
+// ItemMerchantsID is the item details' "By merchant" section, answered
+// alone when sorted or rated.
+func ItemMerchantsID(itemID string) string { return "item-merchants-" + itemID }
+
+var itemMerchantsSorts = []form.ComboOption{
+	{Value: models.ItemMerchantsBest, Label: "Best rated"},
+	{Value: models.ItemMerchantsCheapest, Label: "Cheapest"},
+	{Value: models.ItemMerchantsMost, Label: "Most spent"},
+}
+
+// ItemDetailsMerchants is what the item cost at each merchant, ordered by
+// sort (models.ParseItemMerchantsSort), each with the item's own stars
+// there (the merchant's rating dimmed while it has none): picking an order
+// or rating answers it again with the order kept (hx-include).
+templ ItemDetailsMerchants(itemID string, st *models.ItemStats, sort string) {
 	{{ def := &st.Currency }}
-	@txDetailsSection("By merchant") {
+	<section
+		id={ ItemMerchantsID(itemID) }
+		hx-target={ "#" + ItemMerchantsID(itemID) }
+		hx-swap="outerHTML"
+		hx-include={ "#" + ItemMerchantsID(itemID) + " [name=sort]" }
+		class="grid grid-cols-1 gap-2"
+	>
+		<div class="flex items-center justify-between gap-2">
+			<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">By merchant</h3>
+			if len(st.PerMerchant) > 1 {
+				<div class="shrink-0">
+					@form.Combobox(form.ComboboxProps{
+						Name: "sort", ID: itemID, Label: "Sort merchants", Options: itemMerchantsSorts,
+						Data: form.FDInput{Value: sort}, Chip: true,
+						InputAttrs: templ.Attributes{
+							"hx-get":     fmt.Sprintf("/items/%s/merchants", itemID),
+							"hx-trigger": "change",
+						},
+					})
+				</div>
+			}
+		</div>
 		<ul class="grid gap-1.5">
 			for _, m := range st.PerMerchant {
 				<li class="flex items-center gap-3 min-w-0 px-3 py-2 rounded-xl bg-tx-row">
@@ -369,16 +410,23 @@ templ itemDetailsMerchants(st *models.ItemStats) {
 					}
 					<div class="flex-1 min-w-0">
 						if m.Merchant != nil {
-							<div class="flex items-center gap-2 min-w-0">
-								<a href={ templ.SafeURL("/counterparties?" + CounterpartyDetailsParam + "=" + m.Merchant.ID) } class="text-sm truncate hover:underline">{ m.Merchant.Name }</a>
-								@itemMerchantRating(m.Merchant.Rating)
-							</div>
+							<a href={ templ.SafeURL("/counterparties?" + CounterpartyDetailsParam + "=" + m.Merchant.ID) } class="block text-sm truncate hover:underline">{ m.Merchant.Name }</a>
 						} else {
 							<p class="text-sm truncate text-zinc-400">No merchant</p>
 						}
 						<p class="text-xs text-zinc-500 truncate tabular-nums">
 							{ itemTimes(m.Times) } · last { formatTxDay(m.LastOn) }
 						</p>
+						if m.Merchant != nil {
+							<div class="flex flex-wrap items-center gap-x-2 min-w-0">
+								<div title="How good it is here">
+									@ratingStars(fmt.Sprintf("/items/%s/merchants/%s/rating", itemID, m.Merchant.ID), m.Rating, "", "13")
+								</div>
+								if m.Rating == 0 {
+									@itemMerchantRating(m.Merchant.Rating)
+								}
+							</div>
+						}
 					</div>
 					<div class="shrink-0 text-right tabular-nums">
 						<p class="text-sm">{ def.Format(m.Last) }</p>
@@ -393,14 +441,16 @@ templ itemDetailsMerchants(st *models.ItemStats) {
 				</li>
 			}
 		</ul>
-	}
+	</section>
 }
 
-// itemMerchantRating shows a merchant's stars read only (rated on its
-// details), nothing when unrated.
+// itemMerchantRating is the merchant's own stars, dimmed and read only (rated
+// on its details), shown while the item has none there; nothing when the
+// merchant is unrated too.
 templ itemMerchantRating(rating int) {
 	if rating > 0 {
-		<span class="flex items-center shrink-0" role="img" aria-label={ fmt.Sprintf("Rated %d of %d stars", rating, models.MaxRating) } title={ fmt.Sprintf("Rated %d of %d", rating, models.MaxRating) }>
+		<span class="flex items-center gap-1 shrink-0 opacity-60 text-[11px] text-zinc-500" role="img" aria-label={ fmt.Sprintf("The merchant is rated %d of %d stars", rating, models.MaxRating) } title={ fmt.Sprintf("The merchant's own rating: %d of %d", rating, models.MaxRating) }>
+			Merchant
 			for i := 1; i <= models.MaxRating; i++ {
 				<span class={ templ.KV("text-amber-400 [&_svg]:fill-amber-400", i <= rating), templ.KV("text-zinc-700", i > rating) }>
 					@icons.Star("11")
