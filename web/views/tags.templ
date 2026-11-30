@@ -101,7 +101,7 @@ templ TagsList(d *TagsData) {
 			@tagsHero(d)
 		}
 		if len(d.Live) > 0 {
-			<div { components.ListSectionAttrs()... } class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+			<div { components.ListSectionAttrs()... } class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
 				for _, s := range d.Live {
 					@tagCard(s)
 				}
@@ -113,7 +113,7 @@ templ TagsList(d *TagsData) {
 					@icons.ChevronDown("16", &templ.Attributes{"class": "-rotate-90 group-open:rotate-0 transition-transform"})
 					Archived · { fmt.Sprint(len(d.Archived)) }
 				</summary>
-				<div class="grid gap-4 mt-4 sm:grid-cols-2 xl:grid-cols-3 opacity-80">
+				<div class="grid grid-cols-1 gap-4 mt-4 sm:grid-cols-2 xl:grid-cols-3 opacity-80">
 					for _, s := range d.Archived {
 						@tagCard(s)
 					}
@@ -283,7 +283,7 @@ templ tagCard(s *models.TagSummary) {
 		data-details={ tagDetailsURL(t.ID) }
 		x-data={ tagCardData }
 		:class="openMenu && 'z-30'"
-		class="relative grid"
+		class="relative grid grid-cols-1 min-w-0"
 	>
 	<div
 		tabindex="0"
@@ -293,7 +293,7 @@ templ tagCard(s *models.TagSummary) {
 		aria-label={ t.Name + " details" }
 		class="text-left cursor-pointer rounded-3xl transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--accent)"
 	>
-		@components.GlassCard("grid gap-4 p-5") {
+		@components.GlassCard("grid grid-cols-1 gap-4 p-5") {
 			<div class="flex items-start gap-3">
 				@components.SelTile(false) {
 					<div class="grid place-items-center shrink-0 w-10 h-10 rounded-xl" style={ fmt.Sprintf("color: %s; background-color: %s26", t.Hex(), t.Hex()) }>
