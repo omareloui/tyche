@@ -24,7 +24,7 @@ import (
 	"go.uber.org/zap"
 )
 
-const visaGuessTimeout = 90 * time.Second
+const visaGuessTimeout = 150 * time.Second
 
 // visaMaxDependents caps the dependents asked.
 const visaMaxDependents = 10

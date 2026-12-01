@@ -37,7 +37,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestKeyAndPrompt(t *testing.T) {
-	if Key("fr", " Île-de-France ", 2026) != "v1|FR|ile de france|2026" {
+	if Key("fr", " Île-de-France ", 2026) != "v2|FR|ile de france|2026" {
 		t.Errorf("key = %q", Key("fr", " Île-de-France ", 2026))
 	}
 	in := france

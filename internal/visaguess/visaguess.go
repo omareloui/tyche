@@ -17,7 +17,9 @@ import (
 
 	"github.com/omareloui/tyche/internal/colguess"
 	"github.com/omareloui/tyche/internal/gemini"
+	"github.com/omareloui/tyche/internal/logger"
 	"github.com/omareloui/tyche/internal/visa"
+	"go.uber.org/zap"
 )
 
 // ErrNoRules is an answer that can't be used.
@@ -34,8 +36,8 @@ type In struct {
 }
 
 // keyVersion starts the cache keys, bumped when the prompt changes what the
-// answers mean.
-const keyVersion = "v1|"
+// answers mean (v2: searched on the web, the v1 ones never did).
+const keyVersion = "v2|"
 
 // Key is the cache key of the visa's rules.
 func (in In) Key() string { return Key(in.Country, in.Visa, in.Year) }
@@ -126,8 +128,7 @@ func Prompt(in In) string {
 	b.WriteString("- investment: money to invest in the country (property, a company, bonds), period once.\n")
 	b.WriteString("- check: a condition that isn't money (remote employer abroad, degree, experience, health insurance, clean record, language), amount 0, period once, the condition in text.\n")
 	b.WriteString("A money requirement whose amount isn't stated (\"sufficient funds\") is a check with that text, never an amount of 0. per_dependent: what each dependent adds to that amount (first, second, ... the last repeating); empty when nothing. group: the same name on alternatives (an income OR savings). Leave out fees.\n\n")
-	b.WriteString("visa_name: its official English name (e.g. \"Digital Nomad Visa\"). notes: one or two short sentences on what varies (consulates, family, exemptions). found: false when the country has no such visa.\n\n")
-	b.WriteString("Answer with the JSON only.")
+	b.WriteString("visa_name: its official English name (e.g. \"Digital Nomad Visa\"). notes: one or two short sentences on what varies (consulates, family, exemptions). found: false when the country has no such visa.")
 	return b.String()
 }
 
@@ -135,11 +136,9 @@ func Prompt(in In) string {
 // the search with a JSON answer, it asks again without it.
 func (c *Client) Guess(ctx context.Context, in In) (*visa.Rule, gemini.Usage, error) {
 	parts := []gemini.Part{{Text: Prompt(in)}}
-	ans, usage, err := c.GenerateWith(ctx, parts, responseSchema, gemini.Options{Search: true})
-	if err != nil && !usage.Billed() && ctx.Err() == nil {
-		var again gemini.Usage
-		ans, again, err = c.Generate(ctx, parts, responseSchema)
-		usage = usage.Add(again)
+	ans, usage, err := c.GenerateGrounded(ctx, parts, responseSchema)
+	if err == nil && ans.SearchErr != nil {
+		logger.FromCtx(ctx).Warn("answered without searching the web", zap.String("kind", "visa"), zap.Error(ans.SearchErr))
 	}
 	if err != nil {
 		return nil, usage, err

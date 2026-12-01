@@ -23,7 +23,7 @@ import (
 	"go.uber.org/zap"
 )
 
-const taxGuessTimeout = 90 * time.Second
+const taxGuessTimeout = 150 * time.Second
 
 // defaultWorkHours are the work hours a week saving the salary sets when
 // none are set yet.

@@ -89,7 +89,7 @@ func New(apiKey, model, thinkingLevel string) *Client {
 	if apiKey == "" {
 		return nil
 	}
-	return &Client{APIKey: apiKey, ModelID: model, ThinkingLevel: thinkingLevel, HTTP: &http.Client{Timeout: 60 * time.Second}}
+	return &Client{APIKey: apiKey, ModelID: model, ThinkingLevel: thinkingLevel, HTTP: &http.Client{Timeout: 3 * time.Minute}}
 }
 
 func (c *Client) Model() string { return c.ModelID }
@@ -100,6 +100,11 @@ type Answer struct {
 	FinishReason string
 	// Sources are the web pages a grounded answer (Options.Search) used.
 	Sources []Source
+	// Searched tells a grounded answer did search the web (some queries
+	// ran or pages were used): GenerateGrounded's can answer without,
+	// SearchErr telling why (for the caller to log).
+	Searched  bool
+	SearchErr error
 }
 
 // Source is a web page an answer was grounded on.
@@ -151,9 +156,11 @@ func (c *Client) Generate(ctx context.Context, parts []Part, schema map[string]a
 
 // GenerateWith is Generate with options.
 func (c *Client) GenerateWith(ctx context.Context, parts []Part, schema map[string]any, opts Options) (*Answer, Usage, error) {
-	gen := map[string]any{
-		"responseMimeType":   "application/json",
-		"responseJsonSchema": schema,
+	// A nil schema asks for plain text (a grounded search's findings).
+	gen := map[string]any{}
+	if schema != nil {
+		gen["responseMimeType"] = "application/json"
+		gen["responseJsonSchema"] = schema
 	}
 	if c.ThinkingLevel != "" {
 		gen["thinkingConfig"] = map[string]any{"thinkingLevel": c.ThinkingLevel}
@@ -164,6 +171,9 @@ func (c *Client) GenerateWith(ctx context.Context, parts []Part, schema map[stri
 	}
 	if opts.Search {
 		payload["tools"] = []map[string]any{{"google_search": map[string]any{}}}
+		// The model decides whether to search: told to, with today's date
+		// (else it answers from what it knows).
+		payload["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": searchInstruction(time.Now())}}}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -228,6 +238,63 @@ func (c *Client) GenerateWith(ctx context.Context, parts []Part, schema map[stri
 		if ch.Web != nil && ch.Web.URI != "" {
 			ans.Sources = append(ans.Sources, Source{Title: ch.Web.Title, URL: ch.Web.URI})
 		}
+	}
+	ans.Searched = usage.SearchQueries > 0 || len(ans.Sources) > 0
+	return ans, usage, nil
+}
+
+// searchInstruction tells a grounded call's model to search first.
+func searchInstruction(now time.Time) string {
+	return "You have Google Search enabled. Always use Google Search to look up real-time, current information before answering, " +
+		"even when you think you know: prices, fees and rates change. Today's date is " + now.UTC().Format("2006-01-02") + "."
+}
+
+// researchIntro starts a grounded call's search: the question to research,
+// its findings reported as text (a call asking for JSON never searches).
+const researchIntro = "First, research the question below with Google Search: run the searches it needs and report what you find, " +
+	"the figures with their sources, in plain text. Don't answer in JSON and don't make figures up: say what you couldn't find.\n\n---\n\n"
+
+// findingsIntro joins a search's findings to the question for the JSON.
+const findingsIntro = "\n\n---\n\nA Google Search for the above found the following. Use its figures (converted to the currencies asked for) and estimate only what it doesn't cover:\n\n"
+
+// jsonOnly ends a grounded call's JSON one: the question (asked plain to
+// the research) gets its answer format there only.
+const jsonOnly = "\n\nAnswer with the JSON only."
+
+// GenerateGrounded asks the model for JSON following schema, grounded on
+// Google Search, in two calls: a model asked for JSON doesn't search, so
+// the question (parts: without any answer format, which would keep it from
+// searching) is researched in plain text first (search on), then its
+// findings turned into the JSON (search off). When the research fails
+// unbilled it answers without: Answer.Searched false, SearchErr why (for
+// the caller to log). The usage is both calls'.
+func (c *Client) GenerateGrounded(ctx context.Context, parts []Part, schema map[string]any) (*Answer, Usage, error) {
+	unsearched := func(usage Usage, why error) (*Answer, Usage, error) {
+		ans, again, err := c.Generate(ctx, append(append([]Part{}, parts...), Part{Text: jsonOnly}), schema)
+		if ans != nil {
+			ans.SearchErr = why
+		}
+		return ans, usage.Add(again), err
+	}
+	research := append([]Part{{Text: researchIntro}}, parts...)
+	found, usage, err := c.GenerateWith(ctx, research, nil, Options{Search: true})
+	switch {
+	case err != nil && (usage.Billed() || ctx.Err() != nil):
+		return nil, usage, err
+	case err != nil:
+		return unsearched(usage, err)
+	case strings.TrimSpace(found.Text) == "":
+		return unsearched(usage, fmt.Errorf("%w (finish reason %s)", ErrNoAnswer, found.FinishReason))
+	}
+	structure := append(append([]Part{}, parts...), Part{Text: findingsIntro + found.Text + jsonOnly})
+	ans, again, err := c.Generate(ctx, structure, schema)
+	usage = usage.Add(again)
+	if err != nil {
+		return nil, usage, err
+	}
+	ans.Sources, ans.Searched = found.Sources, found.Searched
+	if !found.Searched {
+		ans.SearchErr = errors.New("the model ran no search")
 	}
 	return ans, usage, nil
 }

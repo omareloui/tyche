@@ -64,7 +64,7 @@ func TestParseRepairs(t *testing.T) {
 }
 
 func TestKeyAndPrompt(t *testing.T) {
-	if got := Key("es", " Visado No Lucrativo ", 2026); got != "v1|ES|visado no lucrativo|2026" {
+	if got := Key("es", " Visado No Lucrativo ", 2026); got != "v2|ES|visado no lucrativo|2026" {
 		t.Errorf("key = %q", got)
 	}
 	p := Prompt(spain)

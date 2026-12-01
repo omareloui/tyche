@@ -13,7 +13,9 @@ import (
 	"unicode"
 
 	"github.com/omareloui/tyche/internal/gemini"
+	"github.com/omareloui/tyche/internal/logger"
 	"github.com/omareloui/tyche/internal/models"
+	"go.uber.org/zap"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -64,8 +66,9 @@ func NewReference(r *models.ColRatios, market float64, year int) *Reference {
 
 // keyVersion starts the cache keys, bumped when the prompt changes what the
 // answers mean (v2: the old prompt's levels could be home's against target's;
-// v3: the countries' levels given as a starting point).
-const keyVersion = "v3|"
+// v3: the countries' levels given as a starting point; v4: searched on the
+// web, the v3 ones never did).
+const keyVersion = "v4|"
 
 // Key is the cache key of an estimate: both cities (NormalizeCity) with
 // their country codes, and the month.
@@ -177,7 +180,7 @@ func Prompt(in In) string {
 		}
 		fmt.Fprintf(&b, "Start from these and adjust them for the two cities: a country's average mixes in its towns and countryside, big cities cost more than their country (rent most of all), and the more so in some countries than others. Move away from them as far as the cities' data (rents, prices) shows, not further.\n\n")
 	}
-	b.WriteString("Before answering, check the direction: a level is the target city's price over the home city's. Every level must be a positive number. Answer with the JSON only.")
+	b.WriteString("Before answering, check the direction: a level is the target city's price over the home city's. Every level must be a positive number.")
 	return b.String()
 }
 
@@ -185,11 +188,9 @@ func Prompt(in In) string {
 // the search with a JSON answer, it asks again without it.
 func (c *Client) Estimate(ctx context.Context, in In) (*models.ColCityEstimate, gemini.Usage, error) {
 	parts := []gemini.Part{{Text: Prompt(in)}}
-	ans, usage, err := c.GenerateWith(ctx, parts, responseSchema, gemini.Options{Search: true})
-	if err != nil && !usage.Billed() && ctx.Err() == nil {
-		var again gemini.Usage
-		ans, again, err = c.Generate(ctx, parts, responseSchema)
-		usage = usage.Add(again)
+	ans, usage, err := c.GenerateGrounded(ctx, parts, responseSchema)
+	if err == nil && ans.SearchErr != nil {
+		logger.FromCtx(ctx).Warn("answered without searching the web", zap.String("kind", "col"), zap.Error(ans.SearchErr))
 	}
 	if err != nil {
 		return nil, usage, err

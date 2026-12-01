@@ -15,7 +15,9 @@ import (
 
 	"github.com/omareloui/tyche/internal/colguess"
 	"github.com/omareloui/tyche/internal/gemini"
+	"github.com/omareloui/tyche/internal/logger"
 	"github.com/omareloui/tyche/internal/payroll"
+	"go.uber.org/zap"
 )
 
 // ErrNoRules is an answer that can't be used.
@@ -32,8 +34,8 @@ type In struct {
 }
 
 // keyVersion starts the cache keys, bumped when the prompt changes what the
-// answers mean.
-const keyVersion = "v1|"
+// answers mean (v2: searched on the web, the v1 ones never did).
+const keyVersion = "v2|"
 
 // Key is the cache key of the rules: country, region (normalized) and year.
 func (in In) Key() string {
@@ -161,7 +163,7 @@ func Prompt(in In) string {
 	b.WriteString("- pays_per_year: how many salary payments a year is customary (12, or 13/14 where extra months are usual).\n")
 	b.WriteString("- notes: one or two short sentences on what's simplified or left out (local taxes, church tax, tax credits).\n")
 	b.WriteString("- found: false when you can't tell the rules of this place.\n\n")
-	b.WriteString("Rates are fractions between 0 and 1. Answer with the JSON only.")
+	b.WriteString("Rates are fractions between 0 and 1.")
 	return b.String()
 }
 
@@ -169,11 +171,9 @@ func Prompt(in In) string {
 // the search with a JSON answer, it asks again without it.
 func (c *Client) Guess(ctx context.Context, in In) (*payroll.Rules, gemini.Usage, error) {
 	parts := []gemini.Part{{Text: Prompt(in)}}
-	ans, usage, err := c.GenerateWith(ctx, parts, responseSchema, gemini.Options{Search: true})
-	if err != nil && !usage.Billed() && ctx.Err() == nil {
-		var again gemini.Usage
-		ans, again, err = c.Generate(ctx, parts, responseSchema)
-		usage = usage.Add(again)
+	ans, usage, err := c.GenerateGrounded(ctx, parts, responseSchema)
+	if err == nil && ans.SearchErr != nil {
+		logger.FromCtx(ctx).Warn("answered without searching the web", zap.String("kind", "tax"), zap.Error(ans.SearchErr))
 	}
 	if err != nil {
 		return nil, usage, err

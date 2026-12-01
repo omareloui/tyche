@@ -37,7 +37,7 @@ func TestKeyAndPrompt(t *testing.T) {
 		Target: City{Name: "Berlin", Country: "Germany", Code: "DE", Currency: "EUR"},
 	}
 	now := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
-	if k := in.Key(now); k != "v3|cairo,EG|berlin,DE|2026-11" {
+	if k := in.Key(now); k != "v4|cairo,EG|berlin,DE|2026-11" {
 		t.Errorf("key = %q", k)
 	}
 	if Key("CAIRO", "EG", "berlin.", "de", now) != in.Key(now) {
