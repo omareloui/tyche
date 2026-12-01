@@ -137,6 +137,27 @@ WHERE t.id = sqlc.arg(transaction_id)
     AND t.counterparty_id IS NOT NULL
     AND ti.item_id IS NOT NULL;
 
+-- name: GetItemLineNames :many
+-- The lines of an item with the name they were written with (splitting
+-- aliases out).
+SELECT id, name FROM transaction_items WHERE item_id = sqlc.arg(item_id);
+
+-- name: SetLineItem :exec
+UPDATE transaction_items SET item_id = sqlc.arg(item_id) WHERE id = sqlc.arg(id);
+
+-- name: LinkCounterpartyItemsOfItem :exec
+-- The merchants of the item's lines' transactions and recurrent txs sell it.
+INSERT OR IGNORE INTO counterparty_items (counterparty_id, item_id)
+SELECT t.counterparty_id, ti.item_id
+FROM transaction_items AS ti
+JOIN transactions AS t ON t.id = ti.transaction_id
+WHERE ti.item_id = sqlc.arg(item_id) AND t.counterparty_id IS NOT NULL
+UNION
+SELECT r.counterparty_id, ti.item_id
+FROM transaction_items AS ti
+JOIN recurrent_txs AS r ON r.id = ti.recurrent_id
+WHERE ti.item_id = sqlc.arg(item_id) AND r.counterparty_id IS NOT NULL;
+
 -- name: LinkCounterpartyItemsOfRecurrent :exec
 INSERT OR IGNORE INTO counterparty_items (counterparty_id, item_id)
 SELECT r.counterparty_id, ti.item_id

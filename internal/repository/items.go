@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/omareloui/tyche/internal/idgen"
@@ -278,24 +279,28 @@ func updateItemWithTxn(ctx context.Context, qtx *queries.Queries, it *models.Ite
 // this is for tests and imports).
 func (r *Repository) CreateItem(ctx context.Context, it *models.Item) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
-		it.CleanAliases()
-		if it.ID == "" {
-			it.ID = idgen.New()
-		}
-		if err := checkItemKeysFree(ctx, qtx, it.ID, it.Keys()); err != nil {
-			return err
-		}
-		aliases, err := marshalStrings(it.Aliases)
-		if err != nil {
-			return err
-		}
-		var cat sql.NullString
-		if it.Category != nil && it.Category.ID != "" {
-			cat = sql.NullString{String: it.Category.ID, Valid: true}
-		}
-		return qtx.CreateItem(ctx, queries.CreateItemParams{
-			ID: it.ID, Name: strings.TrimSpace(it.Name), NameKey: it.Key(), Aliases: aliases, CategoryID: cat,
-		})
+		return createCatalogItemWithTxn(ctx, qtx, it)
+	})
+}
+
+func createCatalogItemWithTxn(ctx context.Context, qtx *queries.Queries, it *models.Item) error {
+	it.CleanAliases()
+	if it.ID == "" {
+		it.ID = idgen.New()
+	}
+	if err := checkItemKeysFree(ctx, qtx, it.ID, it.Keys()); err != nil {
+		return err
+	}
+	aliases, err := marshalStrings(it.Aliases)
+	if err != nil {
+		return err
+	}
+	var cat sql.NullString
+	if it.Category != nil && it.Category.ID != "" {
+		cat = sql.NullString{String: it.Category.ID, Valid: true}
+	}
+	return qtx.CreateItem(ctx, queries.CreateItemParams{
+		ID: it.ID, Name: strings.TrimSpace(it.Name), NameKey: it.Key(), Aliases: aliases, CategoryID: cat,
 	})
 }
 
@@ -361,6 +366,56 @@ func (r *Repository) MergeItems(ctx context.Context, fromID, intoID string) (*mo
 		return nil, err
 	}
 	return &into, nil
+}
+
+// SplitItem takes the picked aliases out of the item into a new one (named
+// name, else the first picked; see models.Item.Split), moving to it the lines
+// written with one of them and listing it at their merchants. It returns the
+// new item and how many lines moved.
+func (r *Repository) SplitItem(ctx context.Context, id string, picked []string, name string) (*models.Item, int, error) {
+	var out *models.Item
+	moved := 0
+	err := r.transact(ctx, func(qtx *queries.Queries) error {
+		row, err := qtx.GetItem(ctx, id)
+		if err != nil {
+			return err
+		}
+		it := dbItemToItem(row.Item, row.CategoryName, row.CategoryColor)
+		var keys []string
+		out, keys, err = it.Split(picked, name)
+		if err != nil {
+			return err
+		}
+		// The item lets go of the aliases first, so the new one can take them.
+		if err := updateItemWithTxn(ctx, qtx, &it); err != nil {
+			return err
+		}
+		if err := createCatalogItemWithTxn(ctx, qtx, out); err != nil {
+			return err
+		}
+		lines, err := qtx.GetItemLineNames(ctx, sql.NullString{String: id, Valid: true})
+		if err != nil {
+			return err
+		}
+		newID := sql.NullString{String: out.ID, Valid: true}
+		for _, l := range lines {
+			if !slices.Contains(keys, models.ItemKey(l.Name)) {
+				continue
+			}
+			if err := qtx.SetLineItem(ctx, queries.SetLineItemParams{ItemID: newID, ID: l.ID}); err != nil {
+				return err
+			}
+			moved++
+		}
+		return qtx.LinkCounterpartyItemsOfItem(ctx, newID)
+	})
+	if err != nil {
+		if !errors.Is(err, ErrItemTaken) && !errors.Is(err, models.ErrItemSplitNone) {
+			logger.FromCtx(ctx).Error("splitting item", zap.Error(err), zap.String("id", id))
+		}
+		return nil, 0, err
+	}
+	return out, moved, nil
 }
 
 // ItemSuggestion is an item offered while typing a line's name.

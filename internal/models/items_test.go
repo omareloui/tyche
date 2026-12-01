@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"math"
 	"net/url"
 	"testing"
@@ -52,6 +53,33 @@ func TestItemAbsorb(t *testing.T) {
 	}
 	if it.Category != cat {
 		t.Error("category not taken")
+	}
+}
+
+func TestItemSplit(t *testing.T) {
+	cat := &ItemCategory{ID: "c"}
+	it := Item{Name: "Milk", Aliases: []string{"MILK 1L", "Laban", "laban 1l."}, Category: cat}
+	out, keys, err := it.Split([]string{"laban", "LABAN 1L"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Name != "Laban" || !equalStrings(out.Aliases, []string{"laban 1l."}) || out.Category != cat {
+		t.Errorf("new item = %+v", out)
+	}
+	if !equalStrings(keys, []string{"laban", "laban 1l"}) {
+		t.Errorf("keys = %v", keys)
+	}
+	if !equalStrings(it.Aliases, []string{"MILK 1L"}) {
+		t.Errorf("kept aliases = %v", it.Aliases)
+	}
+
+	it = Item{Name: "Milk", Aliases: []string{"Laban"}}
+	out, _, err = it.Split([]string{"Laban"}, " Fresh laban ")
+	if err != nil || out.Name != "Fresh laban" || !equalStrings(out.Aliases, []string{"Laban"}) {
+		t.Errorf("named split = %+v, %v", out, err)
+	}
+	if _, _, err := it.Split([]string{"Milk", "nope"}, ""); !errors.Is(err, ErrItemSplitNone) {
+		t.Errorf("no alias picked: err = %v", err)
 	}
 }
 

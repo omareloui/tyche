@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -127,6 +128,45 @@ func (it *Item) Absorb(other *Item) {
 	default:
 		it.Note += "\n\n" + other.Note
 	}
+}
+
+// ErrItemSplitNone is a split picking none of the item's aliases.
+var ErrItemSplitNone = errors.New("pick the aliases to split out")
+
+// Split takes the picked aliases (matched by key) out of the item into a new
+// one named name (the first picked when blank), the others picked its
+// aliases, in the item's category. It returns the new item and the keys of
+// the names it took, which its lines are moved by.
+func (it *Item) Split(picked []string, name string) (*Item, []string, error) {
+	want := map[string]bool{}
+	for _, p := range picked {
+		if k := ItemKey(p); k != "" {
+			want[k] = true
+		}
+	}
+	var taken, kept []string
+	for _, a := range it.Aliases {
+		if want[ItemKey(a)] {
+			taken = append(taken, a)
+		} else {
+			kept = append(kept, a)
+		}
+	}
+	if len(taken) == 0 {
+		return nil, nil, ErrItemSplitNone
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = taken[0]
+	}
+	out := &Item{Name: name, Aliases: taken, Category: it.Category}
+	out.CleanAliases()
+	it.Aliases = kept
+	keys := make([]string, 0, len(taken))
+	for _, a := range taken {
+		keys = append(keys, ItemKey(a))
+	}
+	return out, keys, nil
 }
 
 func (it *Item) SanitizeAndValidate(sani *sanitizer.Sanitizer, valid *valid.Validator) error {

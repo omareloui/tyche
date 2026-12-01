@@ -3,6 +3,8 @@ package views
 import (
 	"fmt"
 	"math"
+	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -83,7 +85,16 @@ templ ItemDetails(s *models.ItemSummary) {
 					@txDetailsSection("Also named") {
 						<ul class="flex flex-wrap gap-1.5">
 							for _, a := range it.Aliases {
-								<li class="px-2.5 py-1 rounded-full bg-zinc-800 text-sm text-zinc-300 [overflow-wrap:anywhere]">{ a }</li>
+								<li>
+									<button
+										type="button"
+										hx-get={ fmt.Sprintf("/items/%s/split?alias=%s", it.ID, url.QueryEscape(a)) }
+										hx-target={ "#" + components.DrawerSlot }
+										hx-swap="innerHTML"
+										title="Split out into an item of its own"
+										class="px-2.5 py-1 rounded-full bg-zinc-800 text-sm text-zinc-300 text-left [overflow-wrap:anywhere] transition-colors hover:bg-zinc-700 hover:text-zinc-100"
+									>{ a }</button>
+								</li>
 							}
 						</ul>
 					}
@@ -144,6 +155,12 @@ templ itemDetailsActions(s *models.ItemSummary) {
 			@icons.Merge("14")
 			Merge into…
 		</button>
+		if len(s.Item.Aliases) > 0 {
+			<button type="button" hx-get={ fmt.Sprintf("/items/%s/split", id) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
+				@icons.Split("14")
+				Split out…
+			</button>
+		}
 		<div class="contents" data-item-image>
 			<label class="txd-action cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-zinc-500">
 				@icons.Camera("14")
@@ -547,6 +564,51 @@ templ EditItemForm(id string, fd *ItemFD, cats []models.ItemCategory) {
 templ MergeItem(from *models.Item, fd form.FDInput, items []models.Item) {
 	@components.Drawer(components.DrawerProps{Label: "Merge " + from.Name}) {
 		@MergeItemForm(from, fd, items)
+	}
+}
+
+// SplitItemFD is the split form's data: the aliases picked and the new
+// item's name.
+type SplitItemFD struct {
+	Picked []string
+	Name   form.FDInput
+	Error  string
+}
+
+// SplitItem is the form splitting aliases out of the item into a new one, in
+// a drawer opened from its details.
+templ SplitItem(it *models.Item, fd *SplitItemFD) {
+	@components.Drawer(components.DrawerProps{Label: "Split " + it.Name}) {
+		@SplitItemForm(it, fd)
+	}
+}
+
+// SplitItemForm is SplitItem's form alone, answered with its errors.
+templ SplitItemForm(it *models.Item, fd *SplitItemFD) {
+	@form.DrawerForm(form.DrawerFormProps{
+		Title: "Split " + it.Name, Method: "post", URL: fmt.Sprintf("/items/%s/split", it.ID),
+		Submit: "Split out", CancelClick: itemDetailsCancel(it.ID),
+	}) {
+		<p class="text-sm text-zinc-400">
+			The aliases you pick become a new item, taking the receipt lines written with them; its merchants follow. The other lines stay on { it.Name }.
+		</p>
+		<fieldset class="grid gap-2">
+			<legend class="mb-2 text-sm font-medium text-zinc-300">Aliases to split out</legend>
+			<div class="flex flex-wrap gap-1.5">
+				for _, a := range it.Aliases {
+					<label class="flex items-center gap-2 px-3 py-1.5 rounded-full border border-zinc-700 bg-zinc-800/40 text-sm text-zinc-300 cursor-pointer select-none transition-colors hover:border-zinc-500 has-checked:border-violet-400/60 has-checked:bg-violet-400/10 has-checked:text-zinc-100 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-zinc-500">
+						<input type="checkbox" name="alias" value={ a } checked?={ slices.Contains(fd.Picked, a) } class="w-3.5 h-3.5 accent-violet-400"/>
+						<span class="[overflow-wrap:anywhere]">{ a }</span>
+					</label>
+				}
+			</div>
+			if fd.Error != "" {
+				<p class="text-xs text-red-400">{ fd.Error }</p>
+			}
+		</fieldset>
+		@form.Field("New item's name", "name", it.ID, icons.Pencil("15"), fd.Name.Error) {
+			@form.Control("text", "name", "The first alias picked", it.ID, fd.Name, nil)
+		}
 	}
 }
 

@@ -337,6 +337,8 @@ func New(h *handler.Handler) Router {
 	mux.Handle("PUT /items/{id}", handle(h.EditItem, middleware.HTMXOnly))
 	mux.Handle("GET /items/{id}/merge", handle(h.GetMergeItem))
 	mux.Handle("POST /items/{id}/merge", handle(h.MergeItem, middleware.HTMXOnly))
+	mux.Handle("GET /items/{id}/split", handle(h.GetSplitItem))
+	mux.Handle("POST /items/{id}/split", handle(h.SplitItem, middleware.HTMXOnly))
 	mux.Handle("DELETE /items/{id}", handle(h.DeleteItem, middleware.HTMXOnly))
 
 	mux.Handle("GET /currencies", handle(h.Currencies))

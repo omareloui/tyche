@@ -326,6 +326,50 @@ func (h Handler) MergeItem(w http.ResponseWriter, r *http.Request) (templ.Compon
 	return h.answerItemDetails(w, r, intoID)
 }
 
+// GetSplitItem is the form splitting aliases out of the item (the ?alias
+// ones picked), in a drawer.
+func (h Handler) GetSplitItem(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	it, err := h.item(r)
+	if err != nil {
+		return nil, err
+	}
+	if len(it.Item.Aliases) == 0 {
+		return nil, resperr.New(http.StatusNotFound, "This item has no aliases to split out.")
+	}
+	return views.SplitItem(&it.Item, &views.SplitItemFD{Picked: r.URL.Query()["alias"]}), nil
+}
+
+// SplitItem splits the picked aliases out of the item into a new one,
+// answering the new one's details.
+func (h Handler) SplitItem(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	it, err := h.item(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.ParseForm(); err != nil {
+		return nil, resperr.New(http.StatusBadRequest, "Couldn't read the form.")
+	}
+	fd := &views.SplitItemFD{Picked: r.PostForm["alias"], Name: form.FDInput{Value: r.PostFormValue("name")}}
+	if len(fd.Name.Value) > 200 {
+		fd.Name.Error = "Keep the name under 200 characters."
+		return views.SplitItemForm(&it.Item, fd), nil
+	}
+	out, moved, err := h.repo.SplitItem(r.Context(), it.Item.ID, fd.Picked, fd.Name.Value)
+	switch {
+	case errors.Is(err, models.ErrItemSplitNone):
+		fd.Error = "Pick the aliases to split out."
+		return views.SplitItemForm(&it.Item, fd), nil
+	case errors.Is(err, repository.ErrItemTaken):
+		fd.Name.Error = "Another item has this name or one of the aliases: rename it or merge instead."
+		return views.SplitItemForm(&it.Item, fd), nil
+	case err != nil:
+		return nil, err
+	}
+	logger.FromCtx(r.Context()).Info("split item", zap.String("from", it.Item.ID), zap.String("into", out.ID), zap.Int("lines", moved))
+	addHXTrigger(w, views.ItemsChangedEvent)
+	return h.answerItemDetails(w, r, out.ID)
+}
+
 // DeleteItem deletes an item no line is of, closing its details.
 func (h Handler) DeleteItem(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	it, err := h.item(r)
