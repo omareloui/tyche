@@ -96,13 +96,68 @@
   // scanInCreateForm hands a file to the transactions page's create form's
   // scan (its gallery input), when scanning is on.
   function scanInCreateForm(file) {
-    const input = document.querySelector("#tx-create [data-receipt-input]:not([capture])");
-    if (!file || !input) return;
+    scanWith(document.querySelector("#tx-create [data-receipt-input]:not([capture])"), file);
+  }
+
+  // scanWith puts a file in a scan's input, scanned as if picked.
+  function scanWith(input, file) {
+    if (!file || !input) return false;
     const dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
   }
+
+  // A pasted receipt image (Ctrl+V): scanned by the scan of the form or
+  // drawer it's pasted in, else the open drawer's, else (on the
+  // transactions page, scanning on) the create form's, opening it. Text
+  // pasted in a field stays a paste.
+  const galleryInput = (root) => root?.querySelector("[data-receipt-input]:not([capture])");
+
+  document.addEventListener("paste", (e) => {
+    const items = [...(e.clipboardData?.items ?? [])];
+    const image = items.find((it) => it.kind === "file" && it.type.startsWith("image/"));
+    if (!image) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (t?.closest("input, textarea, [contenteditable]") && items.some((it) => it.type === "text/plain")) return;
+    const file = image.getAsFile();
+    if (!file) return;
+    const input =
+      galleryInput(t?.closest("form, [data-tx-items-section]")) ??
+      galleryInput(document.getElementById("drawer")) ??
+      (document.querySelector("[data-receipt-quick]") && galleryInput(document.getElementById("tx-create")));
+    if (!input) return;
+    e.preventDefault();
+    if (input.closest("#tx-create")) openCreateForm();
+    scanWith(input, file);
+  });
+
+  // The scan's "Paste" button (data-receipt-paste), for where there's no
+  // Ctrl+V (phones): reads the clipboard's image (the browser may ask).
+  document.addEventListener("click", async (e) => {
+    const btn = e.target instanceof Element && e.target.closest("[data-receipt-paste]");
+    if (!btn) return;
+    const input = galleryInput(btn.closest("[data-receipt-scan]"));
+    let file = null;
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        file = new File([blob], `receipt.${type.split("/")[1] || "png"}`, { type });
+        break;
+      }
+    } catch {
+      Alpine.store("toast").show(["Couldn't read the clipboard."], true);
+      return;
+    }
+    if (!file) {
+      Alpine.store("toast").show(["No image in the clipboard."], true);
+      return;
+    }
+    scanWith(input, file);
+  });
 
   // The transactions page's "Scan receipt" (input[data-receipt-quick], which
   // opens the create form) hands its file to the create form's scan.

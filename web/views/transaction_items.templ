@@ -255,6 +255,18 @@ templ receiptScanButtons(id string) {
 				@receiptScanInput(id, b.capture)
 			</label>
 		}
+		<button
+			type="button"
+			title="Paste a receipt image"
+			x-cloak
+			x-data
+			x-show="!!navigator.clipboard?.read"
+			class="grid place-items-center w-9 h-9 rounded-lg text-zinc-300 cursor-pointer transition-colors hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-zinc-500"
+			data-receipt-paste
+		>
+			<span class="sr-only">Paste a receipt image</span>
+			@icons.ClipboardPaste("17")
+		</button>
 		@receiptScanIndicator()
 	</div>
 	<p class="col-span-full text-xs text-zinc-500 -mt-1 sm:text-right">The photo is sent to Google Gemini to read it.</p>
@@ -285,9 +297,20 @@ templ receiptScanCard(id string) {
 					@receiptScanInput(id, b.capture)
 				</label>
 			}
+			<button
+				type="button"
+				x-cloak
+				x-data
+				x-show="!!navigator.clipboard?.read"
+				class="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm text-zinc-200 bg-zinc-800/70 cursor-pointer transition-colors hover:bg-zinc-700 focus-visible:ring-2 focus-visible:ring-zinc-500"
+				data-receipt-paste
+			>
+				@icons.ClipboardPaste("15")
+				Paste
+			</button>
 			@receiptScanIndicator()
 		</div>
-		<p class="text-xs text-zinc-500">The photo is sent to Google Gemini to read it.</p>
+		<p class="text-xs text-zinc-500">The photo is sent to Google Gemini to read it. You can also paste an image (Ctrl+V).</p>
 	</div>
 }
 
