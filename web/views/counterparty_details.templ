@@ -171,23 +171,46 @@ templ counterpartyDetailsSpending(d *CounterpartyDetailsData) {
 	}
 }
 
+// counterpartyDetailsTopItems are the items the details show before
+// "Show all".
+const counterpartyDetailsTopItems = 8
+
 // counterpartyDetailsItems are the items the merchant sold, each with its
-// own stars here (rated in place, unrated last) and linking to its details.
+// own stars here (rated in place, unrated last) and linking to its details:
+// the top ones, the rest behind "Show all".
 templ counterpartyDetailsItems(cpID string, items []models.MerchantItem) {
 	@txDetailsSection("Items") {
-		<ul class="grid gap-1.5" hx-swap="none">
-			for _, mi := range items {
-				<li class="flex items-center gap-3 min-w-0 px-3 py-2 rounded-xl bg-tx-row">
-					<a href={ ItemURL(mi.Item.ID) } class="flex flex-1 items-center gap-3 min-w-0 hover:underline">
-						@itemTile(&mi.Item, "w-8 h-8", "15")
-						<span class="flex-1 min-w-0 truncate text-sm">{ mi.Item.Name }</span>
-					</a>
-					<div class="shrink-0" title="How good it is here">
-						@ratingStars(fmt.Sprintf("/items/%s/merchants/%s/rating", mi.Item.ID, cpID), mi.Rating, CounterpartyFromDetails, "13")
-					</div>
-				</li>
+		<div x-data="{ all: false }" class="grid gap-1.5">
+			<ul class="grid gap-1.5" hx-swap="none">
+				for i, mi := range items {
+					<li
+						if i >= counterpartyDetailsTopItems {
+							x-show="all"
+							x-cloak
+						}
+						class="flex items-center gap-3 min-w-0 px-3 py-2 rounded-xl bg-tx-row"
+					>
+						<a href={ ItemURL(mi.Item.ID) } class="flex flex-1 items-center gap-3 min-w-0 hover:underline">
+							@itemTile(&mi.Item, "w-8 h-8", "15")
+							<span class="flex-1 min-w-0 truncate text-sm">{ mi.Item.Name }</span>
+						</a>
+						<div class="shrink-0" title="How good it is here">
+							@ratingStars(fmt.Sprintf("/items/%s/merchants/%s/rating", mi.Item.ID, cpID), mi.Rating, CounterpartyFromDetails, "13")
+						</div>
+					</li>
+				}
+			</ul>
+			if len(items) > counterpartyDetailsTopItems {
+				<button
+					type="button"
+					@click="all = !all"
+					class="justify-self-start px-2 py-1 rounded-lg text-sm text-sky-400 hover:text-sky-300 hover:bg-zinc-800/60 cursor-pointer"
+				>
+					<span x-show="!all">Show all { fmt.Sprint(len(items)) }</span>
+					<span x-show="all" x-cloak>Show less</span>
+				</button>
 			}
-		</ul>
+		</div>
 	}
 }
 
