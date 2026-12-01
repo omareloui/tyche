@@ -88,6 +88,12 @@ Pushing to `main` deploys to AWS (`.github/workflows/deploy.yml` → ECR → ECS
 - Reuse the app's components; never hand-roll UI one exists for (switches `form.Toggle`, dropdowns `form.Combobox`, times `form.TimeSelect`, drawers `components.Drawer` / `form.DrawerForm`, searches `components.ExpandingSearch`, cards `components.GlassCard`, icons `web/views/icons`, …). Look in `web/views/components/`, `web/views/form/` and the views first. If one can't do it, extend it with a parameter/variant keeping existing calls unchanged.
 - Never a native `<select>` or `<input type="time">`: `form.Combobox` (value in a hidden input firing `change`, so `hx-trigger="change"` goes in `InputAttrs`) and `form.TimeSelect`.
 - Add/edit forms open in drawers: create forms are `form.SheetForm` (handler calls `drawerCreated(w)` on success), edit forms are fetched into `#drawer` (`drawerSaved(w, "#<card id>", swap)` on success; `internal/handler/drawer.go`).
+- After a change, re-render only the affected entities (rows, cards, summaries that sum them), never the whole page or list: re-rendering a list loses its search, filters, sort, scroll and Alpine state. Answer the change and swap the rest out of band:
+  - OOB views: `hx-swap-oob` components keyed by the entity's id, an `oob bool` param on the row/card templ (e.g. `AccountOOB`/`AccountReplaceOOB`/`AccountDeleteOOB`, `CounterpartyReplaceOOB`, `GoalOOB`, `RecurrentTxOOB`, `CategoryOOB`, `BalanceOOB`, `*SummaryOOB`, `ItemsChangedOOB`), joined to the answer with `joinComponents` or written with `renderToBody`.
+  - Bulk actions: `bulkAnswer(w, ev, oob)` / `bulkDeleted(..., oob)` (`internal/handler/bulk.go`), e.g. `accountsOOB`.
+  - Drawers: `drawerSaved(w, "#<card id>", swap)` retargets the saved card; drawers keyed with `data-patch` (`components.Drawer`, transaction details) are diffed by `web/public/js/patch.js`, only changed elements replaced.
+  - Only when on the page holding them: check `HX-Current-URL` (its path, and its query for the page's range/filters; see `itemsOOB`, `loadedTxListData`).
+  - A whole-list refresh event (`ItemsChangedEvent`, …) is for changes adding or removing many rows (merge, split, import).
 - List pages use the shared list engine (`web/public/js/list-nav.js`, `components.ListPageAttrs`); don't add a page's own `@keydown.slash.window`. New transactions page shortcuts go in `txShortcutGroups`.
 - Charts are server-rendered HTML/SVG (no chart JS); on touch, use `chartScrub`.
 - Never name a Go file `*_windows.go` (GOOS build constraint).
