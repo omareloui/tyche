@@ -35,7 +35,8 @@ type Gamyaa struct {
 	ReceivedCount int
 	NextPayoutOn  time.Time
 	// ReceivedAmount is what its fulfilled payouts took out; ToPay and
-	// ToReceive what its scheduled installments and payouts will move.
+	// ToReceive what its scheduled installments and payouts will move, and
+	// what its netted turns still miss (Tally).
 	ReceivedAmount, ToPay, ToReceive float64
 	// Months are its months, what moved in each (MonthsOf).
 	Months []GamyaaMonth
@@ -50,6 +51,15 @@ type GamyaaMonth struct {
 	Turn bool
 
 	Paid, Due, Received, Payout float64
+	// Netted is a turn month without an installment: it's withheld from the
+	// payout, the members paying their share of the pot straight to you.
+	Netted bool
+}
+
+// IsPaid tells if its installment is paid, a netted one once its payout
+// starts arriving.
+func (m *GamyaaMonth) IsPaid() bool {
+	return m.Paid > 0 || m.Netted && m.Received > 0
 }
 
 // IsOverdue tells if an installment due in it is still unpaid past today.
@@ -75,12 +85,7 @@ func (g *Gamyaa) MonthOf(t time.Time) int {
 // AddMonthTx counts a transaction into (out == false) or out of the
 // gam'yaa in the month of its date, setting Months up on the first one.
 func (g *Gamyaa) AddMonthTx(on time.Time, amount float64, out, fulfilled bool) {
-	if g.Months == nil {
-		g.Months = make([]GamyaaMonth, g.Members)
-		for i := range g.Months {
-			g.Months[i] = GamyaaMonth{N: i + 1, Date: g.MonthDate(i + 1), Turn: g.IsTurn(i + 1)}
-		}
-	}
+	g.initMonths()
 	if len(g.Months) == 0 {
 		return
 	}
@@ -95,6 +100,86 @@ func (g *Gamyaa) AddMonthTx(on time.Time, amount float64, out, fulfilled bool) {
 	default:
 		m.Payout += amount
 	}
+}
+
+func (g *Gamyaa) initMonths() {
+	if g.Months != nil {
+		return
+	}
+	g.Months = make([]GamyaaMonth, g.Members)
+	for i := range g.Months {
+		g.Months[i] = GamyaaMonth{N: i + 1, Date: g.MonthDate(i + 1), Turn: g.IsTurn(i + 1)}
+	}
+}
+
+// Tally settles its turn months once all its transactions are added: a turn
+// month without an installment is Netted, its installment counted paid once
+// the payout starts arriving (still to pay before). ReceivedCount counts the
+// turns received in full and ToReceive covers what's still missing from
+// them, the payouts arriving in pieces not scheduled ahead.
+func (g *Gamyaa) Tally() {
+	g.initMonths()
+	g.ReceivedCount = 0
+	expected := 0.0
+	for i := range g.Months {
+		m := &g.Months[i]
+		if !m.Turn {
+			continue
+		}
+		m.Netted = m.Paid == 0 && m.Due == 0
+		if m.Netted {
+			if m.Received > 0 {
+				g.PaidCount++
+				g.PaidAmount = roundCents(g.PaidAmount + g.MonthlyPayment())
+			} else {
+				g.ToPay = roundCents(g.ToPay + g.MonthlyPayment())
+			}
+		}
+		if m.Received > 0 && g.PayoutLeft(m) == 0 {
+			g.ReceivedCount++
+		}
+		expected += g.MonthPayout(m)
+	}
+	if g.ReceivedAmount > 0 && g.ReceivedAmount >= expected {
+		// Its payouts in full, some landing outside their turn's month.
+		g.ReceivedCount = len(g.Turns)
+	}
+	g.ToReceive = max(g.ToReceive, roundCents(expected-g.ReceivedAmount))
+}
+
+// MonthPayout is what turn month m pays out, less its installment when
+// Netted.
+func (g *Gamyaa) MonthPayout(m *GamyaaMonth) float64 {
+	if m.Netted {
+		return max(roundCents(g.PayoutAmount()-g.MonthlyPayment()), 0)
+	}
+	return g.PayoutAmount()
+}
+
+// PayoutLeft is what turn month m's payout still misses, neither received
+// nor scheduled.
+func (g *Gamyaa) PayoutLeft(m *GamyaaMonth) float64 {
+	if !m.Turn {
+		return 0
+	}
+	return max(roundCents(g.MonthPayout(m)-m.Received-m.Payout), 0)
+}
+
+// PartlyReceived is the share (0 to 1) of netted turn month m's payout
+// received so far, 0 when nothing or all of it arrived: the month shows how
+// far it got instead of paid.
+func (g *Gamyaa) PartlyReceived(m *GamyaaMonth) float64 {
+	full := g.MonthPayout(m)
+	if !m.Netted || m.Received <= 0 || full <= 0 || m.Received >= full {
+		return 0
+	}
+	return m.Received / full
+}
+
+// IsNetted tells if any of its turns has its installment withheld from the
+// payout.
+func (g *Gamyaa) IsNetted() bool {
+	return slices.ContainsFunc(g.Months, func(m GamyaaMonth) bool { return m.Netted })
 }
 
 // PayDay is the day of the month its installments are due on.

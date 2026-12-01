@@ -130,7 +130,6 @@ func (r *Repository) attachGamyaas(ctx context.Context, q *queries.Queries, accs
 		if i, ok := idx[t.AccountID]; ok && accs[i].Gamyaa != nil {
 			g := accs[i].Gamyaa
 			if t.FulfilledAt.Valid {
-				g.ReceivedCount++
 				g.ReceivedAmount += t.Amount
 			} else {
 				g.ToReceive += t.Amount
@@ -139,6 +138,11 @@ func (r *Repository) attachGamyaas(ctx context.Context, q *queries.Queries, accs
 				}
 			}
 			g.AddMonthTx(t.ScheduledTo, t.Amount, true, t.FulfilledAt.Valid)
+		}
+	}
+	for _, i := range idx {
+		if g := accs[i].Gamyaa; g != nil {
+			g.Tally()
 		}
 	}
 	return nil

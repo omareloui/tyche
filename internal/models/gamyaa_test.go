@@ -111,3 +111,48 @@ func TestGamyaaMonths(t *testing.T) {
 		t.Errorf("month 8 = %+v", m)
 	}
 }
+
+// A turn month without an installment has it netted from its payout, which
+// arrives in pieces straight from the members.
+func TestGamyaaTallyNetted(t *testing.T) {
+	day := func(s string) time.Time {
+		d, _ := time.Parse(time.DateOnly, s)
+		return d
+	}
+	g := &models.Gamyaa{Installment: 5000, Members: 10, Shares: 2, Turns: []int{7, 8}, StartsOn: day("2026-04-23")}
+	for i := 1; i <= 6; i++ {
+		g.AddMonthTx(g.MonthDate(i), 10000, false, true)
+		g.PaidCount++
+		g.PaidAmount += 10000
+	}
+	for _, d := range []string{"2026-10-25", "2026-10-27", "2026-11-01"} {
+		g.AddMonthTx(day(d), 40000/3.0, true, true)
+	}
+	g.ReceivedAmount = 40000
+	for _, d := range []string{"2026-11-24", "2026-11-25"} {
+		g.AddMonthTx(day(d), 17500, true, true)
+	}
+	g.ReceivedAmount += 35000
+	for i := 9; i <= 10; i++ {
+		g.AddMonthTx(g.MonthDate(i), 10000, false, false)
+		g.ToPay += 10000
+	}
+	g.Tally()
+
+	oct, nov := &g.Months[6], &g.Months[7]
+	if !oct.Netted || !nov.Netted || !oct.IsPaid() || !nov.IsPaid() || g.Months[8].Netted {
+		t.Errorf("oct %+v, nov %+v", oct, nov)
+	}
+	if g.PaidCount != 8 || g.PaidAmount != 80000 || g.ToPay != 20000 {
+		t.Errorf("paid %d (%v), to pay %v", g.PaidCount, g.PaidAmount, g.ToPay)
+	}
+	if g.MonthPayout(oct) != 40000 || g.PayoutLeft(oct) != 0 || g.PayoutLeft(nov) != 5000 {
+		t.Errorf("oct payout %v left %v, nov left %v", g.MonthPayout(oct), g.PayoutLeft(oct), g.PayoutLeft(nov))
+	}
+	if g.PartlyReceived(oct) != 0 || g.PartlyReceived(nov) != 0.875 {
+		t.Errorf("partly received: oct %v, nov %v", g.PartlyReceived(oct), g.PartlyReceived(nov))
+	}
+	if g.ToReceive != 5000 || g.ReceivedCount != 1 || g.IsDone() {
+		t.Errorf("to receive %v, received %d", g.ToReceive, g.ReceivedCount)
+	}
+}
