@@ -69,6 +69,25 @@ func (d *Data) Prices(iso3 string, now int) (p models.ColPrices, year int, err e
 	return p, year, nil
 }
 
+// Ratios are target's prices against home's (target's currency per home's)
+// in the year now, with the older of their PPPs' years; ErrNoData when
+// either has none.
+func (d *Data) Ratios(homeISO3, targetISO3 string, now int) (*models.ColRatios, int, error) {
+	home, homeYear, err := d.Prices(homeISO3, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	target, targetYear, err := d.Prices(targetISO3, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	r := home.Ratios(target)
+	if r == nil {
+		return nil, 0, ErrNoData
+	}
+	return r, min(homeYear, targetYear), nil
+}
+
 // roll is how a PPP of year moved by now: the country's prices' change over
 // the US', year by year (a year either lacks counting as no change).
 func (d *Data) roll(iso3 string, year, now int) float64 {

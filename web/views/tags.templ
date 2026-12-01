@@ -440,7 +440,9 @@ templ tagBudgetBar(s *models.TagSummary) {
 
 // TagDetails is a tag in full, in a drawer: what it spent per category, day
 // and currency, and its actions.
-templ TagDetails(s *models.TagSummary, m *models.TagMonth) {
+// TagDetails is the tag in full; tripID is the trip plan it was made from
+// ("" none).
+templ TagDetails(s *models.TagSummary, m *models.TagMonth, tripID string) {
 	{{ t := &s.Tag }}
 	{{ slot := "#" + components.DrawerSlot }}
 	@components.Drawer(components.DrawerProps{Label: t.Name + " details", URLParam: TagDetailsParam, URLValue: t.ID}) {
@@ -484,6 +486,12 @@ templ TagDetails(s *models.TagSummary, m *models.TagMonth) {
 						@icons.Receipt("14")
 						Transactions
 					</a>
+					if tripID != "" {
+						<a href={ templ.SafeURL(TripURL(tripID)) } class="txd-action">
+							@icons.Luggage("14")
+							Trip plan
+						</a>
+					}
 					if t.IsTrip() && !t.IsArchived() {
 						<button type="button" hx-get={ fmt.Sprintf("/tags/%s/range", t.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
 							@icons.Calendar("14")

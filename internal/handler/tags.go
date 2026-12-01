@@ -121,7 +121,13 @@ func (h Handler) tagDetails(ctx context.Context, t *models.Tag) (templ.Component
 	}
 	s := sums[t.ID]
 	m := s.Month(s.DefaultMonth(getClaims(ctx).MonthStart, h.userToday(ctx)), time.Time{}, time.Time{})
-	return views.TagDetails(s, m), nil
+	tripID := ""
+	if p, err := h.repo.GetTripPlanByTag(ctx, t.ID); err != nil {
+		return nil, err
+	} else if p != nil {
+		tripID = p.ID
+	}
+	return views.TagDetails(s, m, tripID), nil
 }
 
 // TagDays is the details' day chart of one of the user's months (?month=,

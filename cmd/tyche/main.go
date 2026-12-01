@@ -36,6 +36,7 @@ import (
 	"github.com/omareloui/tyche/internal/sqlguess"
 	"github.com/omareloui/tyche/internal/statementocr"
 	"github.com/omareloui/tyche/internal/taxguess"
+	"github.com/omareloui/tyche/internal/tripguess"
 	"github.com/omareloui/tyche/internal/txguess"
 	"github.com/omareloui/tyche/internal/valid"
 	"github.com/omareloui/tyche/internal/vault"
@@ -104,6 +105,7 @@ func main() {
 		h.SetColGuess(colguess.New(ocrCfg.APIKey, ocrCfg.Model, ocrCfg.ThinkingLevel))
 		h.SetTaxGuess(taxguess.New(ocrCfg.APIKey, ocrCfg.Model, ocrCfg.ThinkingLevel))
 		h.SetVisaGuess(visaguess.New(ocrCfg.APIKey, ocrCfg.Model, ocrCfg.ThinkingLevel))
+		h.SetTripGuess(tripguess.New(ocrCfg.APIKey, ocrCfg.Model, ocrCfg.ThinkingLevel))
 		// on every ingest with unknown merchants: a cheap model fits
 		h.SetMerchantGuess(merchantguess.New(ocrCfg.APIKey, cmp.Or(ocrCfg.MerchantModel, ocrCfg.Model), cmp.Or(ocrCfg.MerchantThinkingLevel, ocrCfg.ThinkingLevel)))
 		h.SetTxGuess(txguess.New(ocrCfg.APIKey, cmp.Or(ocrCfg.QuickModel, ocrCfg.Model), ocrCfg.ThinkingLevel))

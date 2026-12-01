@@ -52,10 +52,12 @@ const (
 	ScanAsk ScanKind = "ask"
 	// ScanStatement read a PDF bank statement into an import's rows.
 	ScanStatement ScanKind = "statement"
+	// ScanTripEstimate estimated a trip's prices (trip planner).
+	ScanTripEstimate ScanKind = "trip"
 )
 
 // ScanKinds are every kind of AI call, in the order shown.
-var ScanKinds = []ScanKind{ScanReceipt, ScanSMSGuess, ScanColEstimate, ScanTaxRules, ScanVisaRules, ScanMerchant, ScanQuickAdd, ScanSplit, ScanAsk, ScanStatement}
+var ScanKinds = []ScanKind{ScanReceipt, ScanSMSGuess, ScanColEstimate, ScanTaxRules, ScanVisaRules, ScanMerchant, ScanQuickAdd, ScanSplit, ScanAsk, ScanStatement, ScanTripEstimate}
 
 // ParseScanKind is the kind named s, false when there is none.
 func ParseScanKind(s string) (ScanKind, bool) {
@@ -84,6 +86,8 @@ func (k ScanKind) Label() string {
 		return "Questions"
 	case ScanStatement:
 		return "PDF statements"
+	case ScanTripEstimate:
+		return "Trip estimates"
 	default:
 		return "Receipt scans"
 	}
@@ -151,7 +155,7 @@ type AIUsage struct {
 	AIUsageTotals
 	Last time.Time
 	// kinds is per ScanKinds (its length: grow it with them).
-	kinds [10]AIUsageTotals
+	kinds [11]AIUsageTotals
 }
 
 func (u *AIUsage) add(s *ReceiptScan) {

@@ -121,27 +121,31 @@ func tagParams(t *models.Tag) (sql.NullFloat64, sql.NullString) {
 // another one's.
 func (r *Repository) SaveTag(ctx context.Context, t *models.Tag) error {
 	return r.transact(ctx, func(qtx *queries.Queries) error {
-		other, err := qtx.GetTagByName(ctx, t.Name)
-		if err == nil && other.ID != t.ID {
-			return ErrTagTaken
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		budget, cur := tagParams(t)
-		if t.ID == "" {
-			t.ID = idgen.New()
-			return qtx.CreateTag(ctx, queries.CreateTagParams{
-				ID: t.ID, Name: t.Name, Color: t.Color,
-				StartsOn: nullDay(t.StartsOn), EndsOn: nullDay(t.EndsOn), AutoTag: t.AutoTag,
-				Budget: budget, BudgetCurrencyID: cur, Note: t.Note,
-			})
-		}
-		return qtx.UpdateTag(ctx, queries.UpdateTagParams{
+		return saveTagWithTxn(ctx, qtx, t)
+	})
+}
+
+func saveTagWithTxn(ctx context.Context, qtx *queries.Queries, t *models.Tag) error {
+	other, err := qtx.GetTagByName(ctx, t.Name)
+	if err == nil && other.ID != t.ID {
+		return ErrTagTaken
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	budget, cur := tagParams(t)
+	if t.ID == "" {
+		t.ID = idgen.New()
+		return qtx.CreateTag(ctx, queries.CreateTagParams{
 			ID: t.ID, Name: t.Name, Color: t.Color,
 			StartsOn: nullDay(t.StartsOn), EndsOn: nullDay(t.EndsOn), AutoTag: t.AutoTag,
 			Budget: budget, BudgetCurrencyID: cur, Note: t.Note,
 		})
+	}
+	return qtx.UpdateTag(ctx, queries.UpdateTagParams{
+		ID: t.ID, Name: t.Name, Color: t.Color,
+		StartsOn: nullDay(t.StartsOn), EndsOn: nullDay(t.EndsOn), AutoTag: t.AutoTag,
+		Budget: budget, BudgetCurrencyID: cur, Note: t.Note,
 	})
 }
 

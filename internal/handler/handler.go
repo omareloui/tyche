@@ -16,6 +16,7 @@ import (
 	"github.com/omareloui/tyche/internal/sqlguess"
 	"github.com/omareloui/tyche/internal/statementocr"
 	"github.com/omareloui/tyche/internal/taxguess"
+	"github.com/omareloui/tyche/internal/tripguess"
 	"github.com/omareloui/tyche/internal/txguess"
 	"github.com/omareloui/tyche/internal/valid"
 	"github.com/omareloui/tyche/internal/vault"
@@ -62,6 +63,9 @@ type Handler struct {
 	sqlGuess sqlguess.Guesser
 	// statements reads PDF bank statements into imports, nil when off.
 	statements statementocr.Reader
+	// tripGuess estimates the trip planner's prices, nil when off (its
+	// prices and limit in ocrCfg).
+	tripGuess tripguess.Estimator
 }
 
 // SetReceiptOCR turns reading receipts on (a nil reader keeps it off).

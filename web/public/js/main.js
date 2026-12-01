@@ -529,6 +529,44 @@ async function installApp() {
 // settingsForm keeps a settings card's Save button disabled until its form
 // differs from how the card loaded (settings.templ).
 document.addEventListener("alpine:init", () => {
+  // infoTip is a details tooltip shown on hover or focus and toggled by a
+  // tap: its panel (x-ref="panel", fixed) placed under its button
+  // (x-ref="button"), kept inside the viewport, above the button when
+  // there's no room below. Scrolling closes it.
+  Alpine.data("infoTip", () => ({
+    open: false,
+    shown: false,
+    show() {
+      this.shown = true;
+      this.$nextTick(() => this.place());
+    },
+    hide() {
+      if (!this.open) this.shown = false;
+    },
+    toggle() {
+      this.open = !this.open;
+      this.shown = this.open;
+      if (this.open) this.$nextTick(() => this.place());
+    },
+    close() {
+      this.open = this.shown = false;
+    },
+    place() {
+      const b = this.$refs.button.getBoundingClientRect();
+      const p = this.$refs.panel;
+      const gap = 8;
+      const vw = document.documentElement.clientWidth;
+      const w = Math.min(p.offsetWidth, vw - 2 * gap);
+      const left = Math.max(gap, Math.min(b.left, vw - w - gap));
+      let top = b.bottom + 6;
+      if (top + p.offsetHeight > window.innerHeight - gap && b.top - p.offsetHeight - 6 > gap) {
+        top = b.top - p.offsetHeight - 6;
+      }
+      p.style.left = `${left}px`;
+      p.style.top = `${top}px`;
+    },
+  }));
+
   Alpine.data("settingsForm", () => ({
     pristine: null,
     dirty: false,

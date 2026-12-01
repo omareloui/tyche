@@ -1,0 +1,1277 @@
+package views
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/omareloui/tyche/internal/countries"
+	"github.com/omareloui/tyche/internal/jwt"
+	"github.com/omareloui/tyche/internal/markdown"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+	"github.com/omareloui/tyche/web/views/layouts"
+)
+
+// TripsURL is the trip planner's page.
+const TripsURL = "/tools/trips"
+
+// TripURL is a plan's page.
+func TripURL(id string) string { return TripsURL + "/" + id }
+
+func tripPath(id, rest string) string { return TripURL(id) + rest }
+
+// TripBodyID is the id of a plan page's body, answered again on a change of
+// the plan's trip or stops.
+const TripBodyID = "trip-body"
+
+// tripSummaryID is the id of a plan's summary (totals, tag, goal, the plan
+// against what was spent), swapped out of band on a line's change.
+const tripSummaryID = "trip-summary"
+
+// TripGroupID is the id of a stop's lines ("" the whole trip's).
+func TripGroupID(stopID string) string {
+	if stopID == "" {
+		return "trip-group-trip"
+	}
+	return "trip-group-" + stopID
+}
+
+// TripFD is a trip planner's form (a plan's, a stop's or a line's): the
+// values sent and the problems by field.
+type TripFD struct {
+	Values url.Values
+	Errors map[string]string
+}
+
+// In is a field's input.
+func (fd *TripFD) In(name string) form.FDInput {
+	return form.FDInput{Value: fd.Values.Get(name), Error: fd.Errors[name]}
+}
+
+// HasErrors tells a field has a problem.
+func (fd *TripFD) HasErrors() bool { return len(fd.Errors) > 0 }
+
+func tripNum(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
+// TripFDOfPlan is the plan's trip form.
+func TripFDOfPlan(p *models.TripPlan) *TripFD {
+	v := url.Values{}
+	v.Set("name", p.Name)
+	v.Set("starts_on", p.StartsOn.Format(time.DateOnly))
+	v.Set("ends_on", p.EndsOn.Format(time.DateOnly))
+	v.Set("origin_city", p.OriginCity)
+	v.Set("origin_country", p.OriginCountry)
+	v.Set("nationality", p.Nationality)
+	v.Set("adults", strconv.Itoa(p.Adults))
+	v.Set("children", strconv.Itoa(p.Children))
+	v.Set("rooms", strconv.Itoa(p.Rooms))
+	v.Set("style", string(p.Style))
+	v.Set("return_by", string(p.ReturnBy))
+	v.Set("contingency", tripNum(p.Contingency))
+	v.Set("currency_id", p.Currency.ID)
+	v.Set("note", p.Note)
+	v.Set("fuel", string(models.TripPetrol))
+	if veh := p.Vehicle; veh != nil {
+		v.Set("fuel", string(veh.Fuel))
+		if veh.Rental {
+			v.Set("rental", "on")
+		}
+		if veh.Per100 > 0 {
+			v.Set("per100", tripNum(veh.Per100))
+		}
+		v.Set("car_model", veh.Model)
+	}
+	return &TripFD{Values: v}
+}
+
+// TripFDOfStop is the stop's form.
+func TripFDOfStop(s *models.TripStop) *TripFD {
+	v := url.Values{}
+	v.Set("city", s.City)
+	v.Set("country", s.Country)
+	v.Set("nights", strconv.Itoa(s.Nights))
+	v.Set("by", string(s.By))
+	if s.KmBy == models.TripByUser {
+		v.Set("km", tripNum(s.Km))
+	}
+	return &TripFD{Values: v}
+}
+
+// TripFDOfLine is the line's form.
+func TripFDOfLine(l *models.TripLine) *TripFD {
+	v := url.Values{}
+	v.Set("kind", string(l.Kind))
+	v.Set("label", l.Label)
+	v.Set("stop_id", l.StopID)
+	v.Set("amount", tripNum(l.Amount))
+	v.Set("currency_id", l.Currency.ID)
+	v.Set("unit", string(l.Unit))
+	if l.Qty != nil {
+		v.Set("qty", tripNum(*l.Qty))
+	}
+	v.Set("category_id", l.CategoryID)
+	return &TripFD{Values: v}
+}
+
+// TripCard is a plan on the trip planner's page.
+type TripCard struct {
+	Plan   *models.TripPlan
+	Totals *models.TripTotals
+}
+
+// TripData is a plan's page.
+type TripData struct {
+	Plan   *models.TripPlan
+	Totals *models.TripTotals
+	Today  time.Time
+	// MonthStart is the user's months' first day.
+	MonthStart models.MonthStart
+	// AIOn tells the AI estimates are on, AILeft and AILimit the user's this
+	// month.
+	AIOn            bool
+	AILeft, AILimit int
+	// Tag is the linked tag's summary, VsActual the plan against it (nil
+	// without a tag); Tags the ones it can link (without one).
+	Tag      *models.TagSummary
+	VsActual *models.TripVsActual
+	Tags     []models.Tag
+	Goal     *models.Goal
+	// Notice is what the last action has to say ("" nothing).
+	Notice string
+}
+
+func countryName(code string) string {
+	if c, ok := countries.ByISO2(code); ok {
+		return c.Name
+	}
+	return code
+}
+
+// tripOrigin names where the trip starts.
+func tripOrigin(p *models.TripPlan) string {
+	if p.OriginCity != "" {
+		return p.OriginCity
+	}
+	return countryName(p.OriginCountry)
+}
+
+// tripRoute is the trip's places in order: "Cairo → Rome → Paris".
+func tripRoute(p *models.TripPlan) string {
+	parts := []string{tripOrigin(p)}
+	for _, s := range p.Stops {
+		parts = append(parts, tripStopName(&s))
+	}
+	if p.ReturnBy != models.TripNoReturn && len(p.Stops) > 0 {
+		parts = append(parts, tripOrigin(p))
+	}
+	return strings.Join(parts, " → ")
+}
+
+func tripStopName(s *models.TripStop) string {
+	if s.City != "" {
+		return s.City
+	}
+	return countryName(s.Country)
+}
+
+// tripDates is the trip's days: "Mon 6 – Fri 10 Jan 2027".
+func tripDates(p *models.TripPlan) string {
+	a, b := p.StartsOn, p.EndsOn
+	switch {
+	case a.Year() != b.Year():
+		return a.Format("Mon 2 Jan 2006") + " – " + b.Format("Mon 2 Jan 2006")
+	case a.Month() != b.Month():
+		return a.Format("Mon 2 Jan") + " – " + b.Format("Mon 2 Jan 2006")
+	}
+	return a.Format("Mon 2") + " – " + b.Format("Mon 2 Jan 2006")
+}
+
+func tripTravelers(p *models.TripDetails) string {
+	s := fmt.Sprintf("%d %s", p.Adults, plural(p.Adults, "adult", "adults"))
+	if p.Children > 0 {
+		s += fmt.Sprintf(", %d %s", p.Children, plural(p.Children, "child", "children"))
+	}
+	return s
+}
+
+// tripWhen tells how far the trip is from today.
+func tripWhen(p *models.TripPlan, today time.Time) string {
+	switch {
+	case p.EndsOn.Before(today):
+		return "Past"
+	case !p.StartsOn.After(today):
+		return "On now"
+	}
+	n := int(p.StartsOn.Sub(today).Hours()/24 + 0.5)
+	if n == 1 {
+		return "Tomorrow"
+	}
+	return fmt.Sprintf("In %d days", n)
+}
+
+templ tripModeIcon(m models.TripMode, size string) {
+	switch m {
+	case models.TripFlight:
+		@icons.Plane(size)
+	case models.TripCar:
+		@icons.Car(size)
+	case models.TripTrain:
+		@icons.Train(size)
+	case models.TripBus:
+		@icons.Bus(size)
+	case models.TripFerry:
+		@icons.Ship(size)
+	default:
+		@icons.ArrowRight(size)
+	}
+}
+
+templ tripBucketIcon(b models.TripBucket, size string) {
+	switch b {
+	case models.TripBucketTransport:
+		@icons.Plane(size)
+	case models.TripBucketStay:
+		@icons.Bed(size)
+	case models.TripBucketFood:
+		@icons.Utensils(size)
+	case models.TripBucketActivities:
+		@icons.MapPin(size)
+	default:
+		@icons.Luggage(size)
+	}
+}
+
+func tripModeOptions(none bool) []form.ComboOption {
+	var opts []form.ComboOption
+	for _, m := range models.TripModes {
+		opts = append(opts, form.ComboOption{Value: string(m.Mode), Label: m.Label, Leading: tripModeIcon(m.Mode, "14")})
+	}
+	if none {
+		opts = append(opts, form.ComboOption{Value: string(models.TripNoReturn), Label: "One way, no return"})
+	}
+	return opts
+}
+
+func tripStyleOptions() []form.RadioOption {
+	opts := make([]form.RadioOption, len(models.TripStyles))
+	for i, s := range models.TripStyles {
+		opts[i] = form.RadioOption{Value: string(s.Style), Label: s.Label}
+	}
+	return opts
+}
+
+func tripFuelOptions() []form.ComboOption {
+	var opts []form.ComboOption
+	for _, f := range models.TripFuels {
+		opts = append(opts, form.ComboOption{Value: string(f.Fuel), Label: f.Label})
+	}
+	return opts
+}
+
+func tripKindOptions() []form.ComboOption {
+	var opts []form.ComboOption
+	for _, k := range models.TripKinds {
+		opts = append(opts, form.ComboOption{Value: string(k.Kind), Label: k.Label, Leading: tripBucketIcon(k.Bucket, "14"), Search: k.Bucket.Label()})
+	}
+	return opts
+}
+
+func tripUnitOptions() []form.ComboOption {
+	var opts []form.ComboOption
+	for _, u := range models.TripUnits {
+		opts = append(opts, form.ComboOption{Value: string(u.Unit), Label: u.Label})
+	}
+	return opts
+}
+
+func tripStopOptions(p *models.TripPlan) []form.ComboOption {
+	opts := []form.ComboOption{{Value: "", Label: "The whole trip"}}
+	for _, s := range p.Stops {
+		opts = append(opts, form.ComboOption{Value: s.ID, Label: tripStopName(&s)})
+	}
+	return opts
+}
+
+func tripCategoryOptions(cats []models.Category) []form.ComboOption {
+	var exp []models.Category
+	for _, c := range cats {
+		if c.HasKind(models.ExpenseTxKind) {
+			exp = append(exp, c)
+		}
+	}
+	return categoryComboOptions(exp)
+}
+
+func tripTagOptions(tags []models.Tag) []form.ComboOption {
+	opts := make([]form.ComboOption, len(tags))
+	for i, t := range tags {
+		opts[i] = form.ComboOption{Value: t.ID, Label: t.Name, Leading: categoryDot(t.Color)}
+	}
+	return opts
+}
+
+// TripPlans is the trip planner: the plans, the next trips first.
+templ TripPlans(claims *jwt.AccessClaims, balances []models.Balance, cards []TripCard, fd *TripFD, curs []models.Currency, today time.Time) {
+	@layouts.Main(claims, "Trip planner", balances) {
+		<div x-data="{openCreateForm:false}" x-init="createFormFromURL($data)">
+			@components.Container() {
+				@toolCrumbs("trips", false)
+				@components.PageHeader("Trip planner") {
+					@components.AddButton("New trip", "", "openCreateForm=true")
+				}
+				if len(cards) == 0 {
+					<div class="grid place-items-center gap-3 py-16 text-center text-zinc-400">
+						@icons.Luggage("32", &templ.Attributes{"class": "text-zinc-600"})
+						<p>No trips planned yet.</p>
+						<p class="max-w-md text-sm text-zinc-500">
+							Plan one to see what it would cost: the daily costs from your own spending at the places' prices, the rest estimated by the AI, everything yours to change. Then make it a tag with its total as the budget.
+						</p>
+					</div>
+				} else {
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+						for _, c := range cards {
+							@tripCard(c, today)
+						}
+					</div>
+				}
+			}
+			@CreateTripForm(fd, curs)
+		</div>
+	}
+}
+
+templ tripCard(c TripCard, today time.Time) {
+	{{ p := c.Plan }}
+	<a
+		href={ templ.SafeURL(TripURL(p.ID)) }
+		class={ "block rounded-3xl transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-(--accent)", templ.KV("opacity-70", p.EndsOn.Before(today)) }
+	>
+		@components.GlassCard("grid grid-cols-1 gap-4 p-5") {
+			<div class="flex items-start gap-3">
+				<div class="grid place-items-center shrink-0 w-10 h-10 rounded-xl bg-teal-400/15 text-teal-300">
+					@icons.Luggage("18")
+				</div>
+				<div class="flex-1 min-w-0">
+					<p class="font-semibold truncate">{ p.Name }</p>
+					<p class="text-xs text-zinc-400 truncate">{ tripDates(p) }</p>
+				</div>
+				<span class="chip">{ tripWhen(p, today) }</span>
+			</div>
+			<p class="text-sm text-zinc-300 truncate">{ tripRoute(p) }</p>
+			<div>
+				<p class="text-xs text-zinc-500">Planned</p>
+				<p class="sensitive text-2xl font-semibold tabular-nums">{ c.Totals.Currency.Format(c.Totals.Total) }</p>
+				<p class="text-xs text-zinc-500">{ tripTravelers(&p.TripDetails) } · { fmt.Sprint(p.Nights()) } { plural(p.Nights(), "night", "nights") }</p>
+			</div>
+			if p.TagID != "" || p.GoalID != "" {
+				<div class="flex flex-wrap gap-1.5">
+					if p.TagID != "" {
+						<span class="chip">
+							@icons.Tag("12")
+							Tagged
+						</span>
+					}
+					if p.GoalID != "" {
+						<span class="chip">
+							@icons.PiggyBank("12")
+							Saving
+						</span>
+					}
+				</div>
+			}
+		}
+	</a>
+}
+
+// CreateTripForm is a new plan's form: the trip and its destination.
+templ CreateTripForm(fd *TripFD, curs []models.Currency) {
+	@form.SheetForm("New trip", TripsURL, "Plan it", "") {
+		@tripFormBody("0", fd, curs, true)
+	}
+}
+
+// EditTrip is the plan's trip form, in a drawer.
+templ EditTrip(id string, fd *TripFD, curs []models.Currency) {
+	@components.Drawer(components.DrawerProps{Label: "Edit trip"}) {
+		@EditTripForm(id, fd, curs)
+	}
+}
+
+templ EditTripForm(id string, fd *TripFD, curs []models.Currency) {
+	@form.DrawerForm(form.DrawerFormProps{Title: "Edit trip", Method: "put", URL: TripURL(id), Submit: "Save changes"}) {
+		@tripFormBody(id, fd, curs, false)
+	}
+}
+
+templ tripSection(title, text string) {
+	<div class="grid gap-3 rounded-2xl border border-zinc-800 bg-zinc-800/20 p-4">
+		<div>
+			<p class="text-zinc-300">{ title }</p>
+			if text != "" {
+				<p class="text-sm text-zinc-500">{ text }</p>
+			}
+		</div>
+		{ children... }
+	</div>
+}
+
+templ tripCountryField(label, name, id string, data form.FDInput) {
+	@form.Field(label, name, id, icons.Globe("15"), data.Error) {
+		@form.Combobox(form.ComboboxProps{
+			Name: name, ID: id, Label: label, Placeholder: "Country",
+			Options: colCountryOptions(countries.All()), Data: data, Searchable: true,
+		})
+	}
+}
+
+templ tripNumberField(label, name, id, placeholder string, data form.FDInput, attrs templ.Attributes) {
+	@form.Field(label, name, id, nil, data.Error) {
+		@form.Control("text", name, placeholder, id, data, joinTripAttrs(templ.Attributes{"inputmode": "decimal", "autocomplete": "off"}, attrs))
+	}
+}
+
+func joinTripAttrs(a, b templ.Attributes) templ.Attributes {
+	out := templ.Attributes{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+templ tripFormBody(id string, fd *TripFD, curs []models.Currency, create bool) {
+	@form.Field("Name", "name", id, icons.Pencil("15"), fd.Errors["name"]) {
+		@form.Control("text", "name", "e.g. Rome in spring", id, fd.In("name"), templ.Attributes{"maxlength": "60"})
+	}
+	<div class="grid grid-cols-2 gap-3">
+		@form.Field("From", "starts_on", id, icons.Calendar("15"), fd.Errors["starts_on"]) {
+			@form.Control("text", "starts_on", "yyyy-mm-dd", id, fd.In("starts_on"), templ.Attributes{
+				"autocomplete": "off", "x-mask": "9999-99-99", "data-datepicker": true,
+			})
+		}
+		@form.Field("To", "ends_on", id, icons.Calendar("15"), fd.Errors["ends_on"]) {
+			@form.Control("text", "ends_on", "yyyy-mm-dd", id, fd.In("ends_on"), templ.Attributes{
+				"autocomplete": "off", "x-mask": "9999-99-99", "data-datepicker": true,
+			})
+		}
+	</div>
+	@tripSection("Leaving from", "") {
+		<div class="grid grid-cols-2 gap-3">
+			@form.Field("City", "origin_city", id, icons.MapPin("15"), fd.Errors["origin_city"]) {
+				@form.Control("text", "origin_city", "e.g. Cairo", id, fd.In("origin_city"), templ.Attributes{"maxlength": "80"})
+			}
+			@tripCountryField("Country", "origin_country", id, fd.In("origin_country"))
+		</div>
+	}
+	if create {
+		@tripSection("Going to", "Add more stops once it's planned.") {
+			<div class="grid grid-cols-2 gap-3">
+				@form.Field("City", "city", id, icons.MapPin("15"), fd.Errors["city"]) {
+					@form.Control("text", "city", "e.g. Rome", id, fd.In("city"), templ.Attributes{"maxlength": "80"})
+				}
+				@tripCountryField("Country", "country", id, fd.In("country"))
+			</div>
+			@form.Field("Getting there by", "by", id, nil, fd.Errors["by"]) {
+				@form.Combobox(form.ComboboxProps{Name: "by", ID: id, Label: "Getting there by", Options: tripModeOptions(false), Data: fd.In("by")})
+			}
+		}
+	}
+	@form.Field("Coming back by", "return_by", id, nil, fd.Errors["return_by"]) {
+		@form.Combobox(form.ComboboxProps{Name: "return_by", ID: id, Label: "Coming back by", Options: tripModeOptions(true), Data: fd.In("return_by")})
+	}
+	@tripSection("Who's going", "") {
+		<div class="grid grid-cols-3 gap-3">
+			@tripNumberField("Adults", "adults", id, "2", fd.In("adults"), templ.Attributes{"inputmode": "numeric"})
+			@tripNumberField("Children", "children", id, "0", fd.In("children"), templ.Attributes{"inputmode": "numeric"})
+			@tripNumberField("Rooms", "rooms", id, "1", fd.In("rooms"), templ.Attributes{"inputmode": "numeric"})
+		</div>
+		@form.SegmentedRadio("Style", "style", id, tripStyleOptions(), fd.In("style"), nil)
+		@tripCountryField("Passport", "nationality", id, fd.In("nationality"))
+		<p class="-mt-1 text-sm text-zinc-500">For the visa; the country you leave from when empty.</p>
+	}
+	<details class="group rounded-2xl border border-zinc-800 bg-zinc-800/20 p-4" open?={ fd.Values.Get("by") == "car" || fd.Values.Get("return_by") == "car" || fd.Values.Get("car_model") != "" }>
+		<summary class="flex items-center gap-2 cursor-pointer list-none text-zinc-300">
+			@icons.Car("16")
+			Driving
+			<span class="text-sm text-zinc-500">· for a road trip</span>
+			@icons.ChevronDown("16", &templ.Attributes{"class": "ml-auto -rotate-90 group-open:rotate-0 transition-transform"})
+		</summary>
+		<div class="grid gap-3 mt-3">
+			<div class="grid grid-cols-2 gap-3">
+				@form.Field("Fuel", "fuel", id, nil, fd.Errors["fuel"]) {
+					@form.Combobox(form.ComboboxProps{Name: "fuel", ID: id, Label: "Fuel", Options: tripFuelOptions(), Data: fd.In("fuel")})
+				}
+				@tripNumberField("Per 100 km", "per100", id, "usual", fd.In("per100"), nil)
+			</div>
+			<p class="-mt-1 text-sm text-zinc-500">Liters (kWh when electric). Empty: the fuel's usual, or what the AI finds for the car.</p>
+			@form.Field("Car", "car_model", id, nil, fd.Errors["car_model"]) {
+				@form.Control("text", "car_model", "e.g. Toyota Corolla 2019", id, fd.In("car_model"), templ.Attributes{"maxlength": "80"})
+			}
+			@form.Toggle("Renting it", "rental", id, icons.Key("18"), fd.In("rental"), nil)
+		</div>
+	</details>
+	<div class="grid grid-cols-[1fr_8rem] gap-3">
+		@form.Field("Plan in", "currency_id", id, nil, fd.Errors["currency_id"]) {
+			@form.Combobox(form.ComboboxProps{Name: "currency_id", ID: id, Label: "Currency", Options: form.CurrencyComboOptions(curs), Data: fd.In("currency_id"), Searchable: true})
+		}
+		@tripNumberField("Extra %", "contingency", id, "10", fd.In("contingency"), nil)
+	</div>
+	if !create {
+		@form.Field("Note", "note", id, icons.StickyNote("15"), fd.Errors["note"]) {
+			@form.Textarea("note", "Anything to remember about it?", id, fd.In("note"), nil)
+			@form.MarkdownHint()
+		}
+	}
+	if msg := fd.Errors["form"]; msg != "" {
+		<p role="alert" class="rounded-xl bg-red-400/10 px-4 py-3 text-sm text-red-300">{ msg }</p>
+	}
+}
+
+// TripPage is a plan's page.
+templ TripPage(claims *jwt.AccessClaims, balances []models.Balance, d *TripData) {
+	@layouts.Main(claims, d.Plan.Name, balances) {
+		@components.Container() {
+			@toolCrumbs("trips", true)
+			@TripBody(d)
+		}
+	}
+}
+
+// TripBody is a plan's page's body, answered again on a change of its trip
+// or stops.
+templ TripBody(d *TripData) {
+	{{ p := d.Plan }}
+	<div id={ TripBodyID } class="grid gap-6 pb-10">
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div class="min-w-0">
+				<h1 class="text-2xl font-bold truncate font-(family-name:--font-biorhyme-expanded)">{ p.Name }</h1>
+				<p class="text-sm text-zinc-400">{ tripDates(p) } · { fmt.Sprint(p.Nights()) } { plural(p.Nights(), "night", "nights") } · { tripTravelers(&p.TripDetails) } · { p.Style.Info().Label }</p>
+			</div>
+			<div class="flex shrink-0 items-center gap-1.5">
+				<button type="button" class="chip cursor-pointer hover:bg-zinc-800" hx-get={ tripPath(p.ID, "/edit") } hx-target={ "#" + components.DrawerSlot } hx-swap="innerHTML">
+					@icons.Pencil("13")
+					Edit
+				</button>
+				<button type="button" class="chip cursor-pointer hover:bg-zinc-800" hx-post={ tripPath(p.ID, "/duplicate") } title="Copy it to try another way of going">
+					@icons.Copy("13")
+					Duplicate
+				</button>
+				<button type="button" class="chip cursor-pointer text-red-300 hover:bg-red-400/10" hx-delete={ TripURL(p.ID) } hx-confirm={ fmt.Sprintf("Delete the plan %q? Its tag and goal stay.", p.Name) }>
+					@icons.Trash("13")
+					Delete
+				</button>
+			</div>
+		</div>
+		if d.Notice != "" {
+			<p role="status" class="rounded-xl bg-amber-400/10 px-4 py-3 text-sm text-amber-200">{ d.Notice }</p>
+		}
+		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start">
+			<div class="grid gap-4 min-w-0">
+				@tripRouteCard(d)
+				for _, s := range p.Stops {
+					@TripGroup(d, s.ID)
+				}
+				@TripGroup(d, "")
+				@tripEstimateInfo(p)
+				if p.Note != "" {
+					@components.GlassCard("p-5") {
+						<div class="md-note">
+							@markdown.HTML(p.Note)
+						</div>
+					}
+				}
+			</div>
+			@tripSummary(d, false)
+		</div>
+	</div>
+}
+
+templ tripRouteCard(d *TripData) {
+	{{ p := d.Plan }}
+	@components.GlassCard("grid gap-4 p-5", "bg-teal-400/10", "bg-sky-400/10") {
+		<div class="flex items-center justify-between gap-3">
+			<h2 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-teal-300">
+				@icons.MapPin("14")
+				Route
+			</h2>
+			if len(p.Stops) < models.MaxTripStops {
+				<button type="button" class="chip cursor-pointer hover:bg-zinc-800" hx-get={ tripPath(p.ID, "/stops/new") } hx-target={ "#" + components.DrawerSlot } hx-swap="innerHTML">
+					@icons.Plus("13")
+					Add a stop
+				</button>
+			}
+		</div>
+		<ol class="grid gap-2">
+			<li class="flex items-center gap-2 text-sm">
+				<span class="grid place-items-center w-6 h-6 rounded-full bg-zinc-800 text-zinc-300">
+					@icons.Home("12")
+				</span>
+				<span class="font-medium">{ tripOrigin(p) }</span>
+				<span class="text-zinc-500">{ countryName(p.OriginCountry) }</span>
+			</li>
+			for i, s := range p.Stops {
+				<li class="flex flex-wrap items-center gap-2 text-sm">
+					<span class="grid place-items-center w-6 h-6 rounded-full bg-teal-400/15 text-teal-300" title={ s.By.Label() }>
+						@tripModeIcon(s.By, "12")
+					</span>
+					<span class="font-medium">{ tripStopName(&s) }</span>
+					<span class="text-zinc-500">{ countryName(s.Country) } · { fmt.Sprint(s.Nights) } { plural(s.Nights, "night", "nights") }</span>
+					if s.By == models.TripCar && s.Km > 0 {
+						<span class="chip">{ fmt.Sprintf("%.0f km", s.Km) }</span>
+					}
+					<span class="ml-auto flex items-center gap-1">
+						if i > 0 {
+							<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-zinc-800 hover:text-white" aria-label="Move earlier" hx-post={ tripPath(p.ID, "/stops/"+s.ID+"/move?dir=up") }>
+								@icons.ArrowUp("14")
+							</button>
+						}
+						if i < len(p.Stops)-1 {
+							<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-zinc-800 hover:text-white" aria-label="Move later" hx-post={ tripPath(p.ID, "/stops/"+s.ID+"/move?dir=down") }>
+								@icons.ArrowDown("14")
+							</button>
+						}
+						<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-zinc-800 hover:text-white" aria-label={ "Edit " + tripStopName(&s) } hx-get={ tripPath(p.ID, "/stops/"+s.ID+"/edit") } hx-target={ "#" + components.DrawerSlot } hx-swap="innerHTML">
+							@icons.Pencil("14")
+						</button>
+						<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-red-400/10 hover:text-red-300" aria-label={ "Delete " + tripStopName(&s) } hx-delete={ tripPath(p.ID, "/stops/"+s.ID) } hx-confirm={ fmt.Sprintf("Delete the stop %s and its costs?", tripStopName(&s)) }>
+							@icons.Trash("14")
+						</button>
+					</span>
+				</li>
+			}
+			if p.ReturnBy != models.TripNoReturn && len(p.Stops) > 0 {
+				<li class="flex items-center gap-2 text-sm">
+					<span class="grid place-items-center w-6 h-6 rounded-full bg-zinc-800 text-zinc-300" title={ p.ReturnBy.Label() }>
+						@tripModeIcon(p.ReturnBy, "12")
+					</span>
+					<span class="font-medium">Back to { tripOrigin(p) }</span>
+					if p.ReturnBy == models.TripCar && p.ReturnKm > 0 {
+						<span class="chip">{ fmt.Sprintf("%.0f km", p.ReturnKm) }</span>
+					}
+				</li>
+			}
+		</ol>
+		if n := p.UnplacedNights(); n != 0 && len(p.Stops) > 0 {
+			<p class="flex items-center gap-1.5 text-sm text-amber-200">
+				@icons.Warning("14")
+				if n > 0 {
+					{ fmt.Sprint(n) } { plural(n, "night isn't", "nights aren't") } at any stop: their lodging and daily costs are missing.
+				} else {
+					The stops have { fmt.Sprint(-n) } { plural(-n, "night", "nights") } more than the trip.
+				}
+			</p>
+		}
+		if p.Drives() {
+			<p class="text-sm text-zinc-400">
+				Driving { fmt.Sprintf("%.0f km", p.DrivenKm()) } · { tripNum(p.Vehicle.Consumption()) }
+				if p.Vehicle.Electric() {
+					kWh
+				} else {
+					L
+				}
+				per 100 km
+			</p>
+		}
+	}
+}
+
+// TripGroup is a stop's lines ("" the whole trip's) with their subtotal.
+templ TripGroup(d *TripData, stopID string) {
+	{{ p := d.Plan }}
+	{{ s := p.Stop(stopID) }}
+	{{ lines := p.StopLines(stopID) }}
+	<section id={ TripGroupID(stopID) } class="grid gap-3 rounded-3xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-5">
+		<div class="flex items-center justify-between gap-3">
+			<div class="min-w-0">
+				if s != nil {
+					<h3 class="font-semibold truncate">{ tripStopName(s) }</h3>
+					<p class="text-xs text-zinc-500">{ fmt.Sprint(s.Nights) } { plural(s.Nights, "night", "nights") } · { countryName(s.Country) }</p>
+				} else {
+					<h3 class="font-semibold">Whole trip</h3>
+					<p class="text-xs text-zinc-500">The way back, fuel, visa, insurance, anything not of a stop</p>
+				}
+			</div>
+			<p class="sensitive shrink-0 font-semibold tabular-nums">{ d.Totals.Currency.Format(d.Totals.Stops[stopID]) }</p>
+		</div>
+		if len(lines) > 0 {
+			<ul class="grid divide-y divide-zinc-800/70">
+				for _, l := range lines {
+					@tripLineRow(d, l)
+				}
+			</ul>
+		}
+		<button type="button" class="justify-self-start chip cursor-pointer hover:bg-zinc-800" hx-get={ tripPath(p.ID, "/lines/new?stop="+stopID) } hx-target={ "#" + components.DrawerSlot } hx-swap="innerHTML">
+			@icons.Plus("13")
+			Add a cost
+		</button>
+	</section>
+}
+
+// tripLink is a page to check a line's real price on.
+type tripLink struct{ Title, URL string }
+
+const tripDay = "2006-01-02"
+
+// tripLineLink is where to check the line's price: flights on Google
+// Flights (the round trip when there and back), tickets on Rome2Rio,
+// lodging on Booking.com; false for the rest.
+func tripLineLink(p *models.TripPlan, l *models.TripLine) (tripLink, bool) {
+	origin := tripOrigin(p)
+	// The leg: reaching the line's stop, or the way back.
+	from, to, day := origin, "", p.EndsOn
+	if s := p.Stop(l.StopID); s != nil {
+		to = tripStopName(s)
+		day, _ = p.StopDays(s.ID)
+		for i := range p.Stops {
+			if p.Stops[i].ID == s.ID {
+				if i > 0 {
+					from = tripStopName(&p.Stops[i-1])
+				}
+				break
+			}
+		}
+	} else if n := len(p.Stops); n > 0 {
+		from, to = tripStopName(&p.Stops[n-1]), origin
+	}
+	switch l.Kind {
+	case models.TripFlights:
+		if to == "" {
+			return tripLink{}, false
+		}
+		q := fmt.Sprintf("Flights from %s to %s on %s one way", from, to, day.Format(tripDay))
+		if p.RoundTrip() {
+			q = fmt.Sprintf("Flights from %s to %s on %s through %s", origin, tripStopName(&p.Stops[0]), p.StartsOn.Format(tripDay), p.EndsOn.Format(tripDay))
+		}
+		if n := p.Travelers(); n > 1 {
+			q += fmt.Sprintf(" for %d passengers", n)
+		}
+		return tripLink{"Google Flights", "https://www.google.com/travel/flights?q=" + url.QueryEscape(q)}, true
+	case models.TripTickets:
+		if to == "" {
+			return tripLink{}, false
+		}
+		return tripLink{"Rome2Rio", "https://www.rome2rio.com/map/" + url.PathEscape(from) + "/" + url.PathEscape(to)}, true
+	case models.TripLodging:
+		s := p.Stop(l.StopID)
+		if s == nil {
+			return tripLink{}, false
+		}
+		in, out := p.StopDays(s.ID)
+		v := url.Values{}
+		v.Set("ss", tripStopName(s)+", "+countryName(s.Country))
+		v.Set("checkin", in.Format(tripDay))
+		v.Set("checkout", out.Format(tripDay))
+		v.Set("group_adults", strconv.Itoa(p.Adults))
+		v.Set("group_children", strconv.Itoa(p.Children))
+		v.Set("no_rooms", strconv.Itoa(p.Rooms))
+		return tripLink{"Booking.com", "https://www.booking.com/searchresults.html?" + v.Encode()}, true
+	}
+	return tripLink{}, false
+}
+
+// tripQty tells the line's quantity: "× 6 (2 people × 3 days)".
+func tripQty(p *models.TripPlan, l *models.TripLine) string {
+	q := p.Qty(l)
+	s := "× " + strconv.FormatFloat(q, 'f', -1, 64)
+	if l.Qty != nil {
+		return s + " (set)"
+	}
+	return s
+}
+
+// tripLineLabel is the line's source's label, telling an AI line that
+// couldn't search the web.
+func tripLineLabel(l *models.TripLine) string {
+	if l.Source == models.TripByAI && l.Basis == models.TripBasisAINoSearch {
+		return "AI, no web search"
+	}
+	return tripSourceLabel(l.Source)
+}
+
+func tripSourceLabel(src models.TripSource) string {
+	switch src {
+	case models.TripByAI:
+		return "AI"
+	case models.TripByPrices:
+		return "Your spending"
+	}
+	return "Yours"
+}
+
+templ tripLineRow(d *TripData, l *models.TripLine) {
+	{{ p := d.Plan }}
+	<li class="flex items-start gap-3 py-2.5">
+		<span class="grid place-items-center shrink-0 w-8 h-8 mt-0.5 rounded-lg bg-zinc-800 text-zinc-300">
+			@tripBucketIcon(l.Kind.Info().Bucket, "15")
+		</span>
+		<div class="flex-1 min-w-0">
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+				<p class="font-medium truncate">{ l.Name() }</p>
+				@tripSourcePill(d.Plan, l)
+			</div>
+			<p class="sensitive text-xs text-zinc-500 tabular-nums">
+				{ l.Currency.Format(l.Amount) } { l.Unit.Label() } { tripQty(p, l) }
+			</p>
+			if link, ok := tripLineLink(p, l); ok {
+				<a href={ templ.SafeURL(link.URL) } target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs text-(--accent) hover:underline">
+					@icons.ExternalLink("11")
+					Check the price on { link.Title }
+				</a>
+			}
+			if l.Suggested > 0 {
+				<p class="text-xs text-zinc-500">
+					<span class="sensitive">{ tripSourceLabel(l.SuggestedBy) } said { l.SuggestedCurrency } { tripNum(l.Suggested) }</span>
+					·
+					<button type="button" class="text-(--accent) cursor-pointer hover:underline" hx-post={ tripPath(p.ID, "/lines/"+l.ID+"/reset") } hx-target={ "#" + TripGroupID(l.StopID) } hx-swap="outerHTML">Use it</button>
+				</p>
+			}
+		</div>
+		<div class="flex shrink-0 items-center gap-1">
+			<span class="sensitive mr-1 text-sm font-semibold tabular-nums">{ d.Totals.Currency.Format(d.Totals.Lines[l.ID]) }</span>
+			<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-zinc-800 hover:text-white" aria-label={ "Edit " + l.Name() } hx-get={ tripPath(p.ID, "/lines/"+l.ID+"/edit") } hx-target={ "#" + components.DrawerSlot } hx-swap="innerHTML">
+				@icons.Pencil("14")
+			</button>
+			<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-red-400/10 hover:text-red-300" aria-label={ "Delete " + l.Name() } hx-delete={ tripPath(p.ID, "/lines/"+l.ID) } hx-target={ "#" + TripGroupID(l.StopID) } hx-swap="outerHTML">
+				@icons.Trash("14")
+			</button>
+		</div>
+	</li>
+}
+
+// tripSourcePill tells where the line's amount comes from; an estimate's
+// pill opens how it was worked out, on hover or focus, and on a tap.
+templ tripSourcePill(p *models.TripPlan, l *models.TripLine) {
+	{{ cls := "chip text-[0.7rem]" }}
+	switch l.Source {
+		case models.TripByAI:
+			{{ cls += " bg-violet-400/10 text-violet-300" }}
+		case models.TripByPrices:
+			{{ cls += " bg-sky-400/10 text-sky-300" }}
+	}
+	if !l.Estimated() {
+		<span class={ cls }>{ tripSourceLabel(l.Source) }</span>
+	} else {
+		<div
+			x-data="infoTip"
+			@mouseenter="show()"
+			@mouseleave="hide()"
+			@focusin="show()"
+			@focusout="hide()"
+			@click.outside="close()"
+			@keydown.escape="close()"
+			@scroll.window="close()"
+			@resize.window="close()"
+		>
+			<button
+				type="button"
+				x-ref="button"
+				@click="toggle()"
+				:aria-expanded="open"
+				aria-label={ "How " + l.Name() + " was estimated" }
+				class={ cls + " cursor-pointer" }
+			>
+				if l.Source == models.TripByAI {
+					@icons.Sparkles("11")
+				}
+				{ tripLineLabel(l) }
+				@icons.Info("11")
+			</button>
+			<div
+				x-ref="panel"
+				x-show="shown"
+				x-cloak
+				class="fixed left-2 top-0 z-50 w-80 max-w-[calc(100vw-1rem)]"
+			>
+				<div class="glass-tooltip grid gap-2 text-left text-xs whitespace-normal">
+					if c := l.Calc; l.Source == models.TripByPrices && c != nil {
+						@tripPriceCalcInfo(l, c)
+					} else if l.Source == models.TripByAI && l.Basis == models.TripBasisAINoSearch {
+						<p class="text-amber-200">The AI couldn't search the web this time: it's from what the model knew, likely off.</p>
+						<p class="text-zinc-400">Ask the AI again for fresh prices, or put in the real one.</p>
+					} else if l.Source == models.TripByAI {
+						<p class="text-zinc-300">Estimated by the AI from prices it found on the web for the trip's places, days, travelers and style.</p>
+						if e := p.Estimate; e != nil {
+							<p class="text-zinc-400">Asked on { e.At.Format("2 Jan 2006") }; its notes and sources are under "About the AI estimate".</p>
+						}
+						<p class="text-zinc-500">It may be off: check the prices before booking, and change the amount if you know better.</p>
+					} else {
+						<p class="text-zinc-300">{ l.Basis }</p>
+					}
+				</div>
+			</div>
+		</div>
+	}
+}
+
+// tripPriceCalcInfo shows how a daily amount was worked out of the user's
+// spending, with the numbers.
+templ tripPriceCalcInfo(l *models.TripLine, c *models.TripPriceCalc) {
+	<p class="text-zinc-300">Your own spending, at the place's prices:</p>
+	for _, g := range c.Groups {
+		<div class="grid gap-1 rounded-lg bg-zinc-800/50 p-2">
+			<p class="flex items-baseline justify-between gap-2">
+				<span class="font-medium text-zinc-200">{ models.ColGroupLabel(g.Group) }</span>
+				<span class="sensitive tabular-nums text-zinc-300">{ l.Currency.Format(g.There()) } a day</span>
+			</p>
+			<ul class="grid gap-0.5 text-zinc-400">
+				for _, cat := range g.Categories {
+					<li class="flex justify-between gap-2"><span class="truncate">{ cat.Name }</span><span class="sensitive tabular-nums">{ colFmt(cat.Monthly, c.HomeCurrency) }/mo</span></li>
+				}
+			</ul>
+			<p class="sensitive tabular-nums text-zinc-400">
+				{ colFmt(g.Monthly, c.HomeCurrency) }/mo ÷ { fmt.Sprintf("%.1f", c.DaysPerMonth()) } = <span class="text-zinc-200">{ colFmt(g.Daily(), c.HomeCurrency) } a day</span> at home
+			</p>
+			<p class="sensitive tabular-nums text-zinc-400">
+				× { strconv.FormatFloat(g.Ratio, 'f', 2, 64) } { l.CurrencyCode } per { c.HomeCurrency }
+				if x := c.Pricier(g); x > 0 {
+					<span class="text-zinc-500">({ tripTimes(x) } home's prices; market { strconv.FormatFloat(c.Market, 'f', 2, 64) })</span>
+				}
+			</p>
+		</div>
+	}
+	<p class="sensitive tabular-nums text-zinc-300">
+		{ l.Currency.Format(c.There()) } × { tripNum(c.Factor) } ({ c.Style.Info().Label }) = <span class="font-semibold">{ l.Currency.Format(c.There() * c.Factor) }</span> a person, a day
+	</p>
+	<p class="text-zinc-500">
+		Your monthly average over the last { fmt.Sprint(c.Months) } { plural(c.Months, "month", "months") }; prices: { c.Basis }.
+		if len(c.Skipped) > 0 {
+			Left out (travel, things bought): { strings.Join(c.Skipped, ", ") }.
+		}
+		Change a category's group in the cost of living tool.
+	</p>
+}
+
+// tripTimes tells how many times pricier (or cheaper) a place is.
+func tripTimes(x float64) string {
+	if x >= 1 {
+		return strconv.FormatFloat(x, 'f', 1, 64) + "×"
+	}
+	return fmt.Sprintf("%.0f%% of", x*100)
+}
+
+templ tripEstimateInfo(p *models.TripPlan) {
+	if e := p.Estimate; e != nil && (e.Notes != "" || len(e.Sources) > 0) {
+		<details class="group rounded-2xl border border-zinc-800 bg-zinc-800/20 p-4 text-sm">
+			<summary class="flex items-center gap-2 cursor-pointer list-none text-zinc-300">
+				@icons.Sparkles("14")
+				About the AI estimate
+				<span class="text-zinc-500">· { e.At.Format("2 Jan") }</span>
+				@icons.ChevronDown("16", &templ.Attributes{"class": "ml-auto -rotate-90 group-open:rotate-0 transition-transform"})
+			</summary>
+			<div class="grid gap-2 mt-3 text-zinc-400">
+				if e.Notes != "" {
+					<p>{ e.Notes }</p>
+				}
+				if len(e.Sources) > 0 {
+					<ul class="grid gap-1">
+						for _, s := range e.Sources {
+							<li>
+								<a href={ templ.SafeURL(s.URL) } target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-(--accent) hover:underline">
+									@icons.ExternalLink("12")
+									{ s.Title }
+								</a>
+							</li>
+						}
+					</ul>
+				}
+				<p class="text-xs text-zinc-500">An estimate, it may be off: check the prices before booking.</p>
+			</div>
+		</details>
+	}
+}
+
+// TripSummaryOOB is the plan's summary, swapped out of band.
+templ TripSummaryOOB(d *TripData) {
+	@tripSummary(d, true)
+}
+
+templ tripSummary(d *TripData, oob bool) {
+	{{ p, t := d.Plan, d.Totals }}
+	<aside
+		id={ tripSummaryID }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="grid gap-4 lg:sticky lg:top-4"
+	>
+		@components.GlassCard("grid gap-4 p-5", "bg-teal-400/10", "bg-fuchsia-400/10") {
+			<div>
+				<p class="text-xs text-zinc-500">Planned</p>
+				<p class="sensitive text-3xl font-bold tabular-nums font-(family-name:--font-biorhyme-expanded)">{ t.Currency.Format(t.Total) }</p>
+				<p class="sensitive text-xs text-zinc-500 tabular-nums">
+					{ t.Currency.Format(t.Subtotal) } + { tripNum(p.Contingency) }% extra
+					if n := p.Travelers(); n > 1 {
+						· { t.Currency.Format(t.Total / float64(n)) } a person
+					}
+				</p>
+				if t.Partial {
+					<p class="mt-1 text-xs text-amber-200">Some costs' currencies have no rate to { t.Currency.String }: left out.</p>
+				}
+			</div>
+			if t.Subtotal > 0 {
+				<ul class="grid gap-2">
+					for _, b := range models.TripBuckets {
+						if v := t.Buckets[b.Bucket]; v > 0 {
+							<li class="grid gap-1">
+								<div class="flex items-center gap-2 text-sm">
+									<span class="text-zinc-400">
+										@tripBucketIcon(b.Bucket, "13")
+									</span>
+									<span class="flex-1 truncate">{ b.Label }</span>
+									<span class="sensitive tabular-nums">{ t.Currency.Format(v) }</span>
+								</div>
+								<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+									<div class="h-full rounded-full bg-(--accent)" style={ fmt.Sprintf("width: %.1f%%", pctOf(v, t.Subtotal)) }></div>
+								</div>
+							</li>
+						}
+					}
+				</ul>
+			}
+			<div class="grid gap-1.5">
+				<button
+					type="button"
+					class="btn-primary inline-flex items-center justify-center gap-2"
+					hx-post={ tripPath(p.ID, "/estimate") }
+					hx-target={ "#" + TripBodyID }
+					hx-swap="outerHTML"
+					hx-disabled-elt="this"
+				>
+					@icons.Sparkles("15")
+					<span class="[.htmx-request_&]:hidden">Estimate the costs</span>
+					<span class="hidden [.htmx-request_&]:inline">Estimating…</span>
+				</button>
+				<p class="text-xs text-zinc-500">
+					Daily costs from your own spending at the places' prices first, free.
+					if d.AIOn {
+						Then the AI: tickets, lodging, fuel, visa. { fmt.Sprint(d.AILeft) } of { fmt.Sprint(d.AILimit) } left this month. Your own amounts stay.
+					}
+				</p>
+				if d.AIOn && p.Estimate != nil {
+					<button type="button" class="justify-self-start text-xs text-(--accent) cursor-pointer hover:underline" hx-post={ tripPath(p.ID, "/estimate") } hx-vals='{"refresh": "1"}' hx-target={ "#" + TripBodyID } hx-swap="outerHTML" hx-disabled-elt="this">
+						Ask the AI again (fresh prices)
+					</button>
+				}
+			</div>
+		}
+		@tripTagCard(d)
+		@tripGoalCard(d)
+	</aside>
+}
+
+templ tripTagCard(d *TripData) {
+	{{ p, t := d.Plan, d.Totals }}
+	@components.GlassCard("grid gap-3 p-5") {
+		<h3 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+			@icons.Tag("14")
+			Tracking it
+		</h3>
+		if s := d.Tag; s != nil {
+			<a href={ templ.SafeURL("/tags?" + TagDetailsParam + "=" + s.Tag.ID) } class="flex items-center gap-2 font-medium hover:underline">
+				@categoryDot(s.Tag.Color)
+				{ s.Tag.Name }
+			</a>
+			if s.Budget > 0 {
+				@tagBudgetBar(s)
+			} else {
+				<p class="sensitive text-sm text-zinc-400">Spent { s.Currency.Format(s.Spent) }, no budget.</p>
+			}
+			if tb := s.Tag.Budget; tb == nil || s.Tag.BudgetCurrency == nil || s.Tag.BudgetCurrency.ID != p.Currency.ID || *tb != t.Total {
+				<button type="button" class="justify-self-start chip cursor-pointer hover:bg-zinc-800" hx-put={ tripPath(p.ID, "/tag/budget") } hx-target={ "#" + TripBodyID } hx-swap="outerHTML">
+					<span class="sensitive">Set its budget to { t.Currency.Format(t.Total) }</span>
+				</button>
+			}
+			if a := d.VsActual; a != nil && a.Spent > 0 {
+				@tripVsActual(a, t.Currency)
+			}
+			<button type="button" class="justify-self-start text-xs text-zinc-500 cursor-pointer hover:text-zinc-300" hx-put={ tripPath(p.ID, "/tag") } hx-vals='{"tag_id": ""}' hx-target={ "#" + TripBodyID } hx-swap="outerHTML">Unlink the tag</button>
+		} else {
+			<p class="text-sm text-zinc-400">Make it a tag: its days, auto tagging what you spend in them, budgeted at the plan's total.</p>
+			<button type="button" class="btn-primary inline-flex items-center justify-center gap-2" hx-post={ tripPath(p.ID, "/tag") } hx-target={ "#" + TripBodyID } hx-swap="outerHTML" hx-disabled-elt="this">
+				@icons.Tag("15")
+				<span class="sensitive">Make a tag of { t.Currency.Format(t.Total) }</span>
+			</button>
+			if len(d.Tags) > 0 {
+				<form hx-put={ tripPath(p.ID, "/tag") } hx-target={ "#" + TripBodyID } hx-swap="outerHTML">
+					@form.Combobox(form.ComboboxProps{
+						Name: "tag_id", ID: "trip-tag", Label: "Link a tag", Placeholder: "Or link a tag you have", Options: tripTagOptions(d.Tags),
+						Searchable: true, Data: form.FDInput{}, InputAttrs: templ.Attributes{"hx-put": tripPath(p.ID, "/tag"), "hx-trigger": "change", "hx-target": "#" + TripBodyID, "hx-swap": "outerHTML"},
+					})
+				</form>
+			}
+		}
+	}
+}
+
+templ tripVsActual(a *models.TripVsActual, cur models.Currency) {
+	<div class="grid gap-2 pt-1">
+		<p class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Planned against spent</p>
+		<ul class="grid gap-2">
+			for _, r := range a.Rows {
+				<li class="grid gap-1">
+					<div class="flex items-center gap-2 text-sm">
+						<span class="flex-1 truncate">{ r.Bucket.Label() }</span>
+						<span class={ "sensitive tabular-nums", templ.KV("text-red-300", r.Over()) }>{ cur.Format(r.Spent) }</span>
+						<span class="sensitive text-xs text-zinc-500 tabular-nums">/ { cur.Format(r.Planned) }</span>
+					</div>
+					<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+						<div
+							class={ "h-full rounded-full", templ.KV("bg-red-400", r.Over()), templ.KV("bg-(--accent)", !r.Over()) }
+							style={ fmt.Sprintf("width: %.1f%%", tripBar(r.Spent, r.Planned)) }
+						></div>
+					</div>
+				</li>
+			}
+		</ul>
+		if a.Partial {
+			<p class="text-xs text-amber-200">Some spending has no rate to { cur.String }: left out.</p>
+		}
+		<p class="text-xs text-zinc-500">The tag's spending by category, matched to the plan's costs by their categories.</p>
+	</div>
+}
+
+// tripBar is a bar's width: spent over planned, full when nothing was
+// planned.
+func tripBar(spent, planned float64) float64 {
+	if planned <= 0 {
+		if spent > 0 {
+			return 100
+		}
+		return 0
+	}
+	return min(spent/planned, 1) * 100
+}
+
+templ tripGoalCard(d *TripData) {
+	{{ p, t := d.Plan, d.Totals }}
+	if gl := d.Goal; gl != nil {
+		@components.GlassCard("grid gap-3 p-5") {
+			<h3 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+				@icons.PiggyBank("14")
+				Saving for it
+			</h3>
+			<a href={ templ.SafeURL("/goals/" + gl.ID) } class="font-medium hover:underline">{ gl.Name }</a>
+			<div class="h-2 rounded-full bg-zinc-800 overflow-hidden">
+				<div class="h-full rounded-full bg-(--accent)" style={ fmt.Sprintf("width: %.1f%%", min(gl.ProgressPercentage(), 100)) }></div>
+			</div>
+			<p class="sensitive text-xs text-zinc-500 tabular-nums">{ gl.Currency.Format(gl.Progress()) } of { gl.Currency.Format(gl.Price) }</p>
+		}
+	} else if p.StartsOn.After(d.Today) && t.Total > 0 {
+		{{ months := p.GoalMonths(d.MonthStart, d.Today) }}
+		@components.GlassCard("grid gap-3 p-5") {
+			<h3 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+				@icons.PiggyBank("14")
+				Saving for it
+			</h3>
+			<p class="sensitive text-sm text-zinc-400">
+				About { t.Currency.Format(t.Total / float64(months)) } a month for { fmt.Sprint(months) } { plural(months, "month", "months") }, by the first day.
+			</p>
+			<button type="button" class="btn-ghost inline-flex items-center justify-center gap-2" hx-post={ tripPath(p.ID, "/goal") } hx-target={ "#" + TripBodyID } hx-swap="outerHTML" hx-disabled-elt="this">
+				@icons.PiggyBank("15")
+				Make a goal
+			</button>
+		}
+	}
+}
+
+// TripStopDrawer is a stop's form (sid "" a new one), in a drawer.
+templ TripStopDrawer(p *models.TripPlan, sid string, fd *TripFD) {
+	@components.Drawer(components.DrawerProps{Label: "Stop"}) {
+		@TripStopForm(p, sid, fd)
+	}
+}
+
+templ TripStopForm(p *models.TripPlan, sid string, fd *TripFD) {
+	{{ title, method, url, submit := "New stop", "post", tripPath(p.ID, "/stops"), "Add stop" }}
+	if sid != "" {
+		{{ title, method, url, submit = "Edit stop", "put", tripPath(p.ID, "/stops/"+sid), "Save changes" }}
+	}
+	{{ s := p.Stop(sid) }}
+	@form.DrawerForm(form.DrawerFormProps{Title: title, Method: method, URL: url, Submit: submit}) {
+		<div class="grid grid-cols-2 gap-3">
+			@form.Field("City", "city", "stop", icons.MapPin("15"), fd.Errors["city"]) {
+				@form.Control("text", "city", "e.g. Florence", "stop", fd.In("city"), templ.Attributes{"maxlength": "80"})
+			}
+			@tripCountryField("Country", "country", "stop", fd.In("country"))
+		</div>
+		<div class="grid grid-cols-2 gap-3">
+			@tripNumberField("Nights", "nights", "stop", "3", fd.In("nights"), templ.Attributes{"inputmode": "numeric"})
+			@form.Field("Getting there by", "by", "stop", nil, fd.Errors["by"]) {
+				@form.Combobox(form.ComboboxProps{Name: "by", ID: "stop", Label: "Getting there by", Options: tripModeOptions(false), Data: fd.In("by")})
+			}
+		</div>
+		{{ placeholder := "the AI's" }}
+		if s != nil && s.Km > 0 && s.KmBy != models.TripByUser {
+			{{ placeholder = fmt.Sprintf("%.0f (AI)", s.Km) }}
+		}
+		@tripNumberField("Distance (km)", "km", "stop", placeholder, fd.In("km"), nil)
+		<p class="-mt-1 text-sm text-zinc-500">For a driven leg's fuel; empty, the AI estimates it.</p>
+		if msg := fd.Errors["form"]; msg != "" {
+			<p role="alert" class="rounded-xl bg-red-400/10 px-4 py-3 text-sm text-red-300">{ msg }</p>
+		}
+	}
+}
+
+// TripLineDrawer is a line's form (lid "" a new one), in a drawer.
+templ TripLineDrawer(p *models.TripPlan, lid string, fd *TripFD, curs []models.Currency, cats []models.Category) {
+	@components.Drawer(components.DrawerProps{Label: "Cost"}) {
+		@TripLineForm(p, lid, fd, curs, cats)
+	}
+}
+
+templ TripLineForm(p *models.TripPlan, lid string, fd *TripFD, curs []models.Currency, cats []models.Category) {
+	{{ title, method, url, submit := "New cost", "post", tripPath(p.ID, "/lines"), "Add cost" }}
+	if lid != "" {
+		{{ title, method, url, submit = "Edit cost", "put", tripPath(p.ID, "/lines/"+lid), "Save changes" }}
+	}
+	{{ l := p.Line(lid) }}
+	@form.DrawerForm(form.DrawerFormProps{Title: title, Method: method, URL: url, Submit: submit}) {
+		if l != nil && l.Estimated() {
+			<p class="rounded-xl bg-sky-400/10 px-4 py-3 text-sm text-sky-200">
+				{ tripSourceLabel(l.Source) }: { l.Basis }. Change it and it's yours, the estimate kept beside it.
+			</p>
+		}
+		<div class="grid grid-cols-2 gap-3">
+			@form.Field("What", "kind", "line", nil, fd.Errors["kind"]) {
+				@form.Combobox(form.ComboboxProps{Name: "kind", ID: "line", Label: "What", Options: tripKindOptions(), Data: fd.In("kind"), Searchable: true})
+			}
+			@form.Field("For", "stop_id", "line", nil, fd.Errors["stop_id"]) {
+				@form.Combobox(form.ComboboxProps{Name: "stop_id", ID: "line", Label: "For", Options: tripStopOptions(p), Data: fd.In("stop_id")})
+			}
+		</div>
+		@form.Field("Name", "label", "line", icons.Pencil("15"), fd.Errors["label"]) {
+			@form.Control("text", "label", "Optional, e.g. Vatican museums", "line", fd.In("label"), templ.Attributes{"maxlength": "60"})
+		}
+		@form.AmountInputsWithCurrency(&form.AmountFD{Amount: fd.In("amount"), CurrencyID: fd.In("currency_id")}, "line", curs, &p.Currency)
+		<div class="grid grid-cols-2 gap-3">
+			@form.Field("Per", "unit", "line", nil, fd.Errors["unit"]) {
+				@form.Combobox(form.ComboboxProps{Name: "unit", ID: "line", Label: "Per", Options: tripUnitOptions(), Data: fd.In("unit")})
+			}
+			{{ qty := "auto" }}
+			if l != nil {
+				{{ cp := *l }}
+				{{ cp.Qty = nil }}
+				{{ qty = tripNum(p.Qty(&cp)) + " (auto)" }}
+			}
+			@tripNumberField("Times", "qty", "line", qty, fd.In("qty"), nil)
+		</div>
+		<p class="-mt-1 text-sm text-zinc-500">Empty times are worked out of the trip: its nights, days and travelers.</p>
+		@form.Field("Category", "category_id", "line", nil, fd.Errors["category_id"]) {
+			@form.Combobox(form.ComboboxProps{
+				Name: "category_id", ID: "line", Label: "Category", Placeholder: "By what it is", Options: tripCategoryOptions(cats),
+				Data: fd.In("category_id"), Nullable: true, NullLabel: "By what it is", Searchable: true,
+			})
+		}
+		<p class="-mt-1 text-sm text-zinc-500">Where its spending goes, to put the plan against what the trip's tag spent.</p>
+		if msg := fd.Errors["form"]; msg != "" {
+			<p role="alert" class="rounded-xl bg-red-400/10 px-4 py-3 text-sm text-red-300">{ msg }</p>
+		}
+	}
+}

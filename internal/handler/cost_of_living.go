@@ -23,7 +23,7 @@ import (
 	"go.uber.org/zap"
 )
 
-const colEstimateTimeout = 90 * time.Second
+const colEstimateTimeout = 150 * time.Second
 
 // SetCostOfLiving sets the cost of living data's job (status on the admin
 // page).
@@ -387,17 +387,15 @@ func (h Handler) fillColResult(d *views.ColData) {
 func countryRatios(d *views.ColData) (*models.ColRatios, int, string) {
 	data := costofliving.Current()
 	now := time.Now().Year()
-	home, homeYear, err := data.Prices(d.Home.ISO3, now)
-	if err != nil {
+	if _, _, err := data.Prices(d.Home.ISO3, now); err != nil {
 		return nil, 0, "There's no price data for " + d.Home.Name + " yet."
 	}
-	target, targetYear, err := data.Prices(d.Target.ISO3, now)
-	if err != nil {
+	if _, _, err := data.Prices(d.Target.ISO3, now); err != nil {
 		return nil, 0, "There's no price data for " + d.Target.Name + " yet."
 	}
-	r := home.Ratios(target)
-	if r == nil {
+	r, year, err := data.Ratios(d.Home.ISO3, d.Target.ISO3, now)
+	if err != nil {
 		return nil, 0, "There's no price data for these countries yet."
 	}
-	return r, min(homeYear, targetYear), ""
+	return r, year, ""
 }
