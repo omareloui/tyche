@@ -671,7 +671,7 @@ func (h Handler) mapCounterpartyToFD(cp *models.Counterparty, err *errs.Validati
 	}
 	return &views.CounterpartyFD{
 		Name:              form.FDInput{Value: cp.Name, Error: err.Errors.MsgFor("Name")},
-		Aliases:           form.FDInput{Value: strings.Join(cp.Aliases, ", "), Error: err.Errors.MsgFor("Aliases")},
+		Aliases:           form.FDInput{Value: form.JoinTagsList(cp.Aliases), Error: err.Errors.MsgFor("Aliases")},
 		Icon:              form.FDInput{Value: cp.Icon, Error: err.Errors.MsgFor("Icon")},
 		IsMerchant:        form.FDInput{Value: formatBooleanIfNonZero(cp.IsMerchant), Error: err.Errors.MsgFor("IsMerchant")},
 		DefaultCategoryID: form.FDInput{Value: defaultCategoryID, Error: err.Errors.MsgFor("DefaultCategoryID")},
@@ -712,7 +712,7 @@ func (h Handler) mapFDToCounterparty(r *http.Request) (*models.Counterparty, err
 	}
 	return &models.Counterparty{
 		Name:            r.FormValue("name"),
-		Aliases:         parseAliases(r.FormValue("aliases")),
+		Aliases:         parseAliasList(r.FormValue("aliases")),
 		Icon:            r.FormValue("icon"),
 		IsMerchant:      parseBoolean(r.FormValue("is_merchant")),
 		DefaultCategory: defaultCategory,
@@ -835,9 +835,19 @@ func validateCounterpartyIcon(cp *models.Counterparty) *errs.ValidationError {
 // parseAliases splits a comma separated list (aliases, labels), dropping blanks and
 // case-insensitive duplicates.
 func parseAliases(s string) []string {
+	return dedupAliases(strings.Split(s, ","))
+}
+
+// parseAliasList reads a form.TagsInputList's aliases (commas kept in them),
+// dropping blanks and duplicates (any case).
+func parseAliasList(s string) []string {
+	return dedupAliases(form.ParseTagsList(s))
+}
+
+func dedupAliases(list []string) []string {
 	aliases := []string{}
 	seen := map[string]bool{}
-	for a := range strings.SplitSeq(s, ",") {
+	for _, a := range list {
 		a = strings.TrimSpace(a)
 		key := strings.ToLower(a)
 		if a == "" || seen[key] {

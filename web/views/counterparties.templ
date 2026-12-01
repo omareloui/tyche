@@ -207,7 +207,7 @@ templ counterpartyFormBody(id string, isNew bool, fd *CounterpartyFD, cats []mod
 		@form.Control("text", "name", "e.g. Uber", id, fd.Name, nil)
 	}
 	@form.Field("SMS aliases", "aliases", id, icons.Message("15"), fd.Aliases.Error) {
-		@form.TagsInput("aliases", "Names as in bank SMS, e.g. UBER *TRIP", id, fd.Aliases)
+		@form.TagsInputList("aliases", "Names as in bank SMS, e.g. UBER *TRIP", id, fd.Aliases)
 	}
 	@form.Field("Labels", "labels", id, icons.Tag("15"), fd.Labels.Error) {
 		@form.TagsInputSuggest("labels", "e.g. Restaurant, Online store", id, fd.Labels, counterpartyLabelSuggestions(fd.LabelsInUse))

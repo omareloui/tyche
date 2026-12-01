@@ -178,7 +178,7 @@ func (h Handler) itemCategories(r *http.Request) ([]models.ItemCategory, error) 
 func itemToFD(it *models.Item) *views.ItemFD {
 	fd := &views.ItemFD{
 		Name:    form.FDInput{Value: it.Name},
-		Aliases: form.FDInput{Value: strings.Join(it.Aliases, ",")},
+		Aliases: form.FDInput{Value: form.JoinTagsList(it.Aliases)},
 	}
 	if it.Category != nil {
 		fd.CategoryID.Value = it.Category.ID
@@ -214,7 +214,7 @@ func (h Handler) EditItem(w http.ResponseWriter, r *http.Request) (templ.Compone
 	it := &models.Item{
 		ID:      cur.Item.ID,
 		Name:    r.FormValue("name"),
-		Aliases: parseAliases(r.FormValue("aliases")),
+		Aliases: parseAliasList(r.FormValue("aliases")),
 	}
 	fd := &views.ItemFD{
 		Name:       form.FDInput{Value: r.FormValue("name")},

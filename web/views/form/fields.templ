@@ -241,14 +241,22 @@ templ TagsInput(name, placeholder, id string, data FDInput) {
 	@TagsInputSuggest(name, placeholder, id, data, nil)
 }
 
+// TagsInputList is a TagsInput whose entries may hold commas (aliases): its
+// value is a JSON array of strings (ParseTagsList reads it back, JoinTagsList
+// writes it), a comma typed staying in the entry; Enter or leaving the field
+// adds it.
+templ TagsInputList(name, placeholder, id string, data FDInput) {
+	@tagsInputField(name, placeholder, id, data, true, true)
+}
+
 // TagsInputSuggest is a TagsInput offering suggestions as chips to add, the
 // ones already in the list hidden.
 templ TagsInputSuggest(name, placeholder, id string, data FDInput, suggestions []string) {
 	if len(suggestions) == 0 {
-		@tagsInput(name, placeholder, id, data, true)
+		@tagsInputField(name, placeholder, id, data, true, false)
 	} else {
 		<div x-data="tagsInput" class="grid gap-2">
-			@tagsInput(name, placeholder, id, data, false)
+			@tagsInputField(name, placeholder, id, data, false, false)
 			<div class="flex flex-wrap gap-1.5">
 				for _, sug := range suggestions {
 					<button
@@ -267,11 +275,13 @@ templ TagsInputSuggest(name, placeholder, id string, data FDInput, suggestions [
 	}
 }
 
-// tagsInput is TagsInput's field, its own tagsInput component when scoped,
-// else in its parent's.
-templ tagsInput(name, placeholder, id string, data FDInput, scoped bool) {
+// tagsInputField is TagsInput's field, its own tagsInput component when
+// scoped, else in its parent's; list = its value a JSON array (TagsInputList).
+templ tagsInputField(name, placeholder, id string, data FDInput, scoped, list bool) {
 	<div
-		if scoped {
+		if scoped && list {
+			x-data="tagsInput(true)"
+		} else if scoped {
 			x-data="tagsInput"
 		}
 		@click="$refs.draft.focus()"
@@ -300,7 +310,9 @@ templ tagsInput(name, placeholder, id string, data FDInput, scoped bool) {
 			type="text"
 			x-model="draft"
 			@keydown.enter.prevent="add()"
-			@keydown.comma.prevent="add()"
+			if !list {
+				@keydown.comma.prevent="add()"
+			}
 			@keydown.backspace="backspace()"
 			@blur="add()"
 			:placeholder={ fmt.Sprintf("tags.length ? '' : '%s'", placeholder) }

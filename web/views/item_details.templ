@@ -547,7 +547,7 @@ templ EditItemForm(id string, fd *ItemFD, cats []models.ItemCategory) {
 			@form.Control("text", "name", "e.g. Milk 1L", id, fd.Name, nil)
 		}
 		@form.Field("Aliases", "aliases", id, icons.Receipt("15"), fd.Aliases.Error) {
-			@form.TagsInput("aliases", "Other names on receipts, e.g. FRESH MILK 1LT", id, fd.Aliases)
+			@form.TagsInputList("aliases", "Other names on receipts, e.g. FRESH MILK 1LT", id, fd.Aliases)
 		}
 		<p class="-mt-2 text-xs text-zinc-500">Receipt lines named like it or one of its aliases are linked to it when saved. Its own lines keep the name they were written with.</p>
 		@form.Field("Category", "category_id", id, icons.Tag("15"), fd.CategoryID.Error) {
