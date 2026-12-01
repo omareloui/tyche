@@ -111,6 +111,53 @@ type CounterpartyLocation struct {
 	Label   string `validate:"required,not_blank,max=100" conform:"trim"`
 	Address string `validate:"max=300" conform:"trim"`
 	MapsURL string `validate:"omitempty,http_url,max=2000" conform:"trim"`
+	// Lat and Lng place the branch on a map; nil when unknown.
+	Lat, Lng *float64
+	// GeoURL is what Lat and Lng were looked up from (GeoKey).
+	GeoURL string
+	// GeoSource is where Lat and Lng come from, GeoNone when unplaced.
+	GeoSource GeoSource
+}
+
+// GeoSource is where a location's coordinates come from.
+type GeoSource string
+
+const (
+	GeoNone GeoSource = ""
+	// GeoLink is read from the maps link.
+	GeoLink GeoSource = "link"
+	// GeoGeocode is the address or place name looked up: approximate.
+	GeoGeocode GeoSource = "geocode"
+	// GeoManual is placed by the user.
+	GeoManual GeoSource = "manual"
+)
+
+// HasCoords reports whether the location can be placed on a map.
+func (l *CounterpartyLocation) HasCoords() bool {
+	return l.Lat != nil && l.Lng != nil
+}
+
+// GeoKey is what the location's coordinates are looked up from: its maps
+// link, else its address; "" when neither.
+func (l *CounterpartyLocation) GeoKey() string {
+	if l.MapsURL != "" {
+		return l.MapsURL
+	}
+	if l.Address != "" {
+		return "addr:" + l.Address
+	}
+	return ""
+}
+
+// NeedsGeo reports whether the location wasn't looked up yet (or its link or
+// address changed since).
+func (l *CounterpartyLocation) NeedsGeo() bool {
+	return l.GeoKey() != "" && l.GeoURL != l.GeoKey()
+}
+
+// GeoApprox reports whether the location's coordinates are a guess.
+func (l *CounterpartyLocation) GeoApprox() bool {
+	return l.GeoSource == GeoGeocode
 }
 
 // MapsLink is the location's maps url, else a maps search of its address

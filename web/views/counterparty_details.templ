@@ -3,6 +3,7 @@ package views
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"net/url"
 	"slices"
 	"strings"
@@ -320,6 +321,13 @@ templ CounterpartyDetailsLocations(cp *models.Counterparty, add *CounterpartyLoc
 						@counterpartyDetailsLocation(loc)
 					}
 				</ul>
+				if counterpartyMappable(cp) {
+					// Loaded once its links are looked up; a patch leaf keyed by the
+					// locations, so the drawer's patches keep the map until they change.
+					<div data-patch-leaf data-key={ counterpartyMapKey(cp) }>
+						<div hx-get={ fmt.Sprintf("/counterparties/%s/map", cp.ID) } hx-trigger="load" hx-swap="outerHTML" class="h-56 mt-2 rounded-xl bg-tx-row animate-pulse" aria-hidden="true"></div>
+					</div>
+				}
 			}
 			<form
 				x-show="adding"
@@ -383,6 +391,127 @@ templ CounterpartyDetailsLocations(cp *models.Counterparty, add *CounterpartyLoc
 				@icons.Plus("14")
 				Add location
 			</button>
+		}
+	</div>
+}
+
+// counterpartyMappable reports whether a location may be placed on a map:
+// placed, or with a maps link or address to look up.
+func counterpartyMappable(cp *models.Counterparty) bool {
+	return slices.ContainsFunc(cp.Locations, func(l models.CounterpartyLocation) bool {
+		return l.HasCoords() || l.GeoKey() != ""
+	})
+}
+
+// counterpartyMapKey changes when what the map shows does.
+func counterpartyMapKey(cp *models.Counterparty) string {
+	h := fnv.New32a()
+	for _, l := range cp.Locations {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", l.ID, l.Label, l.Address, l.MapsURL)
+	}
+	return fmt.Sprintf("%x", h.Sum32())
+}
+
+type counterpartyMapPoint struct {
+	ID      string  `json:"id"`
+	Label   string  `json:"label"`
+	Address string  `json:"address,omitempty"`
+	URL     string  `json:"url"`
+	Lat     float64 `json:"lat"`
+	Lng     float64 `json:"lng"`
+	Approx  bool    `json:"approx,omitempty"`
+}
+
+// counterpartyMapPoints is the placed locations as the map's JSON.
+func counterpartyMapPoints(cp *models.Counterparty) string {
+	pts := []counterpartyMapPoint{}
+	for _, l := range cp.Locations {
+		if l.HasCoords() {
+			pts = append(pts, counterpartyMapPoint{
+				ID: l.ID, Label: l.Label, Address: l.Address, URL: l.MapsLink(),
+				Lat: *l.Lat, Lng: *l.Lng, Approx: l.GeoApprox(),
+			})
+		}
+	}
+	b, _ := json.Marshal(pts)
+	return string(b)
+}
+
+func counterpartyMapID(id string) string {
+	return "cp-map-" + id
+}
+
+// CounterpartyMap is the merchant's placed locations on a map (maps.js): a
+// pin can be moved, an unplaced location placed by tapping the map.
+templ CounterpartyMap(cp *models.Counterparty) {
+	{{ placed, unplaced := 0, []models.CounterpartyLocation{} }}
+	for _, l := range cp.Locations {
+		if l.HasCoords() {
+			{{ placed++ }}
+		} else {
+			{{ unplaced = append(unplaced, l) }}
+		}
+	}
+	<div
+		id={ counterpartyMapID(cp.ID) }
+		x-data="branchMap"
+		data-points={ counterpartyMapPoints(cp) }
+		data-place-url={ fmt.Sprintf("/counterparties/%s/locations/", cp.ID) }
+		class="grid gap-1.5 mt-2"
+	>
+		if placed > 0 {
+			<div class="relative">
+				<div
+					x-ref="map"
+					role="region"
+					aria-label={ cp.Name + " locations map" }
+					class="isolate h-56 rounded-xl overflow-hidden bg-tx-row"
+					:class="placing && 'cursor-crosshair'"
+				></div>
+				<button
+					type="button"
+					@click="expand()"
+					aria-label="Expand the map"
+					title="Expand"
+					class="branch-map-glass absolute top-2.5 right-2.5 z-10 grid place-items-center w-8 h-8 text-zinc-300 cursor-pointer transition-colors"
+				>
+					@icons.Expand("15")
+				</button>
+				<div
+					x-show="placing"
+					x-cloak
+					class="absolute inset-x-2 top-2 z-10 flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900/90 text-xs"
+				>
+					<span class="flex-1 min-w-0 truncate" x-text="placing && `Tap the map where ${placing.label} is`"></span>
+					<button type="button" @click="cancelPlacing()" class="txd-action">Cancel</button>
+				</div>
+			</div>
+			if slices.ContainsFunc(cp.Locations, func(l models.CounterpartyLocation) bool { return l.GeoApprox() }) {
+				<p class="text-xs text-zinc-500">Dashed pins are approximate: open one and move it to where the branch is.</p>
+			}
+		}
+		if len(unplaced) > 0 {
+			<ul class="grid gap-1">
+				for _, l := range unplaced {
+					<li class="flex items-center gap-2 text-xs text-zinc-500">
+						<span class="flex-1 min-w-0 truncate">
+							Couldn't place <span class="text-zinc-300">{ l.Label }</span> on the map
+						</span>
+						if placed > 0 {
+							<button
+								type="button"
+								data-id={ l.ID }
+								data-label={ l.Label }
+								@click="startPlacing($el.dataset.id, $el.dataset.label)"
+								class="txd-action"
+							>
+								@icons.MapPin("13")
+								Place
+							</button>
+						}
+					</li>
+				}
+			</ul>
 		}
 	</div>
 }

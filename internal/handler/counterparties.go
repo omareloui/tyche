@@ -592,6 +592,89 @@ func (h Handler) AddCounterpartyLocation(w http.ResponseWriter, r *http.Request)
 	return views.CounterpartyDetailsLocations(cp, nil), nil
 }
 
+// maxGeoLookups caps the locations looked up per map request (geocoding
+// takes a second a search): the others are looked up on the next one.
+const maxGeoLookups = 5
+
+// CounterpartyMap is the merchant's branches on a map, looking up the
+// coordinates of the locations not looked up yet.
+func (h Handler) CounterpartyMap(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	id := r.PathValue("id")
+	if id == "" {
+		return nil, errs.ErrInvalidID
+	}
+
+	l := logger.FromCtx(r.Context())
+
+	cp, err := h.repo.GetCounterparty(r.Context(), id)
+	if err != nil {
+		l.Error("fetching counterparty", zap.Error(err))
+		return nil, err
+	}
+
+	looked, placed := 0, 0
+	for i := range cp.Locations {
+		loc := &cp.Locations[i]
+		if !loc.NeedsGeo() || looked >= maxGeoLookups {
+			continue
+		}
+		looked++
+		loc.Lat, loc.Lng, loc.GeoURL, loc.GeoSource = nil, nil, loc.GeoKey(), models.GeoNone
+		if p, ok := h.geo(r.Context(), loc.MapsURL, loc.Address); ok {
+			loc.Lat, loc.Lng, loc.GeoSource = &p.Lat, &p.Lng, models.GeoLink
+			if p.Approx {
+				loc.GeoSource = models.GeoGeocode
+			}
+			placed++
+		}
+		if err := h.repo.SetCounterpartyLocationCoords(r.Context(), loc.ID, loc.Lat, loc.Lng, loc.GeoURL, loc.GeoSource); err != nil {
+			l.Error("saving counterparty location coords", zap.Error(err), zap.String("id", loc.ID))
+			return nil, err
+		}
+	}
+	if looked > 0 {
+		l.Info("looked up counterparty locations", zap.String("id", id), zap.Int("looked", looked), zap.Int("placed", placed))
+	}
+
+	return views.CounterpartyMap(cp), nil
+}
+
+// PlaceCounterpartyLocation saves where the user put a location's pin (moved
+// or placed on the map), answering the map.
+func (h Handler) PlaceCounterpartyLocation(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	id, locID := r.PathValue("id"), r.PathValue("loc")
+	if id == "" || locID == "" {
+		return nil, errs.ErrInvalidID
+	}
+
+	l := logger.FromCtx(r.Context())
+
+	lat, err1 := strconv.ParseFloat(r.FormValue("lat"), 64)
+	lng, err2 := strconv.ParseFloat(r.FormValue("lng"), 64)
+	if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return nil, resperr.New(http.StatusUnprocessableEntity, "Invalid position")
+	}
+
+	cp, err := h.repo.GetCounterparty(r.Context(), id)
+	if err != nil {
+		l.Error("fetching counterparty", zap.Error(err))
+		return nil, err
+	}
+	i := slices.IndexFunc(cp.Locations, func(loc models.CounterpartyLocation) bool { return loc.ID == locID })
+	if i < 0 {
+		return nil, resperr.New(http.StatusNotFound, "Location not found")
+	}
+	loc := &cp.Locations[i]
+	if err := h.repo.PlaceCounterpartyLocation(r.Context(), id, locID, lat, lng, loc.GeoKey()); err != nil {
+		l.Error("placing counterparty location", zap.Error(err), zap.String("id", locID))
+		return nil, err
+	}
+	l.Info("placed counterparty location", zap.String("id", locID))
+	loc.Lat, loc.Lng, loc.GeoURL, loc.GeoSource = &lat, &lng, loc.GeoKey(), models.GeoManual
+
+	return views.CounterpartyMap(cp), nil
+}
+
 func (h Handler) GetMergeCounterparty(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	id := r.PathValue("id")
 	if id == "" {

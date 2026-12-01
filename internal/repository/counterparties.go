@@ -104,7 +104,16 @@ func (r *Repository) UpdateCounterparty(ctx context.Context, it *models.Counterp
 
 // replaceCounterpartyLocations writes the counterparty's locations over its
 // saved ones, giving new ones an id.
+// A kept location keeps the coordinates looked up for it.
 func replaceCounterpartyLocations(ctx context.Context, qtx *queries.Queries, it *models.Counterparty) error {
+	saved, err := qtx.GetCounterpartyLocationsOf(ctx, it.ID)
+	if err != nil {
+		return err
+	}
+	geo := make(map[string]queries.CounterpartyLocation, len(saved))
+	for _, loc := range saved {
+		geo[loc.ID] = loc
+	}
 	if err := qtx.DeleteCounterpartyLocations(ctx, it.ID); err != nil {
 		return err
 	}
@@ -112,10 +121,15 @@ func replaceCounterpartyLocations(ctx context.Context, qtx *queries.Queries, it 
 		loc := &it.Locations[i]
 		if loc.ID == "" {
 			loc.ID = idgen.New()
+		} else if old, ok := geo[loc.ID]; ok && loc.GeoURL == "" && !loc.HasCoords() {
+			loc.Lat, loc.Lng, loc.GeoURL = nullFloatPtr(old.Lat), nullFloatPtr(old.Lng), old.GeoUrl
+			loc.GeoSource = models.GeoSource(old.GeoSource)
 		}
 		if err := qtx.CreateCounterpartyLocation(ctx, queries.CreateCounterpartyLocationParams{
 			ID: loc.ID, CounterpartyID: it.ID, Label: loc.Label, Address: loc.Address,
 			MapsUrl: loc.MapsURL, Position: int64(i),
+			Lat: floatPtrNull(loc.Lat), Lng: floatPtrNull(loc.Lng), GeoUrl: loc.GeoURL,
+			GeoSource: string(loc.GeoSource),
 		}); err != nil {
 			return err
 		}
@@ -327,7 +341,57 @@ func dbCounterpartyToCounterparty(dbP *queries.Counterparty) *models.Counterpart
 }
 
 func dbLocationToLocation(loc queries.CounterpartyLocation) models.CounterpartyLocation {
-	return models.CounterpartyLocation{ID: loc.ID, Label: loc.Label, Address: loc.Address, MapsURL: loc.MapsUrl}
+	return models.CounterpartyLocation{
+		ID: loc.ID, Label: loc.Label, Address: loc.Address, MapsURL: loc.MapsUrl,
+		Lat: nullFloatPtr(loc.Lat), Lng: nullFloatPtr(loc.Lng), GeoURL: loc.GeoUrl,
+		GeoSource: models.GeoSource(loc.GeoSource),
+	}
+}
+
+func nullFloatPtr(f sql.NullFloat64) *float64 {
+	if !f.Valid {
+		return nil
+	}
+	return &f.Float64
+}
+
+func floatPtrNull(f *float64) sql.NullFloat64 {
+	if f == nil {
+		return sql.NullFloat64{}
+	}
+	return sql.NullFloat64{Float64: *f, Valid: true}
+}
+
+// SetCounterpartyLocationCoords saves the coordinates looked up for the
+// location from geoURL (its GeoKey), nil when it couldn't be placed.
+func (r *Repository) SetCounterpartyLocationCoords(ctx context.Context, id string, lat, lng *float64, geoURL string, src models.GeoSource) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	return q.SetCounterpartyLocationCoords(ctx, queries.SetCounterpartyLocationCoordsParams{
+		ID: id, Lat: floatPtrNull(lat), Lng: floatPtrNull(lng), GeoUrl: geoURL, GeoSource: string(src),
+	})
+}
+
+// PlaceCounterpartyLocation saves where the user placed the counterparty's
+// location (geoKey its GeoKey), sql.ErrNoRows when it has none of that id.
+func (r *Repository) PlaceCounterpartyLocation(ctx context.Context, cpID, id string, lat, lng float64, geoKey string) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := q.PlaceCounterpartyLocation(ctx, queries.PlaceCounterpartyLocationParams{
+		ID: id, CounterpartyID: cpID, GeoUrl: geoKey,
+		Lat: sql.NullFloat64{Float64: lat, Valid: true}, Lng: sql.NullFloat64{Float64: lng, Valid: true},
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // ratingParam is NULL for an unrated (0) counterparty (or 0 return days or
@@ -386,6 +450,8 @@ func (r *Repository) AddCounterpartyLocation(ctx context.Context, cpID string, l
 		return qtx.CreateCounterpartyLocation(ctx, queries.CreateCounterpartyLocationParams{
 			ID: loc.ID, CounterpartyID: cpID, Label: loc.Label, Address: loc.Address,
 			MapsUrl: loc.MapsURL, Position: int64(len(locs)),
+			Lat: floatPtrNull(loc.Lat), Lng: floatPtrNull(loc.Lng), GeoUrl: loc.GeoURL,
+			GeoSource: string(loc.GeoSource),
 		})
 	})
 }

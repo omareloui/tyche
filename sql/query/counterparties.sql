@@ -129,15 +129,38 @@ WHERE counterparty_id = sqlc.arg(counterparty_id)
 ORDER BY position;
 
 -- name: CreateCounterpartyLocation :exec
-INSERT INTO counterparty_locations (id, counterparty_id, label, address, maps_url, position)
+INSERT INTO counterparty_locations (id, counterparty_id, label, address, maps_url, position, lat, lng, geo_url, geo_source)
 VALUES (
     sqlc.arg(id),
     sqlc.arg(counterparty_id),
     sqlc.arg(label),
     sqlc.arg(address),
     sqlc.arg(maps_url),
-    sqlc.arg(position)
+    sqlc.arg(position),
+    sqlc.narg(lat),
+    sqlc.narg(lng),
+    sqlc.arg(geo_url),
+    sqlc.arg(geo_source)
 );
+
+-- name: SetCounterpartyLocationCoords :exec
+UPDATE counterparty_locations
+SET
+    lat = sqlc.narg(lat),
+    lng = sqlc.narg(lng),
+    geo_url = sqlc.arg(geo_url),
+    geo_source = sqlc.arg(geo_source)
+WHERE id = sqlc.arg(id);
+
+-- name: PlaceCounterpartyLocation :execrows
+-- The user placing the location: kept until its link or address changes.
+UPDATE counterparty_locations
+SET
+    lat = sqlc.arg(lat),
+    lng = sqlc.arg(lng),
+    geo_url = sqlc.arg(geo_url),
+    geo_source = 'manual'
+WHERE id = sqlc.arg(id) AND counterparty_id = sqlc.arg(counterparty_id);
 
 -- name: DeleteCounterpartyLocations :exec
 DELETE FROM counterparty_locations

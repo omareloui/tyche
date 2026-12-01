@@ -369,6 +369,234 @@ input[type="number"] {
   @apply flex gap-1.5 text-red-400 mt-1.5 items-center text-sm;
 }
 
+/* ============ BRANCH MAP (Leaflet, dark) ============ */
+/* leaflet.css loads after this file (maps.js): prefixed to win over it. */
+.leaflet-container.leaflet-container {
+  background: var(--color-zinc-900);
+  font: inherit;
+}
+/* A pin's tooltip and popup: frosted, as the charts' .glass-tooltip, the map
+   showing through blurred; no arrow (it'd show solid under the glass). */
+.leaflet-container .leaflet-popup-content-wrapper,
+.leaflet-container .leaflet-tooltip {
+  @apply rounded-xl bg-zinc-900/55 backdrop-blur-md backdrop-saturate-150 ring-1 ring-white/10 shadow-xl shadow-black/40 text-zinc-100;
+  border: 0;
+}
+.leaflet-container .leaflet-tooltip {
+  @apply px-2.5 py-1 text-xs;
+}
+.leaflet-container .leaflet-popup-tip-container,
+.leaflet-container .leaflet-tooltip::before {
+  display: none;
+}
+.leaflet-container .leaflet-popup-content {
+  margin: 0.625rem 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+.branch-popup p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.branch-popup p:first-child {
+  font-weight: 600;
+}
+.branch-popup p + p {
+  margin-top: 0.125rem;
+  color: var(--color-zinc-400);
+  white-space: pre-line;
+}
+/* OpenStreetMap's light tiles, turned dark (colors kept by the hue turn). */
+.leaflet-container .branch-map-tiles {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9) saturate(0.6);
+}
+/* The map's controls (zoom, locate, the expand and close buttons, the
+   credit): frosted and round, the map showing through blurred. */
+.leaflet-container.leaflet-container .leaflet-bar,
+.branch-map-glass {
+  @apply rounded-2xl bg-zinc-900/55 backdrop-blur-md backdrop-saturate-150 ring-1 ring-white/10 shadow-lg shadow-black/30;
+  border: 0;
+  overflow: hidden;
+}
+.branch-map-glass:hover {
+  background: rgb(63 63 70 / 0.6);
+  color: #fff;
+}
+.leaflet-container.leaflet-container .leaflet-bar a,
+.leaflet-container.leaflet-container .leaflet-bar button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  line-height: 2rem;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-zinc-300);
+  border-color: rgb(255 255 255 / 0.1);
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.leaflet-container.leaflet-container .leaflet-bar a:hover,
+.leaflet-container.leaflet-container .leaflet-bar button:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+}
+.leaflet-container.leaflet-container .leaflet-bar a.leaflet-disabled {
+  background: transparent;
+  color: var(--color-zinc-600);
+}
+/* OpenStreetMap's credit folded behind an "i" (maps.js infoAttribution). */
+.branch-attribution {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 0.375rem 0.375rem 0 !important;
+  font-size: 0.6875rem;
+  color: var(--color-zinc-300);
+}
+.branch-attribution-btn {
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  @apply rounded-full bg-zinc-900/55 backdrop-blur-md ring-1 ring-white/10;
+  color: var(--color-zinc-400);
+  font: italic 600 0.6875rem/1 serif;
+  cursor: pointer;
+}
+.branch-attribution-text {
+  display: none;
+  order: -1;
+  padding: 0.125rem 0.5rem;
+  @apply rounded-full bg-zinc-900/55 backdrop-blur-md ring-1 ring-white/10;
+  white-space: nowrap;
+}
+.branch-attribution.open .branch-attribution-text {
+  display: inline;
+}
+.leaflet-container .branch-attribution a {
+  color: var(--color-zinc-300);
+}
+/* The expanded map (maps.js expand), as a receipt's full screen image. */
+.branch-map-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.85);
+}
+.branch-map-overlay .branch-map-full {
+  width: 100%;
+  height: 100%;
+}
+.branch-map-close {
+  position: absolute;
+  top: 1.5rem;
+  right: 1.5rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  @apply rounded-2xl bg-zinc-900/55 backdrop-blur-md backdrop-saturate-150 ring-1 ring-white/10 shadow-lg shadow-black/30;
+  color: var(--color-zinc-200);
+  font-size: 1.375rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.branch-map-close:hover {
+  background: rgb(63 63 70 / 0.6);
+  color: #fff;
+}
+.branch-popup .branch-popup-note {
+  color: var(--color-amber-400);
+}
+.branch-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.375rem;
+}
+.leaflet-container .branch-popup-actions a,
+.branch-popup-actions button {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+/* A branch's pin (a divIcon): dashed when approximate, ringed while it can
+   be dragged. */
+.leaflet-marker-icon.branch-pin {
+  border-radius: 9999px;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+.leaflet-marker-icon.branch-pin-approx {
+  border-style: dashed;
+  opacity: 0.85;
+}
+.leaflet-marker-icon.branch-pin-moving {
+  cursor: grab;
+  box-shadow:
+    0 0 0 4px color-mix(in oklab, var(--accent) 40%, transparent),
+    0 1px 4px rgb(0 0 0 / 0.5);
+}
+.branch-popup .branch-popup-dist {
+  color: var(--color-zinc-300);
+  font-variant-numeric: tabular-nums;
+}
+/* The user's location (maps.js userLocation): a blue dot, apart from the
+   branches' accent pins, in its accuracy's ring. */
+.leaflet-marker-icon.branch-me {
+  border-radius: 9999px;
+  background: var(--color-sky-400);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-sky-400) 60%, transparent);
+  animation: branch-me-pulse 2s ease-out infinite;
+}
+@keyframes branch-me-pulse {
+  to {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leaflet-marker-icon.branch-me {
+    animation: none;
+  }
+}
+.leaflet-container path.branch-me-ring {
+  fill: var(--color-sky-400);
+  fill-opacity: 0.12;
+  stroke: var(--color-sky-400);
+  stroke-opacity: 0.4;
+  stroke-width: 1;
+}
+.leaflet-container .branch-locate button {
+  cursor: pointer;
+}
+.leaflet-container .branch-locate button[data-state="on"] {
+  color: var(--color-sky-400);
+}
+.leaflet-container .branch-locate button[data-state="busy"] svg {
+  animation: pulse 1s ease-in-out infinite;
+}
+.leaflet-container .branch-locate button[data-state="denied"],
+.leaflet-container .branch-locate button[data-state="error"] {
+  color: var(--color-rose-400);
+}
+.branch-map-error {
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  color: var(--color-zinc-500);
+}
+
 /* ============ LITEPICKER (dark) ============ */
 /* Litepicker injects its light theme as variables on :root; redefining them
    on .litepicker wins over the inherited ones. */

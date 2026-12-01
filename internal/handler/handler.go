@@ -6,6 +6,7 @@ import (
 	"github.com/omareloui/tyche/internal/config"
 	"github.com/omareloui/tyche/internal/costofliving"
 	"github.com/omareloui/tyche/internal/fxrate"
+	"github.com/omareloui/tyche/internal/mapsgeo"
 	"github.com/omareloui/tyche/internal/merchantguess"
 	"github.com/omareloui/tyche/internal/receiptocr"
 	"github.com/omareloui/tyche/internal/repository"
@@ -66,6 +67,14 @@ type Handler struct {
 	// tripGuess estimates the trip planner's prices, nil when off (its
 	// prices and limit in ocrCfg).
 	tripGuess tripguess.Estimator
+	// geo places the merchants' branches on a map from their maps links or
+	// addresses.
+	geo mapsgeo.Resolver
+}
+
+// SetMapsGeo replaces the branches' coordinates lookup (tests fake it).
+func (h *Handler) SetMapsGeo(r mapsgeo.Resolver) {
+	h.geo = r
 }
 
 // SetReceiptOCR turns reading receipts on (a nil reader keeps it off).
@@ -75,5 +84,5 @@ func (h *Handler) SetReceiptOCR(reader receiptocr.Reader, cfg config.ReceiptOCR)
 }
 
 func New(repo *repository.Repository, valid *valid.Validator, sani *sanitizer.Sanitizer, fxJob *fxrate.Job, smsTemplates *smstemplates.Store, badges *badge.Notifier) *Handler {
-	return &Handler{repo: repo, valid: valid, sani: sani, fxJob: fxJob, smsTemplates: smsTemplates, vaults: repo.Vaults(), badges: badges}
+	return &Handler{repo: repo, valid: valid, sani: sani, fxJob: fxJob, smsTemplates: smsTemplates, vaults: repo.Vaults(), badges: badges, geo: mapsgeo.Locate}
 }

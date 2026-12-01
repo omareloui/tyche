@@ -261,6 +261,8 @@ func New(h *handler.Handler) Router {
 	mux.Handle("GET /counterparties/summary", handle(h.CounterpartiesSummary))
 	mux.Handle("GET /counterparties/{id}", handle(h.Counterparty))
 	mux.Handle("GET /counterparties/{id}/details", handle(h.CounterpartyDetails))
+	mux.Handle("GET /counterparties/{id}/map", handle(h.CounterpartyMap, middleware.HTMXOnly))
+	mux.Handle("PUT /counterparties/{id}/locations/{loc}/coords", handle(h.PlaceCounterpartyLocation, middleware.HTMXOnly))
 	mux.Handle("POST /counterparties/{id}/owed/settle", handle(h.SettlePersonOwed, middleware.HTMXOnly))
 	mux.Handle("PUT /counterparties/{id}/note", handle(h.SetCounterpartyNote))
 	mux.Handle("GET /counterparties/{id}/pick/category", handle(h.CounterpartyCategoryPicker))
