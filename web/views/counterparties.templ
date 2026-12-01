@@ -59,7 +59,7 @@ templ Counterparties(
 	counterparties []models.Counterparty,
 	cats []models.Category,
 	openID string) {
-	@layouts.WithCreateForm(claims, "Counterparties", "New counterparty", balances, CreateCounterpartyForm(fd, cats)) {
+	@layouts.WithCreateFormActions(claims, "Counterparties", "New counterparty", balances, CreateCounterpartyForm(fd, cats), counterpartiesHeaderActions(counterparties)) {
 		<div { components.ListPageAttrs(cpListPage)... }>
 			@counterpartiesList(counterparties)
 			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore, Picks: cpSelPicks()})
@@ -80,6 +80,17 @@ templ Counterparties(
 			))
 		</div>
 		@components.DrawerOnLoad(counterpartyDetailsURLIf(openID))
+	}
+}
+
+// counterpartiesHeaderActions links the merchants' map once a merchant has
+// a branch.
+templ counterpartiesHeaderActions(cps []models.Counterparty) {
+	if slices.ContainsFunc(cps, func(cp models.Counterparty) bool { return cp.IsMerchant && !cp.IsArchived && len(cp.Locations) > 0 }) {
+		<a href="/counterparties/map" class="btn-map" title="Merchants map" aria-label="Merchants map">
+			@icons.Map("17")
+			<span class="btn-scan-label">Map</span>
+		</a>
 	}
 }
 

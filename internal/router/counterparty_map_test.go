@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -173,6 +174,111 @@ func TestCounterpartyMapHTTP(t *testing.T) {
 		cp, _ = repo.GetCounterparty(ctx, cafe.ID)
 		if l := cp.Locations[3]; l.GeoSource != models.GeoManual || *l.Lat != 30.0905 {
 			t.Errorf("heliopolis = %+v, want placed by hand", l)
+		}
+	})
+}
+
+func TestMerchantsMapHTTP(t *testing.T) {
+	repo, ctx, usr := setupTenant(t)
+
+	egp, err := repo.GetCurrencyByString(ctx, "EGP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usr.Email, usr.DefaultCurrency = "e2e@example.com", *egp
+	if err := repo.CreateUser(ctx, usr); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := jwt.NewPair(usr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var branches []models.CounterpartyLocation
+	for i := range 7 {
+		branches = append(branches, models.CounterpartyLocation{Label: fmt.Sprintf("Branch%d", i), MapsURL: fmt.Sprintf("https://maps.app.goo.gl/b%d", i)})
+	}
+	branches = append(branches, models.CounterpartyLocation{Label: "Nowhere", MapsURL: "https://maps.app.goo.gl/none"})
+	for _, cp := range []*models.Counterparty{
+		{ID: "01K8KQZ4N1XQ5WJ5M3Q6G7Y8Z1", Name: "Cafe", IsMerchant: true, Rating: 4, PriceLevel: 2, Labels: []string{"Coffee"}, Locations: branches},
+		{ID: "01K8KQZ4N1XQ5WJ5M3Q6G7Y8Z2", Name: "Gone", IsMerchant: true, IsArchived: true, Locations: []models.CounterpartyLocation{
+			{Label: "Old", MapsURL: "https://maps.app.goo.gl/archived"},
+		}},
+		{ID: "01K8KQZ4N1XQ5WJ5M3Q6G7Y8Z3", Name: "Friend", Locations: []models.CounterpartyLocation{
+			{Label: "Home", MapsURL: "https://maps.app.goo.gl/friend"},
+		}},
+	} {
+		if err := repo.CreateCounterparty(ctx, cp); err != nil {
+			t.Fatal(err)
+		}
+		if cp.IsArchived {
+			if err := repo.SetCounterpartyArchived(ctx, cp.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	var looked []string
+	h := handler.New(repo, valid.New(), sanitizer.New(), nil, sharedTemplates(t), nil)
+	h.SetMapsGeo(func(_ context.Context, link, _ string) (mapsgeo.Place, bool) {
+		looked = append(looked, link)
+		if strings.HasSuffix(link, "/none") {
+			return mapsgeo.Place{}, false
+		}
+		return mapsgeo.Place{Lat: 30.0444, Lng: 31.2357}, true
+	})
+	srv := httptest.NewServer(router.New(h))
+	t.Cleanup(srv.Close)
+
+	get := func(path string) string {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: pair.Access.Encoded})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, res.StatusCode, b)
+		}
+		return string(b)
+	}
+
+	t.Run("list links the map", func(t *testing.T) {
+		if body := get("/counterparties"); !strings.Contains(body, `href="/counterparties/map"`) {
+			t.Error("counterparties page doesn't link the map")
+		}
+	})
+
+	t.Run("looks up some, then the rest", func(t *testing.T) {
+		body := get("/counterparties/map")
+		if len(looked) != 5 {
+			t.Fatalf("looked up %v, want 5", looked)
+		}
+		for _, want := range []string{`x-data="merchantsMap"`, "Branch0", "3 more branches to look up", `data-label-filter="coffee"`,
+			// The nearby list's rows and the popups' rating.
+			`x-ref="nearby"`, `data-i="0"`, `aria-label="4 of 5 stars"`, "&#34;rating&#34;:4", "&#34;price&#34;:2",
+			// Its sorts: nearest, or best rated within a distance.
+			`name="nearby_sort" value="rated"`, `name="nearby_radius" value="5000"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("map misses %q", want)
+			}
+		}
+
+		looked = nil
+		body = get("/counterparties/map")
+		if len(looked) != 3 {
+			t.Fatalf("looked up %v, want the 3 left", looked)
+		}
+		if strings.Contains(body, "to look up") || !strings.Contains(body, "1 branch not on the map") {
+			t.Errorf("after the rest: pending shown or the unplaced one missing")
+		}
+		for _, absent := range []string{"Gone", "archived", "Friend", "friend"} {
+			if strings.Contains(body, absent) {
+				t.Errorf("map shows %q (archived or not a merchant)", absent)
+			}
 		}
 	})
 }

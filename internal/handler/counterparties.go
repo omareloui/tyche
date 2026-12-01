@@ -612,31 +612,85 @@ func (h Handler) CounterpartyMap(w http.ResponseWriter, r *http.Request) (templ.
 		return nil, err
 	}
 
-	looked, placed := 0, 0
+	locs := make([]*models.CounterpartyLocation, len(cp.Locations))
 	for i := range cp.Locations {
-		loc := &cp.Locations[i]
-		if !loc.NeedsGeo() || looked >= maxGeoLookups {
+		locs[i] = &cp.Locations[i]
+	}
+	if _, err := h.lookupLocations(r.Context(), locs); err != nil {
+		return nil, err
+	}
+
+	return views.CounterpartyMap(cp), nil
+}
+
+// lookupLocations looks up the coordinates of up to maxGeoLookups of the
+// locations not looked up yet, saving each, and answers how many still are.
+func (h Handler) lookupLocations(ctx context.Context, locs []*models.CounterpartyLocation) (pending int, err error) {
+	l := logger.FromCtx(ctx)
+	looked, placed := 0, 0
+	for _, loc := range locs {
+		if !loc.NeedsGeo() {
+			continue
+		}
+		if looked >= maxGeoLookups {
+			pending++
 			continue
 		}
 		looked++
 		loc.Lat, loc.Lng, loc.GeoURL, loc.GeoSource = nil, nil, loc.GeoKey(), models.GeoNone
-		if p, ok := h.geo(r.Context(), loc.MapsURL, loc.Address); ok {
+		if p, ok := h.geo(ctx, loc.MapsURL, loc.Address); ok {
 			loc.Lat, loc.Lng, loc.GeoSource = &p.Lat, &p.Lng, models.GeoLink
 			if p.Approx {
 				loc.GeoSource = models.GeoGeocode
 			}
 			placed++
 		}
-		if err := h.repo.SetCounterpartyLocationCoords(r.Context(), loc.ID, loc.Lat, loc.Lng, loc.GeoURL, loc.GeoSource); err != nil {
+		if err := h.repo.SetCounterpartyLocationCoords(ctx, loc.ID, loc.Lat, loc.Lng, loc.GeoURL, loc.GeoSource); err != nil {
 			l.Error("saving counterparty location coords", zap.Error(err), zap.String("id", loc.ID))
-			return nil, err
+			return 0, err
 		}
 	}
 	if looked > 0 {
-		l.Info("looked up counterparty locations", zap.String("id", id), zap.Int("looked", looked), zap.Int("placed", placed))
+		l.Info("looked up counterparty locations", zap.Int("looked", looked), zap.Int("placed", placed), zap.Int("pending", pending))
+	}
+	return pending, nil
+}
+
+// MerchantsMap is the active merchants' branches on one map, looking up
+// some of the locations not looked up yet.
+func (h Handler) MerchantsMap(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	l := logger.FromCtx(r.Context())
+
+	b, err := h.repo.GetBalances(r.Context())
+	if err != nil {
+		l.Error("fetching balances", zap.Error(err))
+		return nil, err
 	}
 
-	return views.CounterpartyMap(cp), nil
+	cps, err := h.repo.GetCounterparties(r.Context())
+	if err != nil {
+		l.Error("fetching counterparties", zap.Error(err))
+		return nil, err
+	}
+	merchants := slices.DeleteFunc(cps, func(cp models.Counterparty) bool {
+		return !cp.IsMerchant || cp.IsArchived || len(cp.Locations) == 0
+	})
+
+	var locs []*models.CounterpartyLocation
+	for i := range merchants {
+		for j := range merchants[i].Locations {
+			locs = append(locs, &merchants[i].Locations[j])
+		}
+	}
+	pending, err := h.lookupLocations(r.Context(), locs)
+	if err != nil {
+		return nil, err
+	}
+
+	// ?cp= opens the merchant's details, as on the counterparties page.
+	openID := r.URL.Query().Get(views.CounterpartyDetailsParam)
+
+	return views.MerchantsMap(getClaims(r.Context()), b, merchants, pending, openID), nil
 }
 
 // PlaceCounterpartyLocation saves where the user put a location's pin (moved

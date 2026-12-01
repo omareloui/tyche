@@ -82,3 +82,22 @@ func initial(name string) string {
 	}
 	return string(unicode.ToUpper(r))
 }
+
+// BrandIconCSS is CounterpartyIcon's style for a brand icon (a map pin's,
+// drawn by the page's JS), "" when it has none.
+func BrandIconCSS(icon, color string) string {
+	if icon == "" {
+		return ""
+	}
+	return string(brandIconStyle(icon, color))
+}
+
+// PlaceholderCSS is CounterpartyIcon's style for the initial's circle.
+func PlaceholderCSS(color string) string {
+	return string(placeholderStyle(color))
+}
+
+// Initial is the name's first letter, as CounterpartyIcon shows it.
+func Initial(name string) string {
+	return initial(name)
+}

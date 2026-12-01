@@ -152,8 +152,9 @@ function circle(center, meters) {
 // distances (points' distEl). Its button asks for the location (the
 // browser's prompt only then) and centers on it and the nearest branch;
 // where it's already allowed, the dot shows on its own, the map left as it
-// is.
-function userLocation(ml, map, points) {
+// is. hooks.onFix(here) follows the location, hooks.onError(message) its
+// failures; start(center) asks for it from elsewhere (a button).
+function userLocation(ml, map, points, hooks = {}) {
   let watch = null;
   let dot = null;
   let here = null;
@@ -213,6 +214,7 @@ function userLocation(ml, map, points) {
       p.distEl.hidden = false;
     }
     setState("on", "Show my location");
+    hooks.onFix?.(here);
     if (center) {
       center = false;
       centerOn();
@@ -223,6 +225,7 @@ function userLocation(ml, map, points) {
     stop();
     if (err.code === 1) setState("denied", "Location blocked: allow it in the browser's site settings");
     else setState("error", "Couldn't find your location: try again");
+    hooks.onError?.(btn.title);
   };
 
   const start = (andCenter) => {
@@ -256,7 +259,71 @@ function userLocation(ml, map, points) {
     .then((st) => st.state === "granted" && start(false))
     .catch(() => {});
 
-  return { stop };
+  return { stop, start };
+}
+
+// openOverlay shows the map's element (box) full screen: it moves to an
+// overlay on the body (a drawer's transform would hold a fixed one in), a
+// comment keeping its place. Escape and the backdrop call onDismiss, the ×
+// onClose. Its close() puts the box back.
+function openOverlay(box, onDismiss, onClose) {
+  const back = document.createComment("map");
+  box.replaceWith(back);
+  const el = document.createElement("div");
+  el.className = "branch-map-overlay";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", box.getAttribute("aria-label") || "Map");
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "branch-map-close";
+  closeBtn.setAttribute("aria-label", "Close the map");
+  closeBtn.textContent = "×";
+  box.classList.add("branch-map-full");
+  el.append(box, closeBtn);
+  document.body.append(el);
+
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    onDismiss();
+  };
+  el.addEventListener("click", (e) => e.target === el && onDismiss());
+  closeBtn.addEventListener("click", onClose);
+  document.addEventListener("keydown", onKey, true);
+  const focus = document.activeElement;
+
+  return {
+    closeBtn,
+    close(restoreFocus = true) {
+      document.removeEventListener("keydown", onKey, true);
+      box.classList.remove("branch-map-full");
+      if (back.isConnected) back.replaceWith(box);
+      el.remove();
+      if (restoreFocus) focus?.focus?.({ preventScroll: true });
+    },
+  };
+}
+
+// newMap is a flat (no rotating, no tilting) map in box with the app's
+// style, its zoom buttons and the data's credit; opts add to its options.
+function newMap(ml, box, opts) {
+  const map = new ml.Map({
+    container: box,
+    style: MAP_STYLE,
+    fitBoundsOptions: { padding: 32, maxZoom: 16 },
+    attributionControl: false,
+    dragRotate: false,
+    pitchWithRotate: false,
+    maxPitch: 0,
+    renderWorldCopies: false,
+    ...opts,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.addControl(new ml.NavigationControl({ showCompass: false }), "top-left");
+  map.addControl(creditControl(), "bottom-right");
+  return map;
 }
 
 // branchPin is a branch's pin: dashed when approximate, ringed while it can
@@ -327,27 +394,15 @@ document.addEventListener("alpine:init", () => {
         };
 
         try {
-          map = new ml.Map({
-            container: box,
-            style: MAP_STYLE,
+          map = newMap(ml, box, {
             bounds: !restore && points.length > 1 ? bounds : undefined,
-            fitBoundsOptions: { padding: 32, maxZoom: 16 },
             center: restore?.center ?? (points.length === 1 ? [points[0].lng, points[0].lat] : undefined),
             zoom: restore?.zoom ?? (points.length === 1 ? 15 : undefined),
-            attributionControl: false,
             scrollZoom: false,
-            dragRotate: false,
-            pitchWithRotate: false,
-            maxPitch: 0,
-            renderWorldCopies: false,
           });
         } catch {
           return fail();
         }
-        map.touchZoomRotate.disableRotation();
-        map.keyboard.disableRotation();
-        map.addControl(new ml.NavigationControl({ showCompass: false }), "top-left");
-        map.addControl(creditControl(), "bottom-right");
 
         markers = points.map((p) => {
           const el = branchPin(p);
@@ -411,43 +466,17 @@ document.addEventListener("alpine:init", () => {
       // false (reopened as it was).
       expand(refit = true) {
         if (!map || overlay) return;
-        const back = document.createComment("branch-map");
-        box.replaceWith(back);
-        const el = document.createElement("div");
-        el.className = "branch-map-overlay";
-        el.setAttribute("role", "dialog");
-        el.setAttribute("aria-modal", "true");
-        el.setAttribute("aria-label", box.getAttribute("aria-label") || "Map");
-        const close = document.createElement("button");
-        close.type = "button";
-        close.className = "branch-map-close";
-        close.setAttribute("aria-label", "Close the map");
-        close.textContent = "×";
-        box.classList.add("branch-map-full");
-        el.append(box, close);
-        document.body.append(el);
-
         // Escape or the backdrop cancel moving a pin first, then close.
-        const onKey = (e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            if (moving) moving();
-            else this.collapse();
-          }
-        };
-        el.addEventListener("click", (e) => {
-          if (e.target !== el) return;
-          if (moving) moving();
-          else this.collapse();
-        });
-        close.addEventListener("click", () => this.collapse());
-        document.addEventListener("keydown", onKey, true);
-        overlay = { el, back, onKey, focus: document.activeElement };
+        overlay = openOverlay(
+          box,
+          () => (moving ? moving() : this.collapse()),
+          () => this.collapse(),
+        );
         map.scrollZoom.enable();
         requestAnimationFrame(() => {
           map.resize();
           if (refit) fit(true);
-          close.focus();
+          overlay?.closeBtn.focus();
         });
       },
 
@@ -455,10 +484,7 @@ document.addEventListener("alpine:init", () => {
         const o = overlay;
         if (!o) return;
         overlay = null;
-        document.removeEventListener("keydown", o.onKey, true);
-        box.classList.remove("branch-map-full");
-        if (o.back.isConnected) o.back.replaceWith(box);
-        o.el.remove();
+        o.close();
         if (map) {
           map.scrollZoom.disable();
           closePopups();
@@ -467,7 +493,6 @@ document.addEventListener("alpine:init", () => {
             fit?.();
           });
         }
-        o.focus?.focus?.({ preventScroll: true });
       },
 
       startPlacing(id, label) {
@@ -493,16 +518,412 @@ document.addEventListener("alpine:init", () => {
 
       destroy() {
         moving = null;
-        if (overlay) {
-          document.removeEventListener("keydown", overlay.onKey, true);
-          overlay.el.remove();
-          overlay = null;
-        }
+        overlay?.close(false);
+        overlay = null;
         located?.stop();
         resize?.disconnect();
         map?.remove();
         map = null;
         markers = [];
+      },
+    };
+  });
+});
+
+// CLUSTER_PX is how close (in pixels) pins are grouped into a cluster.
+const CLUSTER_PX = 34;
+
+// merchantPin is a merchant's branch pin: its brand icon (p.icon, the
+// components.CounterpartyIcon style) or initial on its color, dashed when
+// approximate.
+function merchantPin(p) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = p.approx ? "merchant-pin merchant-pin-approx" : "merchant-pin";
+  el.setAttribute("aria-label", `${p.merchant} · ${p.label}`);
+  const mark = document.createElement("span");
+  if (p.icon) {
+    mark.className = "merchant-pin-icon";
+    mark.style.cssText = p.icon;
+  } else {
+    mark.className = "merchant-pin-initial";
+    mark.style.cssText = p.fill;
+    mark.style.color = p.light ? "#18181b" : "#fff";
+    mark.textContent = p.initial;
+  }
+  el.append(mark);
+  return el;
+}
+
+// merchantPopup is a merchant's branch popup, built from text nodes (user
+// text); onDetails opens the merchant's details.
+function merchantPopup(p, onDetails) {
+  const el = document.createElement("div");
+  el.className = "branch-popup";
+  for (const text of [p.merchant, p.label, p.address]) {
+    if (!text) continue;
+    const line = document.createElement("p");
+    line.textContent = text;
+    el.append(line);
+  }
+  if (p.rating || p.price) {
+    const rate = document.createElement("p");
+    rate.className = "branch-popup-rating";
+    if (p.rating) {
+      const stars = document.createElement("span");
+      stars.className = "branch-popup-stars";
+      stars.textContent = "★".repeat(p.rating) + "☆".repeat(5 - p.rating);
+      stars.setAttribute("aria-label", `${p.rating} of 5 stars`);
+      rate.append(stars);
+    }
+    if (p.price) {
+      const price = document.createElement("span");
+      price.className = "branch-popup-price";
+      price.textContent = "$".repeat(p.price);
+      rate.append(price);
+    }
+    el.append(rate);
+  }
+  const dist = document.createElement("p");
+  dist.className = "branch-popup-dist";
+  dist.hidden = true;
+  el.append(dist);
+  p.distEl = dist;
+  if (p.approx) {
+    const note = document.createElement("p");
+    note.className = "branch-popup-note";
+    note.textContent = "Approximate position";
+    el.append(note);
+  }
+  const actions = document.createElement("div");
+  actions.className = "branch-popup-actions";
+  const a = document.createElement("a");
+  a.href = p.url;
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.textContent = "Open in Google Maps";
+  const details = document.createElement("button");
+  details.type = "button";
+  details.textContent = "Details";
+  details.addEventListener("click", onDetails);
+  actions.append(a, details);
+  el.append(actions);
+  return el;
+}
+
+// merchantsMap shows every active merchant's placed branches (data-points:
+// [{id, merchant, label, address, url, lat, lng, approx, icon, fill,
+// initial, light, labels, search, details}]) on one map, narrowed by q (the
+// search) and labels (a pin matching any). A popup's Details opens the
+// merchant's details drawer.
+document.addEventListener("alpine:init", () => {
+  Alpine.data("merchantsMap", () => {
+    let map = null;
+    let ml = null;
+    let resize = null;
+    let overlay = null;
+    let box = null;
+    // geo follows the user's location (userLocation), here is its last fix.
+    let geo = null;
+    let here = null;
+    let points = [];
+    // markers are the points' pins, in their order.
+    let markers = [];
+    // visible are the points matching the filters.
+    let visible = [];
+    // clusters are the pins of the points grouped (showMatching).
+    let clusters = [];
+
+    const closePopups = () => {
+      for (const m of markers) if (m.getPopup()?.isOpen()) m.togglePopup();
+    };
+
+    const fit = (animate = false) => {
+      if (!map || !visible.length) return;
+      if (visible.length === 1) {
+        const p = visible[0];
+        if (animate) map.easeTo({ center: [p.lng, p.lat], zoom: 15 });
+        else map.jumpTo({ center: [p.lng, p.lat], zoom: 15 });
+        return;
+      }
+      const b = new ml.LngLatBounds();
+      for (const p of visible) b.extend([p.lng, p.lat]);
+      map.fitBounds(b, { padding: 48, maxZoom: 16, animate });
+    };
+
+    return {
+      q: "",
+      labels: [],
+      total: 0,
+      shown: 0,
+      // The nearby list: located once the user's location is known,
+      // nearbyCount the merchants it could show, nearbyLimit how many it does.
+      located: false,
+      locating: false,
+      locError: "",
+      nearbyCount: 0,
+      nearbyLimit: 8,
+      // nearbySort is "near" (by distance) or "rated" (best rated first,
+      // within nearbyRadius meters, 0 any distance); remembered.
+      nearbySort: "near",
+      nearbyRadius: 5000,
+
+      async init() {
+        box = this.$refs.map;
+        this.restoreNearby();
+        try {
+          points = JSON.parse(this.$el.dataset.points || "[]");
+        } catch {
+          points = [];
+        }
+        this.total = points.length;
+        this.filter(this.q, this.labels);
+        if (!box || !points.length) return;
+        const fail = () => {
+          box.textContent = "Couldn't load the map.";
+          box.classList.add("branch-map-error");
+        };
+        try {
+          ml = await loadMapLibre();
+        } catch {
+          return fail();
+        }
+        if (!box.isConnected) return;
+        try {
+          map = newMap(ml, box, { scrollZoom: true });
+        } catch {
+          return fail();
+        }
+
+        markers = points.map((p) => {
+          const el = merchantPin(p);
+          const marker = new ml.Marker({ element: el }).setLngLat([p.lng, p.lat]);
+          const tip = new ml.Popup({ closeButton: false, closeOnClick: false, offset: 18, className: "branch-tip" }).setText(
+            `${p.merchant} · ${p.label}`,
+          );
+          el.addEventListener("mouseenter", () => {
+            if (!marker.getPopup().isOpen()) tip.setLngLat(marker.getLngLat()).addTo(map);
+          });
+          el.addEventListener("mouseleave", () => tip.remove());
+          el.addEventListener("click", () => tip.remove());
+          const details = () => {
+            closePopups();
+            this.collapse();
+            htmx.ajax("GET", p.details, { target: "#drawer", swap: "innerHTML" });
+          };
+          const popup = new ml.Popup({ closeButton: false, offset: 18, maxWidth: "260px" }).setDOMContent(merchantPopup(p, details));
+          return marker.setPopup(popup).addTo(map);
+        });
+        this.showMatching();
+        map.on("zoomend", () => this.showMatching());
+
+        geo = userLocation(ml, map, points, {
+          onFix: (at) => {
+            here = at;
+            this.located = true;
+            this.locating = false;
+            this.locError = "";
+            this.renderNearby();
+          },
+          onError: (msg) => {
+            this.locating = false;
+            if (!here) this.locError = msg;
+          },
+        });
+        if (this.locating) geo.start(false);
+
+        // Size the map to its box once laid out, fitting the pins the first
+        // time.
+        let first = true;
+        resize = new ResizeObserver(() => {
+          map?.resize();
+          if (first) {
+            first = false;
+            fit();
+          }
+        });
+        resize.observe(box);
+      },
+
+      toggleLabel(l) {
+        this.labels = this.labels.includes(l) ? this.labels.filter((x) => x !== l) : [...this.labels, l];
+      },
+
+      // filter keeps the points matching the search and the labels, fitting
+      // the map to them.
+      filter(q, labels) {
+        const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        visible = points.filter(
+          (p) => words.every((w) => p.search.includes(w)) && (!labels.length || labels.some((l) => p.labels.includes(l))),
+        );
+        this.shown = visible.length;
+        if (!map) return;
+        fit(true);
+        this.showMatching();
+        this.renderNearby();
+      },
+
+      // showMatching shows the pins of the points kept, grouping the ones
+      // too close to tell apart (on screen) into a cluster pin of their
+      // count, which zooms in on them.
+      showMatching() {
+        if (!map) return;
+        for (const c of clusters) c.remove();
+        clusters = [];
+        const keep = new Set(visible);
+        const groups = [];
+        markers.forEach((m, i) => {
+          const p = points[i];
+          if (!keep.has(p)) {
+            if (m.getPopup()?.isOpen()) m.togglePopup();
+            m.getElement().style.display = "none";
+            return;
+          }
+          const at = map.project([p.lng, p.lat]);
+          const g = groups.find((g) => Math.hypot(g.x - at.x, g.y - at.y) < CLUSTER_PX);
+          if (g) g.members.push(i);
+          else groups.push({ x: at.x, y: at.y, members: [i] });
+        });
+        for (const g of groups) {
+          const solo = g.members.length === 1;
+          for (const i of g.members) {
+            const m = markers[i];
+            if (!solo && m.getPopup()?.isOpen()) m.togglePopup();
+            m.getElement().style.display = solo ? "" : "none";
+          }
+          if (solo) continue;
+          const b = new ml.LngLatBounds();
+          for (const i of g.members) b.extend([points[i].lng, points[i].lat]);
+          const el = document.createElement("button");
+          el.type = "button";
+          el.className = "merchant-cluster";
+          el.textContent = String(g.members.length);
+          el.setAttribute("aria-label", `${g.members.length} branches: zoom in`);
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            map.fitBounds(b, { padding: 64, maxZoom: Math.max(map.getZoom() + 2, 17) });
+          });
+          clusters.push(new ml.Marker({ element: el }).setLngLat(b.getCenter()).addTo(map));
+        }
+      },
+
+      // locate asks for the user's location (the browser's prompt), for the
+      // nearby list.
+      locate() {
+        this.locating = true;
+        this.locError = "";
+        geo?.start(false);
+      },
+
+      // renderNearby shows the merchants closest to the user, each by its
+      // nearest branch kept by the filters, sorted by distance.
+      renderNearby() {
+        const list = this.$refs.nearby;
+        if (!here || !list) return;
+        const nearest = new Map();
+        for (const p of visible) {
+          const d = here.distanceTo(new ml.LngLat(p.lng, p.lat));
+          const best = nearest.get(p.details);
+          if (!best || d < best.d) nearest.set(p.details, { i: points.indexOf(p), d });
+        }
+        let sorted = [...nearest.values()];
+        if (this.nearbySort === "rated") {
+          // Unrated ones last, ties by distance.
+          if (this.nearbyRadius) sorted = sorted.filter((n) => n.d <= this.nearbyRadius);
+          sorted.sort((a, b) => (points[b.i].rating || 0) - (points[a.i].rating || 0) || a.d - b.d);
+        } else sorted.sort((a, b) => a.d - b.d);
+        this.nearbyCount = sorted.length;
+        const rows = new Map([...list.children].map((li) => [Number(li.dataset.i), li]));
+        for (const li of rows.values()) li.hidden = true;
+        for (const { i, d } of sorted.slice(0, this.nearbyLimit)) {
+          const li = rows.get(i);
+          if (!li) continue;
+          li.querySelector("[data-dist]").textContent = formatDistance(d);
+          li.hidden = false;
+          list.append(li);
+        }
+      },
+
+      // setNearby changes the list's sort or radius, remembering it.
+      setNearby(key, value) {
+        if (key === "sort") this.nearbySort = value === "rated" ? "rated" : "near";
+        else this.nearbyRadius = Number(value) || 0;
+        this.nearbyLimit = 8;
+        try {
+          localStorage.setItem("merchantsNearby", JSON.stringify({ sort: this.nearbySort, radius: this.nearbyRadius }));
+        } catch {}
+        this.renderNearby();
+      },
+
+      // restoreNearby picks the remembered sort and radius back, checking
+      // their pills.
+      restoreNearby() {
+        let saved = null;
+        try {
+          saved = JSON.parse(localStorage.getItem("merchantsNearby") || "null");
+        } catch {}
+        if (!saved) return;
+        this.nearbySort = saved.sort === "rated" ? "rated" : "near";
+        this.nearbyRadius = Number(saved.radius) || 0;
+        const check = (name, value) => {
+          const input = this.$el.querySelector(`input[name="${name}"][value="${value}"]`);
+          if (input) input.checked = true;
+        };
+        check("nearby_sort", this.nearbySort);
+        check("nearby_radius", this.nearbyRadius ? String(this.nearbyRadius) : "");
+      },
+
+      showMoreNearby() {
+        this.nearbyLimit += 8;
+        this.renderNearby();
+      },
+
+      // focusPoint flies the map to the point's pin and opens its popup.
+      focusPoint(i) {
+        const p = points[i];
+        if (!map || !p) return;
+        closePopups();
+        box.scrollIntoView({ behavior: "smooth", block: "center" });
+        map.once("moveend", () => {
+          this.showMatching();
+          const m = markers[i];
+          if (m && !m.getPopup().isOpen()) m.togglePopup();
+        });
+        map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 16) });
+      },
+
+      expand() {
+        if (!map || overlay) return;
+        overlay = openOverlay(
+          box,
+          () => this.collapse(),
+          () => this.collapse(),
+        );
+        requestAnimationFrame(() => {
+          map.resize();
+          fit(true);
+          overlay?.closeBtn.focus();
+        });
+      },
+
+      collapse() {
+        const o = overlay;
+        if (!o) return;
+        overlay = null;
+        o.close();
+        closePopups();
+        requestAnimationFrame(() => map?.resize());
+      },
+
+      destroy() {
+        overlay?.close(false);
+        overlay = null;
+        geo?.stop();
+        resize?.disconnect();
+        map?.remove();
+        map = null;
+        markers = [];
+        clusters = [];
       },
     };
   });
