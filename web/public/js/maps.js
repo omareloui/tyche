@@ -1,31 +1,36 @@
 // branchMap shows a merchant's branches (data-points: [{id, label, address,
-// url, lat, lng, approx}]) on a Leaflet map, in its x-ref="map". A pin's
-// popup moves it (drag it, saved on drop); startPlacing(id, label) places an
-// unplaced branch where the map is tapped. Both PUT data-place-url<id>/coords
-// and swap the answered map in. expand() shows the map full screen (as a
-// receipt's image): its element moves to an overlay on the body, a drawer's
-// transform would hold a fixed one in. Leaflet is only loaded the first time
-// a map is shown.
-let leafletLoading = null;
+// url, lat, lng, approx}]) on a MapLibre map in its x-ref="map", drawn with
+// the app's own style (/styles/map-style.json, OpenFreeMap's vector tiles).
+// A pin's popup moves it (drag it, saved on drop); startPlacing(id, label)
+// places an unplaced branch where the map is tapped. Both PUT
+// data-place-url<id>/coords and swap the answered map in. expand() shows the
+// map full screen (as a receipt's image): its element moves to an overlay on
+// the body, a drawer's transform would hold a fixed one in. MapLibre is only
+// loaded the first time a map is shown.
+const MAP_STYLE = "/styles/map-style.json";
+let maplibreLoading = null;
+// pendingView is the view of a map whose save is swapping it ({id, center,
+// zoom, expanded}): its new one opens the same, expanded again if it was.
+let pendingView = null;
 
-function loadLeaflet() {
-  if (window.L) return Promise.resolve(window.L);
-  leafletLoading ??= new Promise((resolve, reject) => {
+function loadMapLibre() {
+  if (window.maplibregl) return Promise.resolve(window.maplibregl);
+  maplibreLoading ??= new Promise((resolve, reject) => {
     const css = document.createElement("link");
     css.rel = "stylesheet";
-    css.href = "/styles/leaflet.css";
+    css.href = "/styles/maplibre-gl.css";
     document.head.append(css);
     const js = document.createElement("script");
-    js.src = "/js/vendor/leaflet.lib.js";
-    js.onload = () => resolve(window.L);
+    js.src = "/js/vendor/maplibre-gl.lib.js";
+    js.onload = () => resolve(window.maplibregl);
     js.onerror = () => {
-      leafletLoading = null;
+      maplibreLoading = null;
       js.remove();
-      reject(new Error("leaflet failed to load"));
+      reject(new Error("maplibre failed to load"));
     };
     document.head.append(js);
   });
-  return leafletLoading;
+  return maplibreLoading;
 }
 
 // branchPopup is a pin's popup, built from text nodes (the labels are user
@@ -69,30 +74,55 @@ function branchPopup(p, onMove) {
   return el;
 }
 
-// infoAttribution is OpenStreetMap's credit (its license asks for one) folded
-// behind an "i" button, as its guidelines allow on small maps.
-function infoAttribution(L) {
-  const Info = L.Control.extend({
-    options: { position: "bottomright" },
+// control is a MapLibre control of buttons, grouped as the zoom ones.
+function control(className, build) {
+  let el = null;
+  return {
     onAdd() {
-      const el = L.DomUtil.create("div", "branch-attribution");
-      const btn = L.DomUtil.create("button", "branch-attribution-btn", el);
+      el = document.createElement("div");
+      el.className = `maplibregl-ctrl maplibregl-ctrl-group ${className}`;
+      build(el);
+      return el;
+    },
+    onRemove() {
+      el?.remove();
+    },
+  };
+}
+
+// creditControl is the map data's credit (OpenFreeMap, OpenMapTiles,
+// OpenStreetMap: their terms ask for one) folded behind an "i" button that
+// toggles it, as OpenStreetMap's guidelines allow on small maps.
+function creditControl() {
+  let el = null;
+  return {
+    onAdd() {
+      el = document.createElement("div");
+      el.className = "maplibregl-ctrl branch-credit";
+      const text = document.createElement("span");
+      text.className = "branch-credit-text";
+      text.id = `branch-credit-${Math.random().toString(36).slice(2)}`;
+      text.innerHTML =
+        '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; OpenStreetMap</a>';
+      const btn = document.createElement("button");
       btn.type = "button";
+      btn.className = "branch-credit-btn";
       btn.textContent = "i";
       btn.setAttribute("aria-label", "Map data credits");
+      btn.setAttribute("aria-controls", text.id);
       btn.setAttribute("aria-expanded", "false");
-      const text = L.DomUtil.create("span", "branch-attribution-text", el);
-      text.innerHTML =
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>';
-      L.DomEvent.disableClickPropagation(el);
-      L.DomEvent.on(btn, "click", () => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
         const open = el.classList.toggle("open");
         btn.setAttribute("aria-expanded", String(open));
       });
+      el.append(text, btn);
       return el;
     },
-  });
-  return new Info();
+    onRemove() {
+      el?.remove();
+    },
+  };
 }
 
 const LOCATE_ICON =
@@ -104,16 +134,30 @@ function formatDistance(m) {
   return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km away`;
 }
 
+// circle is a GeoJSON polygon of radius meters around center.
+function circle(center, meters) {
+  const ring = [];
+  const lat = (center.lat * Math.PI) / 180;
+  const dLat = meters / 111320;
+  const dLng = meters / (111320 * Math.max(Math.cos(lat), 0.01));
+  for (let i = 0; i <= 64; i++) {
+    const a = (i / 64) * 2 * Math.PI;
+    ring.push([center.lng + dLng * Math.cos(a), center.lat + dLat * Math.sin(a)]);
+  }
+  return { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} };
+}
+
 // userLocation shows where the user is (the browser's geolocation, never sent
-// to the server) as a dot with its accuracy, filling the popups' distances
-// (points' distEl). Its button asks for the location (the browser's prompt
-// only then) and centers on it and the nearest branch; where it's already
-// allowed, the dot shows on its own, the map left as it is.
-function userLocation(L, map, points) {
+// to the server) as a dot in its accuracy's ring, filling the popups'
+// distances (points' distEl). Its button asks for the location (the
+// browser's prompt only then) and centers on it and the nearest branch;
+// where it's already allowed, the dot shows on its own, the map left as it
+// is.
+function userLocation(ml, map, points) {
   let watch = null;
   let dot = null;
-  let ring = null;
   let here = null;
+  let acc = 0;
   let center = false;
   let btn = null;
 
@@ -126,12 +170,27 @@ function userLocation(L, map, points) {
   const centerOn = () => {
     let nearest = null;
     for (const p of points) {
-      const d = here.distanceTo([p.lat, p.lng]);
+      const d = here.distanceTo(new ml.LngLat(p.lng, p.lat));
       if (!nearest || d < nearest.d) nearest = { p, d };
     }
     // The nearest branch with the user, unless it's a city away.
-    if (nearest && nearest.d < 30000) map.fitBounds([here, [nearest.p.lat, nearest.p.lng]], { padding: [40, 40], maxZoom: 16 });
-    else map.setView(here, Math.max(map.getZoom(), 15));
+    if (nearest && nearest.d < 30000) {
+      const b = new ml.LngLatBounds(here, here).extend([nearest.p.lng, nearest.p.lat]);
+      map.fitBounds(b, { padding: 48, maxZoom: 16 });
+    } else map.easeTo({ center: here, zoom: Math.max(map.getZoom(), 15) });
+  };
+
+  // drawRing draws the accuracy ring once the style is in (a source can't be
+  // added before).
+  const drawRing = () => {
+    if (!here) return;
+    if (!map.isStyleLoaded()) return map.once("idle", drawRing);
+    const data = circle(here, acc);
+    const src = map.getSource("branch-me");
+    if (src) return src.setData(data);
+    map.addSource("branch-me", { type: "geojson", data });
+    map.addLayer({ id: "branch-me-fill", type: "fill", source: "branch-me", paint: { "fill-color": "#38bdf8", "fill-opacity": 0.12 } });
+    map.addLayer({ id: "branch-me-line", type: "line", source: "branch-me", paint: { "line-color": "#38bdf8", "line-opacity": 0.4, "line-width": 1 } });
   };
 
   const stop = () => {
@@ -140,23 +199,17 @@ function userLocation(L, map, points) {
   };
 
   const onFix = (pos) => {
-    here = L.latLng(pos.coords.latitude, pos.coords.longitude);
-    const acc = Math.min(pos.coords.accuracy || 0, 5000);
+    here = new ml.LngLat(pos.coords.longitude, pos.coords.latitude);
+    acc = Math.min(pos.coords.accuracy || 0, 5000);
     if (!dot) {
-      ring = L.circle(here, { radius: acc, className: "branch-me-ring", interactive: false }).addTo(map);
-      dot = L.marker(here, {
-        icon: L.divIcon({ className: "branch-me", iconSize: [16, 16], iconAnchor: [8, 8], tooltipAnchor: [0, -9] }),
-        keyboard: false,
-        zIndexOffset: -1000,
-      })
-        .bindTooltip("You", { direction: "top" })
-        .addTo(map);
-    } else {
-      dot.setLatLng(here);
-      ring.setLatLng(here).setRadius(acc);
-    }
+      const el = document.createElement("div");
+      el.className = "branch-me";
+      el.title = "You";
+      dot = new ml.Marker({ element: el }).setLngLat(here).addTo(map);
+    } else dot.setLngLat(here);
+    drawRing();
     for (const p of points) {
-      p.distEl.textContent = formatDistance(here.distanceTo([p.lat, p.lng]));
+      p.distEl.textContent = formatDistance(here.distanceTo(new ml.LngLat(p.lng, p.lat)));
       p.distEl.hidden = false;
     }
     setState("on", "Show my location");
@@ -186,20 +239,17 @@ function userLocation(L, map, points) {
     watch = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
   };
 
-  const Locate = L.Control.extend({
-    options: { position: "topleft" },
-    onAdd() {
-      const bar = L.DomUtil.create("div", "leaflet-bar branch-locate");
-      btn = L.DomUtil.create("button", "", bar);
+  map.addControl(
+    control("branch-locate", (el) => {
+      btn = document.createElement("button");
       btn.type = "button";
       btn.innerHTML = LOCATE_ICON;
       setState("off", "Show my location");
-      L.DomEvent.disableClickPropagation(bar);
-      L.DomEvent.on(btn, "click", () => start(true));
-      return bar;
-    },
-  });
-  new Locate().addTo(map);
+      btn.addEventListener("click", () => start(true));
+      el.append(btn);
+    }),
+    "top-left",
+  );
 
   navigator.permissions
     ?.query({ name: "geolocation" })
@@ -209,23 +259,36 @@ function userLocation(L, map, points) {
   return { stop };
 }
 
-function branchIcon(L, approx, moving) {
-  const cls = ["branch-pin", approx && "branch-pin-approx", moving && "branch-pin-moving"].filter(Boolean).join(" ");
-  return L.divIcon({ className: cls, iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -10], tooltipAnchor: [0, -10] });
+// branchPin is a branch's pin: dashed when approximate, ringed while it can
+// be dragged (.branch-pin-moving).
+function branchPin(p) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = p.approx ? "branch-pin branch-pin-approx" : "branch-pin";
+  el.setAttribute("aria-label", p.label);
+  return el;
 }
 
 document.addEventListener("alpine:init", () => {
   Alpine.data("branchMap", () => {
-    // Kept out of Alpine's reactive state: a proxied Leaflet map breaks.
+    // Kept out of Alpine's reactive state: a proxied map breaks.
     let map = null;
     let resize = null;
     let fit = null;
+    let markers = [];
     // overlay is the full screen map's overlay, null when not expanded.
     let overlay = null;
     // box is the map's element (x-ref="map").
     let box = null;
     // located shows the user's location (userLocation).
     let located = null;
+    // moving cancels the pin being moved, null when none.
+    let moving = null;
+
+    const closePopups = () => {
+      for (const m of markers) if (m.getPopup()?.isOpen()) m.togglePopup();
+    };
+
     return {
       // placing is the unplaced branch being placed ({id, label}), null when
       // none.
@@ -241,68 +304,112 @@ document.addEventListener("alpine:init", () => {
           return;
         }
         if (!points.length) return;
-        let L;
-        try {
-          L = await loadLeaflet();
-        } catch {
+        const restore = pendingView?.id === this.$el.id ? pendingView : null;
+        pendingView = null;
+        const fail = () => {
           box.textContent = "Couldn't load the map.";
           box.classList.add("branch-map-error");
-          return;
+        };
+        let ml;
+        try {
+          ml = await loadMapLibre();
+        } catch {
+          return fail();
         }
         if (!box.isConnected) return;
 
-        map = L.map(box, { scrollWheelZoom: false, zoomSnap: 0.5, attributionControl: false });
-        // OpenStreetMap's own tiles (no key), darkened by .branch-map-tiles.
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          className: "branch-map-tiles",
-        }).addTo(map);
-        infoAttribution(L).addTo(map);
+        const bounds = new ml.LngLatBounds();
+        for (const p of points) bounds.extend([p.lng, p.lat]);
+        fit = (animate = false) => {
+          if (!map) return;
+          if (points.length === 1) map.jumpTo({ center: [points[0].lng, points[0].lat], zoom: 15 });
+          else map.fitBounds(bounds, { padding: 32, maxZoom: 16, animate });
+        };
 
-        for (const p of points) {
-          const marker = L.marker([p.lat, p.lng], { icon: branchIcon(L, p.approx, false), title: p.label });
-          const move = () => {
-            map.closePopup();
-            marker.setIcon(branchIcon(L, p.approx, true));
-            marker.dragging.enable();
-            marker.once("dragend", () => {
-              marker.dragging.disable();
-              const at = marker.getLatLng();
-              this.save(p.id, at.lat, at.lng);
-            });
-          };
-          marker.bindPopup(branchPopup(p, move), { closeButton: false }).bindTooltip(p.label, { direction: "top" }).addTo(map);
+        try {
+          map = new ml.Map({
+            container: box,
+            style: MAP_STYLE,
+            bounds: !restore && points.length > 1 ? bounds : undefined,
+            fitBoundsOptions: { padding: 32, maxZoom: 16 },
+            center: restore?.center ?? (points.length === 1 ? [points[0].lng, points[0].lat] : undefined),
+            zoom: restore?.zoom ?? (points.length === 1 ? 15 : undefined),
+            attributionControl: false,
+            scrollZoom: false,
+            dragRotate: false,
+            pitchWithRotate: false,
+            maxPitch: 0,
+            renderWorldCopies: false,
+          });
+        } catch {
+          return fail();
         }
+        map.touchZoomRotate.disableRotation();
+        map.keyboard.disableRotation();
+        map.addControl(new ml.NavigationControl({ showCompass: false }), "top-left");
+        map.addControl(creditControl(), "bottom-right");
 
-        located = userLocation(L, map, points);
+        markers = points.map((p) => {
+          const el = branchPin(p);
+          const marker = new ml.Marker({ element: el }).setLngLat([p.lng, p.lat]);
+          // The label on hover, the popup on click.
+          const tip = new ml.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: "branch-tip" }).setText(p.label);
+          el.addEventListener("mouseenter", () => {
+            if (!marker.getPopup().isOpen()) tip.setLngLat(marker.getLngLat()).addTo(map);
+          });
+          el.addEventListener("mouseleave", () => tip.remove());
+          el.addEventListener("click", () => tip.remove());
+          const move = () => {
+            moving?.();
+            closePopups();
+            const from = marker.getLngLat();
+            const onDrop = () => {
+              moving = null;
+              marker.setDraggable(false);
+              const at = marker.getLngLat();
+              this.save(p.id, at.lat, at.lng);
+            };
+            // Clicking away (the map, the backdrop) or Escape cancels it.
+            moving = () => {
+              moving = null;
+              marker.off("dragend", onDrop);
+              marker.setDraggable(false).setLngLat(from);
+              el.classList.remove("branch-pin-moving");
+            };
+            el.classList.add("branch-pin-moving");
+            marker.setDraggable(true);
+            marker.once("dragend", onDrop);
+          };
+          const popup = new ml.Popup({ closeButton: false, offset: 14, maxWidth: "240px" }).setDOMContent(branchPopup(p, move));
+          return marker.setPopup(popup).addTo(map);
+        });
+
+        located = userLocation(ml, map, points);
 
         map.on("click", (e) => {
+          if (moving) return moving();
           if (!this.placing) return;
           const id = this.placing.id;
           this.placing = null;
-          this.save(id, e.latlng.lat, e.latlng.lng);
+          this.save(id, e.lngLat.lat, e.lngLat.lng);
         });
-
-        const latlngs = points.map((p) => [p.lat, p.lng]);
-        fit = () => {
-          if (latlngs.length === 1) map.setView(latlngs[0], 15);
-          else map.fitBounds(latlngs, { padding: [24, 24], maxZoom: 16 });
-        };
-        fit();
 
         // The drawer animates open: size the map to its box once it settles.
         let first = true;
         resize = new ResizeObserver(() => {
-          map.invalidateSize();
+          map?.resize();
           if (first) {
             first = false;
-            fit();
+            if (!restore) fit();
           }
         });
         resize.observe(box);
+        if (restore?.expanded) this.expand(false);
       },
 
-      expand() {
+      // expand shows the map full screen, fitting its pins unless refit is
+      // false (reopened as it was).
+      expand(refit = true) {
         if (!map || overlay) return;
         const back = document.createComment("branch-map");
         box.replaceWith(back);
@@ -320,22 +427,26 @@ document.addEventListener("alpine:init", () => {
         el.append(box, close);
         document.body.append(el);
 
+        // Escape or the backdrop cancel moving a pin first, then close.
         const onKey = (e) => {
           if (e.key === "Escape") {
             e.stopPropagation();
-            this.collapse();
+            if (moving) moving();
+            else this.collapse();
           }
         };
         el.addEventListener("click", (e) => {
-          if (e.target === el) this.collapse();
+          if (e.target !== el) return;
+          if (moving) moving();
+          else this.collapse();
         });
         close.addEventListener("click", () => this.collapse());
         document.addEventListener("keydown", onKey, true);
         overlay = { el, back, onKey, focus: document.activeElement };
-        map.scrollWheelZoom.enable();
+        map.scrollZoom.enable();
         requestAnimationFrame(() => {
-          map.invalidateSize();
-          fit();
+          map.resize();
+          if (refit) fit(true);
           close.focus();
         });
       },
@@ -349,10 +460,10 @@ document.addEventListener("alpine:init", () => {
         if (o.back.isConnected) o.back.replaceWith(box);
         o.el.remove();
         if (map) {
-          map.scrollWheelZoom.disable();
-          map.closePopup();
+          map.scrollZoom.disable();
+          closePopups();
           requestAnimationFrame(() => {
-            map?.invalidateSize();
+            map?.resize();
             fit?.();
           });
         }
@@ -360,7 +471,7 @@ document.addEventListener("alpine:init", () => {
       },
 
       startPlacing(id, label) {
-        map?.closePopup();
+        closePopups();
         this.placing = { id, label };
       },
 
@@ -368,8 +479,10 @@ document.addEventListener("alpine:init", () => {
         this.placing = null;
       },
 
+      // save PUTs where the branch is, its answer swapping the map in: kept
+      // as it's seen (pendingView), expanded or not.
       save(id, lat, lng) {
-        this.collapse();
+        if (map) pendingView = { id: this.$el.id, center: map.getCenter().toArray(), zoom: map.getZoom(), expanded: !!overlay };
         htmx.ajax("PUT", `${this.$el.dataset.placeUrl}${encodeURIComponent(id)}/coords`, {
           source: this.$el,
           target: this.$el,
@@ -379,6 +492,7 @@ document.addEventListener("alpine:init", () => {
       },
 
       destroy() {
+        moving = null;
         if (overlay) {
           document.removeEventListener("keydown", overlay.onKey, true);
           overlay.el.remove();
@@ -388,6 +502,7 @@ document.addEventListener("alpine:init", () => {
         resize?.disconnect();
         map?.remove();
         map = null;
+        markers = [];
       },
     };
   });
