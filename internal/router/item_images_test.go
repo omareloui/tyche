@@ -74,6 +74,7 @@ func TestItemImages(t *testing.T) {
 		mw.Close()
 		req, _ := http.NewRequest("PUT", srv.URL+"/item-pictures/"+id, &body)
 		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("HX-Current-URL", srv.URL+"/items?range="+models.ItemsRangeAll)
 		res, b := send(req)
 		return res, string(b)
 	}
@@ -95,7 +96,10 @@ func TestItemImages(t *testing.T) {
 
 	// A big PNG is cropped and shrunk into a small square WebP, shown in the details.
 	res, body = upload(milk, photo(2000, 1000, color.RGBA{200, 30, 30, 255}))
-	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("HX-Trigger"), "items-changed") || !strings.Contains(body, "Change picture") {
+	// On the items page, its row comes out of band (the page keeps its
+	// search and filters), not a re-render.
+	if res.StatusCode != 200 || strings.Contains(res.Header.Get("HX-Trigger"), "items-changed") || !strings.Contains(body, "Change picture") ||
+		!strings.Contains(body, `id="item-`+milk+`"`) || strings.Count(body, "hx-swap-oob") != 1 {
 		t.Fatalf("set picture: %d %q", res.StatusCode, body)
 	}
 	m, err := repo.GetItem(ctx, milk)

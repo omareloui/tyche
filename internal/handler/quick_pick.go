@@ -457,8 +457,8 @@ func (h Handler) ItemCategoryPicker(w http.ResponseWriter, r *http.Request) (tem
 	return views.ItemCategoryPicker(&it.Item, cats), nil
 }
 
-// SetItemCategoryPick saves an item's picked category, answering the pick;
-// the items list re-renders on items-changed.
+// SetItemCategoryPick saves an item's picked category, answering the pick
+// and, on the items page, its row out of band.
 func (h Handler) SetItemCategoryPick(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	it, err := h.item(r)
 	if err != nil {
@@ -485,8 +485,11 @@ func (h Handler) SetItemCategoryPick(w http.ResponseWriter, r *http.Request) (te
 	if it, err = h.item(r); err != nil {
 		return nil, err
 	}
-	addHXTrigger(w, views.ItemsChangedEvent)
-	return views.ItemCategoryPick(&it.Item), nil
+	oob, err := h.itemsChangedOOB(r, it.Item.ID)
+	if err != nil {
+		return nil, err
+	}
+	return joinComponents(views.ItemCategoryPick(&it.Item), oob), nil
 }
 
 // setTxAccountPick moves the transaction to the picked account, one of the

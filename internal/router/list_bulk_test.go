@@ -52,10 +52,36 @@ func TestItemsBulk(t *testing.T) {
 	}
 
 	bulk := callHandler(ctx, h.BulkEditItems)
-	trig, _ := bulkTrigger(t, bulk, "/items/bulk-edit", url.Values{"id": {items[0].ID, items[2].ID}, "category_id": {cat.ID}})
-	if !strings.Contains(trig, `"bulk-done":{"skipped":0,"updated":2}`) || !strings.Contains(trig, "items-changed") {
-		t.Errorf("HX-Trigger = %q", trig)
+	trig, body := bulkTrigger(t, bulk, "/items/bulk-edit", url.Values{"id": {items[0].ID, items[2].ID}, "category_id": {cat.ID}})
+	if !strings.Contains(trig, `"bulk-done":{"skipped":0,"updated":2}`) || strings.Contains(trig, "items-changed") || body != "" {
+		t.Errorf("HX-Trigger = %q, body = %q: want the rows changed in place, nothing off the items page", trig, body)
 	}
+
+	// On the items page, the changed rows and the category filters come
+	// out of band (keeping its search and filters), not a re-render.
+	w := httptest.NewRecorder()
+	form := url.Values{"id": {items[2].ID}, "category_id": {models.TxFilterNone}}
+	r := httptest.NewRequest("POST", "/items/bulk-edit", strings.NewReader(form.Encode())).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("HX-Current-URL", "http://localhost/items?range="+models.ItemsRangeAll)
+	c, err := h.BulkEditItems(w, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := c.Render(ctx, &sb); err != nil {
+		t.Fatal(err)
+	}
+	oob := sb.String()
+	if strings.Contains(w.Header().Get("HX-Trigger"), "items-changed") ||
+		!strings.Contains(oob, `id="item-`+items[2].ID+`"`) || strings.Contains(oob, `id="item-`+items[0].ID+`"`) ||
+		!strings.Contains(oob, `id="items-category-filters"`) || strings.Count(oob, "hx-swap-oob") != 4 {
+		t.Errorf("HX-Trigger = %q, body = %q: want cheese's row and the sums out of band", w.Header().Get("HX-Trigger"), oob)
+	}
+	if it, _ := repo.GetItem(ctx, items[2].ID); it.Item.Category != nil {
+		t.Errorf("cheese category = %+v, want none", it.Item.Category)
+	}
+	bulkTrigger(t, bulk, "/items/bulk-edit", url.Values{"id": {items[2].ID}, "category_id": {cat.ID}})
 	if it, _ := repo.GetItem(ctx, items[2].ID); it.Item.Category == nil || it.Item.Category.ID != cat.ID {
 		t.Errorf("cheese category = %+v, want dairy", it.Item.Category)
 	}

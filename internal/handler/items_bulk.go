@@ -71,7 +71,8 @@ func (h Handler) ItemsBulkPicker(w http.ResponseWriter, r *http.Request) (templ.
 }
 
 // BulkEditItems sets the selected items' category (category_id, none =
-// remove it) or merges them into one (into_id), the list re-rendered.
+// remove it), their rows re-rendered out of band, or merges them into one
+// (into_id), the list re-rendered.
 func (h Handler) BulkEditItems(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	ids, err := bulkIDs(r)
 	if err != nil {
@@ -124,6 +125,11 @@ func (h Handler) BulkEditItems(w http.ResponseWriter, r *http.Request) (templ.Co
 			updated++
 		}
 		l.Info("set items category", zap.Int("count", updated))
+		oob, err := h.itemsChangedOOB(r, ids...)
+		if err != nil {
+			return nil, err
+		}
+		return bulkAnswer(w, hxEvents{}.done(updated, skipped), oob)
 	default:
 		return bulkNotice(w, errBulkNoChange.Message)
 	}

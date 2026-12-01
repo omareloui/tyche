@@ -66,8 +66,7 @@ func (h Handler) SetItemImage(w http.ResponseWriter, r *http.Request) (templ.Com
 	}
 	l.Info("set an item's picture", zap.String("id", it.Item.ID), zap.Int("from_bytes", len(data)), zap.Int("bytes", len(th.Data)))
 
-	addHXTrigger(w, views.ItemsChangedEvent)
-	return h.answerItemDetails(w, r, it.Item.ID)
+	return h.answerItemDetailsRowOOB(w, r, it.Item.ID)
 }
 
 // DeleteItemImage deletes the item's picture, answering its details.
@@ -82,6 +81,5 @@ func (h Handler) DeleteItemImage(w http.ResponseWriter, r *http.Request) (templ.
 	}
 	logger.FromCtx(r.Context()).Info("deleted an item's picture", zap.String("id", it.Item.ID))
 
-	addHXTrigger(w, views.ItemsChangedEvent)
-	return h.answerItemDetails(w, r, it.Item.ID)
+	return h.answerItemDetailsRowOOB(w, r, it.Item.ID)
 }

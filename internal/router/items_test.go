@@ -205,7 +205,8 @@ func TestItems(t *testing.T) {
 	}
 
 	// The item's note, edited in place.
-	if res, body := do("PUT", "/item-notes/"+milk.Item.ID, url.Values{"note": {"Fresh only"}}); res.StatusCode != 200 || !strings.Contains(body, "Fresh only") || res.Header.Get("HX-Trigger") == "" {
+	// Off the items page, the editor alone.
+	if res, body := do("PUT", "/item-notes/"+milk.Item.ID, url.Values{"note": {"Fresh only"}}); res.StatusCode != 200 || !strings.Contains(body, "Fresh only") || strings.Contains(body, "hx-swap-oob") {
 		t.Errorf("note: %d", res.StatusCode)
 	}
 	if m, _ := repo.GetItem(ctx, milk.Item.ID); m.Item.Note != "Fresh only" {

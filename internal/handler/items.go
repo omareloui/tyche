@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,25 +60,71 @@ func (h Handler) ItemsList(w http.ResponseWriter, r *http.Request) (templ.Compon
 }
 
 func (h Handler) itemsList(r *http.Request) (*views.ItemsData, error) {
+	return h.itemsListOf(r, r.URL.Query(), true)
+}
+
+// itemsListOf is the list in the range of q, with its charges when charges.
+func (h Handler) itemsListOf(r *http.Request, q url.Values, charges bool) (*views.ItemsData, error) {
 	l := logger.FromCtx(r.Context())
 	claims := getClaims(r.Context())
 	def := claims.DefaultCurrency
-	rng := models.ParseItemsRange(r.URL.Query(), h.userToday(r.Context()), claims.MonthStart)
+	rng := models.ParseItemsRange(q, h.userToday(r.Context()), claims.MonthStart)
 	items, err := h.repo.GetItems(r.Context(), def, rng)
 	if err != nil {
 		l.Error("fetching items", zap.Error(err))
 		return nil, err
 	}
 	d := &views.ItemsData{Items: items, Def: &def, Range: rng, Any: len(items) > 0}
-	if d.Charges, err = h.repo.GetChargeStats(r.Context(), def, "", rng); err != nil {
-		l.Error("fetching charges", zap.Error(err))
-		return nil, err
+	if charges {
+		if d.Charges, err = h.repo.GetChargeStats(r.Context(), def, "", rng); err != nil {
+			l.Error("fetching charges", zap.Error(err))
+			return nil, err
+		}
 	}
 	if !rng.IsAll() {
 		// Only the ones bought in it.
 		d.Items = slices.DeleteFunc(items, func(s models.ItemSummary) bool { return s.Stats.Times == 0 })
 	}
 	return d, nil
+}
+
+// itemsChangedOOB re-renders out of band the rows of the items of ids and
+// what sums the items up, when on the items page (in its range): unlike
+// ItemsChangedEvent, the page keeps its search, filters and sort.
+func (h Handler) itemsChangedOOB(r *http.Request, ids ...string) (templ.Component, error) {
+	return h.itemsOOB(r, ids, true)
+}
+
+// itemRowsOOB is itemsChangedOOB for what only shows in the rows (a note,
+// a picture): the rows alone.
+func (h Handler) itemRowsOOB(r *http.Request, ids ...string) (templ.Component, error) {
+	return h.itemsOOB(r, ids, false)
+}
+
+func (h Handler) itemsOOB(r *http.Request, ids []string, sums bool) (templ.Component, error) {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil || u.Path != "/items" {
+		return templ.NopComponent, nil
+	}
+	d, err := h.itemsListOf(r, u.Query(), false)
+	if err != nil {
+		return nil, err
+	}
+	return views.ItemsChangedOOB(d, ids, sums), nil
+}
+
+// answerItemDetailsRowOOB answers the item's details (answerItemDetails)
+// and, on the items page, its row out of band.
+func (h Handler) answerItemDetailsRowOOB(w http.ResponseWriter, r *http.Request, id string) (templ.Component, error) {
+	oob, err := h.itemRowsOOB(r, id)
+	if err != nil {
+		return nil, err
+	}
+	details, err := h.answerItemDetails(w, r, id)
+	if err != nil {
+		return nil, err
+	}
+	return joinComponents(details, oob), nil
 }
 
 // item is the item of the path.
@@ -254,8 +301,15 @@ func (h Handler) EditItem(w http.ResponseWriter, r *http.Request) (templ.Compone
 	}
 	l.Info("updated item", zap.String("id", it.ID))
 
-	addHXTrigger(w, views.ItemsChangedEvent)
-	return h.answerItemDetails(w, r, it.ID)
+	oob, err := h.itemsChangedOOB(r, it.ID)
+	if err != nil {
+		return nil, err
+	}
+	details, err := h.answerItemDetails(w, r, it.ID)
+	if err != nil {
+		return nil, err
+	}
+	return joinComponents(details, oob), nil
 }
 
 // answerItemDetails answers the item's details into the drawer, in place of

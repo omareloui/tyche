@@ -233,7 +233,10 @@ func (h Handler) SetItemNote(w http.ResponseWriter, r *http.Request) (templ.Comp
 		return nil, notFoundOr(err, "Item not found")
 	}
 	l.Info("set item note", zap.String("id", it.Item.ID))
-	addHXTrigger(w, views.ItemsChangedEvent)
+	oob, err := h.itemRowsOOB(r, it.Item.ID)
+	if err != nil {
+		return nil, err
+	}
 	p.Note = note
-	return views.NoteEditor(p), nil
+	return joinComponents(views.NoteEditor(p), oob), nil
 }

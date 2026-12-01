@@ -125,6 +125,8 @@ const itemsFilterData = `{
 	q: '',
 	sort: 'spent',
 	category: '',
+	// bumped when rows got swapped in out of band, re-checking any()
+	swaps: 0,
 	init() {
 		try {
 			const saved = JSON.parse(localStorage.getItem('itemsView') || '{}')
@@ -151,6 +153,7 @@ const itemsFilterData = `{
 	any() {
 		this.q
 		this.category
+		this.swaps
 		return [...this.$root.querySelectorAll('[data-item]')].some(c => this.matches(c))
 	},
 	// open opens the row's details on a click on it, unless on its menu or
@@ -172,7 +175,9 @@ func itemsCategories(items []models.ItemSummary) []models.ItemCategory {
 			cats = append(cats, *c)
 		}
 	}
-	slices.SortFunc(cats, func(a, b models.ItemCategory) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(cats, func(a, b models.ItemCategory) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 	return cats
 }
 
@@ -184,6 +189,7 @@ templ ItemsList(d *ItemsData) {
 		hx-trigger={ ItemsChangedEvent + " from:body" }
 		hx-swap="outerHTML"
 		x-data={ itemsFilterData }
+		@htmx:after-settle.camel.window="swaps++"
 		class="grid grid-cols-[minmax(0,1fr)] gap-4"
 	>
 		if !d.Any {
@@ -227,49 +233,60 @@ templ ItemsList(d *ItemsData) {
 						Categories
 					</button>
 				</div>
-				if cats := itemsCategories(d.Items); len(cats) > 0 {
-					<div role="group" aria-label="Filter by category" class="filter-scroll flex items-center gap-1.5">
-						@icons.Tag("14", &templ.Attributes{"class": "shrink-0 text-zinc-500 mr-0.5"})
-						if slices.ContainsFunc(d.Items, func(it models.ItemSummary) bool { return it.Item.Category == nil }) {
-							<button
-								type="button"
-								@click="category = category === 'none' ? '' : 'none'"
-								:aria-pressed="category === 'none'"
-								:class="category === 'none' ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'"
-								class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors"
-							>
-								<span class="size-1.5 rounded-full ring-1 ring-zinc-500"></span>
-								No category
-							</button>
-						}
-						for _, c := range cats {
-							<button
-								type="button"
-								@click={ fmt.Sprintf("category = category === '%s' ? '' : '%s'", c.ID, c.ID) }
-								:aria-pressed={ fmt.Sprintf("category === '%s'", c.ID) }
-								:class={ fmt.Sprintf("category === '%s' ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", c.ID) }
-								class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors"
-							>
-								<span class="size-1.5 rounded-full" style={ "background-color:" + c.Hex() }></span>
-								{ c.Name }
-							</button>
-						}
-						<button
-							type="button"
-							x-show="category"
-							x-cloak
-							@click="category = ''"
-							class="h-7 px-2 rounded-full text-xs text-zinc-500 cursor-pointer hover:text-zinc-300"
-						>Clear</button>
-					</div>
-				}
+				@itemsCategoryFilters(d.Items, false)
 			</div>
 			<ul class="grid gap-2">
 				for _, it := range d.Items {
-					@itemRow(&it, d.Def)
+					@itemRow(&it, d.Def, false)
 				}
 			</ul>
 			<p x-cloak x-show="(q.trim() || category) && !any()" class="py-12 text-center text-zinc-500">No items match</p>
+		}
+	</div>
+}
+
+// itemsCategoryFiltersID wraps the list's category filters.
+const itemsCategoryFiltersID = "items-category-filters"
+
+// itemsCategoryFilters filter the list by the items' categories (oob:
+// swapped in out of band after a category change).
+templ itemsCategoryFilters(items []models.ItemSummary, oob bool) {
+	<div id={ itemsCategoryFiltersID } class="contents" { oobAttrs(oob)... }>
+		if cats := itemsCategories(items); len(cats) > 0 {
+			<div role="group" aria-label="Filter by category" class="filter-scroll flex items-center gap-1.5">
+				@icons.Tag("14", &templ.Attributes{"class": "shrink-0 text-zinc-500 mr-0.5"})
+				if slices.ContainsFunc(items, func(it models.ItemSummary) bool { return it.Item.Category == nil }) {
+					<button
+						type="button"
+						@click="category = category === 'none' ? '' : 'none'"
+						:aria-pressed="category === 'none'"
+						:class="category === 'none' ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'"
+						class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors"
+					>
+						<span class="size-1.5 rounded-full ring-1 ring-zinc-500"></span>
+						No category
+					</button>
+				}
+				for _, c := range cats {
+					<button
+						type="button"
+						@click={ fmt.Sprintf("category = category === '%s' ? '' : '%s'", c.ID, c.ID) }
+						:aria-pressed={ fmt.Sprintf("category === '%s'", c.ID) }
+						:class={ fmt.Sprintf("category === '%s' ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", c.ID) }
+						class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors"
+					>
+						<span class="size-1.5 rounded-full" style={ "background-color:" + c.Hex() }></span>
+						{ c.Name }
+					</button>
+				}
+				<button
+					type="button"
+					x-show="category"
+					x-cloak
+					@click="category = ''"
+					class="h-7 px-2 rounded-full text-xs text-zinc-500 cursor-pointer hover:text-zinc-300"
+				>Clear</button>
+			</div>
 		}
 	</div>
 }
@@ -391,6 +408,23 @@ templ itemsHero(d *ItemsData) {
 				}
 			</span>
 		</p>
+		@itemsTopSpent(d, false)
+		@itemsCategorySpending(d, false)
+		<p class="text-xs text-zinc-500">
+			From the receipt lines of your expenses, at today's rates. Charges (VAT, service, tips, …) are in their own card; transactions without lines aren't in it.
+		</p>
+	}
+}
+
+// itemsTopSpent and itemsCategorySpending are the hero's rankings (oob:
+// swapped in out of band after an item changed).
+const (
+	itemsTopSpentID         = "items-top-spent"
+	itemsCategorySpendingID = "items-category-spending"
+)
+
+templ itemsTopSpent(d *ItemsData, oob bool) {
+	<div id={ itemsTopSpentID } class="contents" { oobAttrs(oob)... }>
 		if top := itemsTop(d.Items, itemsTopN); len(top) > 0 {
 			@budgetCollapse("items-top", budgetSummaryTitle("Most spent on")) {
 				<ul class="grid gap-1 mt-2">
@@ -417,6 +451,11 @@ templ itemsHero(d *ItemsData) {
 				</ul>
 			}
 		}
+	</div>
+}
+
+templ itemsCategorySpending(d *ItemsData, oob bool) {
+	<div id={ itemsCategorySpendingID } class="contents" { oobAttrs(oob)... }>
 		if cats := itemsByCategory(d.Items); len(cats) > 0 {
 			@budgetCollapse("items-categories", budgetSummaryTitle("By category")) {
 				<ul class="grid gap-2 mt-2">
@@ -436,10 +475,30 @@ templ itemsHero(d *ItemsData) {
 				</ul>
 			}
 		}
-		<p class="text-xs text-zinc-500">
-			From the receipt lines of your expenses, at today's rates. Charges (VAT, service, tips, …) are in their own card; transactions without lines aren't in it.
-		</p>
+	</div>
+}
+
+// ItemsChangedOOB re-renders, out of band, the rows of the items of ids
+// (the ones in d) and, when sums, what sums the items up, leaving the
+// page's search, filters and sort as they are.
+templ ItemsChangedOOB(d *ItemsData, ids []string, sums bool) {
+	for _, it := range d.Items {
+		if slices.Contains(ids, it.Item.ID) {
+			@itemRow(&it, d.Def, true)
+		}
 	}
+	if sums && len(d.Items) > 0 {
+		@itemsCategoryFilters(d.Items, true)
+		@itemsTopSpent(d, true)
+		@itemsCategorySpending(d, true)
+	}
+}
+
+func oobAttrs(oob bool) templ.Attributes {
+	if !oob {
+		return nil
+	}
+	return templ.Attributes{"hx-swap-oob": "true"}
 }
 
 func itemsRangeOptions() []form.ComboOption {
@@ -533,7 +592,7 @@ func itemCategoryID(it *models.Item) string {
 	return it.Category.ID
 }
 
-templ itemRow(s *models.ItemSummary, def *models.Currency) {
+templ itemRow(s *models.ItemSummary, def *models.Currency, oob bool) {
 	{{ it, st := &s.Item, s.Stats }}
 	<li
 		{ components.SelRowAttrs(components.SelRow{
@@ -541,6 +600,7 @@ templ itemRow(s *models.ItemSummary, def *models.Currency) {
 			Deletable: st.Times == 0, Edit: fmt.Sprintf("/items/%s/edit", it.ID),
 		})... }
 		{ components.ListRowAttrs()... }
+		{ oobAttrs(oob)... }
 		data-merge={ fmt.Sprintf("/items/%s/merge", it.ID) }
 		@keydown.enter.self="open($event, $el)"
 		data-item
