@@ -57,6 +57,13 @@ type ItemMerchantPrice struct {
 	Rating int
 }
 
+// MerchantItem is an item a merchant sold, with its stars there (0 when
+// unrated).
+type MerchantItem struct {
+	Item   Item
+	Rating int
+}
+
 // ItemStats is what was bought of an item, in the default currency at
 // today's rates. Lines are never money moved: nothing here counts as
 // spending anywhere else.

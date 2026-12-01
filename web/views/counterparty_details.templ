@@ -29,6 +29,8 @@ type CounterpartyDetailsData struct {
 	Charges *models.ChargeStats
 	// Owed is what the person owes the user (people only), nil for merchants.
 	Owed *models.PersonOwed
+	// Items are the items it sold (merchants only), best rated first.
+	Items []models.MerchantItem
 }
 
 // CounterpartyDetailsParam is the counterparties page's query param holding
@@ -118,6 +120,9 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 				if !d.Owed.Empty() {
 					@PersonOwedSection(d.Owed)
 				}
+				if len(d.Items) > 0 {
+					@counterpartyDetailsItems(d.Counterparty.ID, d.Items)
+				}
 				if cp.IsMerchant {
 					@CounterpartyDetailsLocations(cp, nil)
 				}
@@ -163,6 +168,26 @@ templ counterpartyDetailsSpending(d *CounterpartyDetailsData) {
 		if d.AllTime.Partial {
 			<p class="text-xs text-zinc-500">Some currencies have no exchange rate yet and are left out.</p>
 		}
+	}
+}
+
+// counterpartyDetailsItems are the items the merchant sold, each with its
+// own stars here (rated in place, unrated last) and linking to its details.
+templ counterpartyDetailsItems(cpID string, items []models.MerchantItem) {
+	@txDetailsSection("Items") {
+		<ul class="grid gap-1.5" hx-swap="none">
+			for _, mi := range items {
+				<li class="flex items-center gap-3 min-w-0 px-3 py-2 rounded-xl bg-tx-row">
+					<a href={ ItemURL(mi.Item.ID) } class="flex flex-1 items-center gap-3 min-w-0 hover:underline">
+						@itemTile(&mi.Item, "w-8 h-8", "15")
+						<span class="flex-1 min-w-0 truncate text-sm">{ mi.Item.Name }</span>
+					</a>
+					<div class="shrink-0" title="How good it is here">
+						@ratingStars(fmt.Sprintf("/items/%s/merchants/%s/rating", mi.Item.ID, cpID), mi.Rating, CounterpartyFromDetails, "13")
+					</div>
+				</li>
+			}
+		</ul>
 	}
 }
 

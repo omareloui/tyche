@@ -122,6 +122,10 @@ func (h Handler) CounterpartyDetails(w http.ResponseWriter, r *http.Request) (te
 			l.Error("fetching counterparty charges", zap.Error(err))
 			return nil, err
 		}
+		if d.Items, err = h.repo.GetCounterpartyItems(r.Context(), id); err != nil {
+			l.Error("fetching counterparty items", zap.Error(err))
+			return nil, err
+		}
 	}
 	if !cp.IsMerchant {
 		if d.Owed, err = h.repo.GetPersonOwed(r.Context(), cp, models.PersonSettledBills); err != nil {

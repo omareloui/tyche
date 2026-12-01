@@ -345,3 +345,21 @@ DELETE FROM item_categories WHERE id = sqlc.arg(id);
 UPDATE items
 SET category_id = sqlc.narg(category_id), updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id);
+
+-- name: GetCounterpartyItems :many
+-- The items a merchant sold with their own stars there, best rated first
+-- (unrated last), then by name.
+SELECT
+    sqlc.embed(items),
+    cat.name AS category_name,
+    cat.color AS category_color,
+    img.hash AS image_hash,
+    img.width AS image_width,
+    img.height AS image_height,
+    ci.rating
+FROM counterparty_items AS ci
+JOIN items ON items.id = ci.item_id
+LEFT JOIN item_categories AS cat ON items.category_id = cat.id
+LEFT JOIN item_images AS img ON img.item_id = items.id
+WHERE ci.counterparty_id = sqlc.arg(counterparty_id)
+ORDER BY ci.rating IS NULL, ci.rating DESC, items.name COLLATE NOCASE;

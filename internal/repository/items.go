@@ -592,6 +592,28 @@ func (r *Repository) SetItemMerchantRating(ctx context.Context, itemID, cpID str
 	return nil
 }
 
+// GetCounterpartyItems are the items the merchant sold with their stars
+// there, best rated first (unrated last).
+func (r *Repository) GetCounterpartyItems(ctx context.Context, cpID string) ([]models.MerchantItem, error) {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.GetCounterpartyItems(ctx, cpID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]models.MerchantItem, len(rows))
+	for i, row := range rows {
+		items[i] = models.MerchantItem{
+			Item: withItemImage(dbItemToItem(row.Item, row.CategoryName, row.CategoryColor),
+				row.ImageHash, row.ImageWidth, row.ImageHeight),
+			Rating: int(row.Rating.Int64),
+		}
+	}
+	return items, nil
+}
+
 // SetItemNote sets an item's note; sql.ErrNoRows when there's no such item.
 func (r *Repository) SetItemNote(ctx context.Context, id, note string) error {
 	_, q, err := r.dbFromCtx(ctx)

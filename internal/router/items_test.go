@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"github.com/omareloui/tyche/internal/router"
 	"github.com/omareloui/tyche/internal/sanitizer"
 	"github.com/omareloui/tyche/internal/valid"
+	"github.com/omareloui/tyche/web/views"
 )
 
 // TestItems walks the items catalog: lines are linked to items when saved
@@ -340,6 +342,21 @@ func TestItems(t *testing.T) {
 	}
 	if got := rating(milk.Item.ID, shop.ID); got != 4 {
 		t.Errorf("milk at shop after merging mart in = %d, want mart's 4", got)
+	}
+
+	// The merchant's details list its items with their stars there, rated
+	// in place (answering nothing).
+	if its, err := repo.GetCounterpartyItems(ctx, shop.ID); err != nil || len(its) == 0 || its[0].Item.ID != milk.Item.ID || its[0].Rating != 4 {
+		t.Errorf("shop items (milk, rated, first) = %+v, %v", its, err)
+	}
+	if _, body := do("GET", "/counterparties/"+shop.ID+"/details", nil); !strings.Contains(body, fmt.Sprintf("/items/%s/merchants/%s/rating", milk.Item.ID, shop.ID)) {
+		t.Error("the merchant's details don't list its items' stars")
+	}
+	if res, _ := do("PUT", "/items/"+milk.Item.ID+"/merchants/"+shop.ID+"/rating", url.Values{"rating": {"2"}, "from": {views.CounterpartyFromDetails}}); res.StatusCode != 200 || res.Header.Get("HX-Reswap") != "none" {
+		t.Errorf("rate from the merchant's details: %d, reswap %q", res.StatusCode, res.Header.Get("HX-Reswap"))
+	}
+	if got := rating(milk.Item.ID, shop.ID); got != 2 {
+		t.Errorf("milk at shop rated from the merchant = %d, want 2", got)
 	}
 
 	// Resetting the items unlinks the lines.

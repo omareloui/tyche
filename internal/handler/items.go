@@ -189,7 +189,8 @@ func (h Handler) itemMerchants(r *http.Request, id string) (templ.Component, err
 }
 
 // SetItemMerchantRating sets the item's stars at a merchant that sold it
-// (`rating` 0 clears them), answering the "By merchant" section.
+// (`rating` 0 clears them), answering the item's "By merchant" section, or
+// nothing when rated from the merchant's details.
 func (h Handler) SetItemMerchantRating(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	it, err := h.item(r)
 	if err != nil {
@@ -210,6 +211,11 @@ func (h Handler) SetItemMerchantRating(w http.ResponseWriter, r *http.Request) (
 		return nil, err
 	}
 	l.Info("set item merchant rating", zap.String("id", it.Item.ID), zap.String("counterparty_id", cpID), zap.Int("rating", rating))
+	// The merchant's details' stars keep their state.
+	if r.FormValue("from") == views.CounterpartyFromDetails {
+		w.Header().Set("HX-Reswap", "none")
+		return templ.NopComponent, nil
+	}
 	return h.itemMerchants(r, it.Item.ID)
 }
 
