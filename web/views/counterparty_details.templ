@@ -308,17 +308,29 @@ func counterpartyLocationsID(id string) string {
 	return "cp-locations-" + id
 }
 
-// CounterpartyDetailsLocations is the details' locations with a form adding
-// one; add is the form's data, open with its errors, nil when closed.
-templ CounterpartyDetailsLocations(cp *models.Counterparty, add *CounterpartyLocationFD) {
-	<div id={ counterpartyLocationsID(cp.ID) } x-data={ fmt.Sprintf("{adding: %t}", add != nil) }>
+// CounterpartyDetailsLocations is the details' locations, each editable in
+// place, with a form adding one; open is a form's data, open with its errors
+// (adding when its ID is empty, else editing that location), nil when none is.
+templ CounterpartyDetailsLocations(cp *models.Counterparty, open *CounterpartyLocationFD) {
+	{{ adding, editing := open != nil && open.ID == "", "" }}
+	if open != nil {
+		{{ editing = open.ID }}
+	}
+	<div id={ counterpartyLocationsID(cp.ID) } x-data={ fmt.Sprintf("{adding: %t, editing: %q}", adding, editing) }>
 		@txDetailsSection("Locations") {
 			if len(cp.Locations) == 0 {
 				<p x-show="!adding" class="text-sm text-zinc-500">No locations yet.</p>
 			} else {
 				<ul class="grid grid-cols-1 gap-2">
 					for _, loc := range cp.Locations {
-						@counterpartyDetailsLocation(loc)
+						{{ fd := &CounterpartyLocationFD{ID: loc.ID, Label: form.FDInput{Value: loc.Label}, Address: form.FDInput{Value: loc.Address}, MapsURL: form.FDInput{Value: loc.MapsURL}} }}
+						if open != nil && open.ID == loc.ID {
+							{{ fd = open }}
+						}
+						<li>
+							@counterpartyDetailsLocation(loc)
+							@counterpartyLocationForm(cp.ID, fd)
+						</li>
 					}
 				</ul>
 				if counterpartyMappable(cp) {
@@ -329,70 +341,104 @@ templ CounterpartyDetailsLocations(cp *models.Counterparty, add *CounterpartyLoc
 					</div>
 				}
 			}
-			<form
-				x-show="adding"
-				x-cloak?={ add == nil }
-				hx-post={ fmt.Sprintf("/counterparties/%s/locations", cp.ID) }
-				hx-target={ "#" + counterpartyLocationsID(cp.ID) }
-				hx-swap="outerHTML"
-				@keydown.escape.stop="adding = false"
-				class="grid gap-2 p-3 rounded-xl border border-zinc-800 bg-zinc-900/40"
-			>
-				{{ fd := add }}
-				if fd == nil {
-					{{ fd = &CounterpartyLocationFD{} }}
-				}
-				<input
-					type="text"
-					name="label"
-					value={ fd.Label.Value }
-					placeholder="Branch, e.g. Zamalek"
-					aria-label="Location name"
-					autocomplete="off"
-					x-effect="if (adding) $nextTick(() => $el.focus())"
-					class="input-field"
-					if fd.Label.Error != "" {
-						aria-invalid="true"
-					}
-				/>
-				@form.ErrorMessage(fd.Label.Error)
-				<input
-					type="text"
-					name="address"
-					value={ fd.Address.Value }
-					placeholder="Address (optional)"
-					aria-label="Address"
-					class="input-field"
-					if fd.Address.Error != "" {
-						aria-invalid="true"
-					}
-				/>
-				@form.ErrorMessage(fd.Address.Error)
-				<input
-					type="url"
-					inputmode="url"
-					name="maps_url"
-					value={ fd.MapsURL.Value }
-					placeholder="Maps link (optional), e.g. https://maps.app.goo.gl/…"
-					aria-label="Maps link"
-					autocomplete="off"
-					class="input-field"
-					if fd.MapsURL.Error != "" {
-						aria-invalid="true"
-					}
-				/>
-				@form.ErrorMessage(fd.MapsURL.Error)
-				<div class="flex justify-end gap-2">
-					<button type="button" @click="adding = false" class="btn-ghost h-9!">Cancel</button>
-					<button type="submit" class="btn-primary h-9!">Add</button>
-				</div>
-			</form>
-			<button type="button" x-show="!adding" @click="adding = true" class="txd-action justify-self-start">
+			{{ addFD := open }}
+			if !adding {
+				{{ addFD = &CounterpartyLocationFD{} }}
+			}
+			@counterpartyLocationForm(cp.ID, addFD)
+			<button type="button" x-show="!adding" @click="adding = true; editing = ''" class="txd-action justify-self-start">
 				@icons.Plus("14")
 				Add location
 			</button>
 		}
 	</div>
+}
+
+// counterpartyLocationForm adds a location (fd.ID empty) or edits fd's,
+// shown while the locations' adding or editing it.
+templ counterpartyLocationForm(cpID string, fd *CounterpartyLocationFD) {
+	{{ shown, close := "adding", "adding = false" }}
+	if fd.ID != "" {
+		{{ shown, close = fmt.Sprintf("editing === %q", fd.ID), "editing = ''" }}
+	}
+	<form
+		x-show={ shown }
+		x-cloak?={ !(fd.Label.Error != "" || fd.Address.Error != "" || fd.MapsURL.Error != "") }
+		if fd.ID == "" {
+			hx-post={ fmt.Sprintf("/counterparties/%s/locations", cpID) }
+		} else {
+			hx-put={ fmt.Sprintf("/counterparties/%s/locations/%s", cpID, fd.ID) }
+		}
+		hx-target={ "#" + counterpartyLocationsID(cpID) }
+		hx-swap="outerHTML"
+		@keydown.escape.stop={ close + "; $el.reset()" }
+		class="grid gap-2 p-3 rounded-xl border border-zinc-800 bg-zinc-900/40"
+	>
+		<input
+			type="text"
+			name="label"
+			value={ fd.Label.Value }
+			placeholder="Branch, e.g. Zamalek"
+			aria-label="Location name"
+			autocomplete="off"
+			x-effect={ fmt.Sprintf("if (%s) $nextTick(() => $el.focus())", shown) }
+			class="input-field"
+			if fd.Label.Error != "" {
+				aria-invalid="true"
+			}
+		/>
+		@form.ErrorMessage(fd.Label.Error)
+		<input
+			type="text"
+			name="address"
+			value={ fd.Address.Value }
+			placeholder="Address (optional)"
+			aria-label="Address"
+			class="input-field"
+			if fd.Address.Error != "" {
+				aria-invalid="true"
+			}
+		/>
+		@form.ErrorMessage(fd.Address.Error)
+		<input
+			type="url"
+			inputmode="url"
+			name="maps_url"
+			value={ fd.MapsURL.Value }
+			placeholder="Maps link (optional), e.g. https://maps.app.goo.gl/…"
+			aria-label="Maps link"
+			autocomplete="off"
+			class="input-field"
+			if fd.MapsURL.Error != "" {
+				aria-invalid="true"
+			}
+		/>
+		@form.ErrorMessage(fd.MapsURL.Error)
+		<div class="flex items-center gap-2">
+			if fd.ID != "" {
+				<button
+					type="button"
+					hx-delete={ fmt.Sprintf("/counterparties/%s/locations/%s", cpID, fd.ID) }
+					hx-target={ "#" + counterpartyLocationsID(cpID) }
+					hx-swap="outerHTML"
+					hx-confirm={ fmt.Sprintf("Delete the %q location?", fd.Label.Value) }
+					class="txd-action text-red-300!"
+				>
+					@icons.Trash("14")
+					Delete
+				</button>
+			}
+			<span class="flex-1"></span>
+			<button type="button" @click={ close + "; $el.form.reset()" } class="btn-ghost h-9!">Cancel</button>
+			<button type="submit" class="btn-primary h-9!">
+				if fd.ID == "" {
+					Add
+				} else {
+					Save
+				}
+			</button>
+		</div>
+	</form>
 }
 
 // counterpartyMappable reports whether a location may be placed on a map:
@@ -403,11 +449,12 @@ func counterpartyMappable(cp *models.Counterparty) bool {
 	})
 }
 
-// counterpartyMapKey changes when what the map shows does.
+// counterpartyMapKey changes when what the map shows does, or a location's
+// to be looked up again.
 func counterpartyMapKey(cp *models.Counterparty) string {
 	h := fnv.New32a()
 	for _, l := range cp.Locations {
-		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", l.ID, l.Label, l.Address, l.MapsURL)
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00", l.ID, l.Label, l.Address, l.MapsURL, l.GeoURL)
 	}
 	return fmt.Sprintf("%x", h.Sum32())
 }
@@ -517,7 +564,7 @@ templ CounterpartyMap(cp *models.Counterparty) {
 }
 
 templ counterpartyDetailsLocation(loc models.CounterpartyLocation) {
-	<li class="flex items-center gap-3 min-w-0 px-3 py-2 rounded-xl bg-tx-row">
+	<div x-show={ fmt.Sprintf("editing !== %q", loc.ID) } class="flex items-center gap-3 min-w-0 px-3 py-2 rounded-xl bg-tx-row">
 		@icons.MapPin("16", &templ.Attributes{"class": "shrink-0 text-zinc-500"})
 		<div class="flex-1 min-w-0">
 			<p class="text-sm [overflow-wrap:anywhere]">{ loc.Label }</p>
@@ -543,6 +590,16 @@ templ counterpartyDetailsLocation(loc models.CounterpartyLocation) {
 				</span>
 			</button>
 		}
+		<button
+			type="button"
+			data-id={ loc.ID }
+			@click="adding = false; editing = $el.dataset.id"
+			title="Edit"
+			aria-label={ "Edit " + loc.Label }
+			class="grid place-items-center shrink-0 w-8 h-8 rounded-lg text-zinc-400 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white"
+		>
+			@icons.Pencil("15")
+		</button>
 		<a
 			href={ templ.URL(loc.MapsLink()) }
 			target="_blank"
@@ -553,7 +610,7 @@ templ counterpartyDetailsLocation(loc models.CounterpartyLocation) {
 		>
 			@icons.ExternalLink("15")
 		</a>
-	</li>
+	</div>
 }
 
 templ counterpartyDetailsRecent(d *CounterpartyDetailsData) {

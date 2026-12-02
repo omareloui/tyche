@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -584,6 +585,92 @@ func (h Handler) AddCounterpartyLocation(w http.ResponseWriter, r *http.Request)
 	}
 	l.Info("added counterparty location", zap.String("id", id))
 	cp.Locations = append(cp.Locations, *loc)
+
+	if err := renderToBody(w, r, views.CounterpartyReplaceOOB(cp)); err != nil {
+		l.Error("rendering counterparty oob", zap.Error(err))
+		return nil, err
+	}
+	return views.CounterpartyDetailsLocations(cp, nil), nil
+}
+
+// UpdateCounterpartyLocation saves a merchant's location edited from its
+// details, answering their locations (with the form's errors, if any) and its
+// card out of band. The map looks it up again, unless the user placed it and
+// its link and address are unchanged.
+func (h Handler) UpdateCounterpartyLocation(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	id, locID := r.PathValue("id"), r.PathValue("loc")
+	if id == "" || locID == "" {
+		return nil, errs.ErrInvalidID
+	}
+
+	l := logger.FromCtx(r.Context())
+
+	cp, err := h.repo.GetCounterparty(r.Context(), id)
+	if err != nil {
+		l.Error("fetching counterparty", zap.Error(err))
+		return nil, err
+	}
+	i := slices.IndexFunc(cp.Locations, func(loc models.CounterpartyLocation) bool { return loc.ID == locID })
+	if i < 0 {
+		return nil, resperr.New(http.StatusNotFound, "Location not found")
+	}
+
+	loc := models.CounterpartyLocation{
+		ID:      locID,
+		Label:   strings.TrimSpace(r.FormValue("label")),
+		Address: strings.TrimSpace(r.FormValue("address")),
+		MapsURL: strings.TrimSpace(r.FormValue("maps_url")),
+	}
+	if valerr := h.valid.Validate(&loc); valerr != nil {
+		l.Info("invalid counterparty location", zap.Any("errors", valerr.Errors))
+		return views.CounterpartyDetailsLocations(cp, &mapLocationsToFD([]models.CounterpartyLocation{loc}, valerr, "")[0]), nil
+	}
+
+	if err := h.repo.UpdateCounterpartyLocation(r.Context(), id, &loc); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, resperr.New(http.StatusNotFound, "Location not found")
+		}
+		l.Error("updating counterparty location", zap.Error(err), zap.String("id", locID))
+		return nil, err
+	}
+	l.Info("updated counterparty location", zap.String("id", locID))
+	old := &cp.Locations[i]
+	old.Label, old.Address, old.MapsURL = loc.Label, loc.Address, loc.MapsURL
+	if old.GeoSource != models.GeoManual {
+		old.GeoURL = "" // looked up again by the map
+	}
+
+	if err := renderToBody(w, r, views.CounterpartyReplaceOOB(cp)); err != nil {
+		l.Error("rendering counterparty oob", zap.Error(err))
+		return nil, err
+	}
+	return views.CounterpartyDetailsLocations(cp, nil), nil
+}
+
+// DeleteCounterpartyLocation removes a merchant's location from its details,
+// answering their locations and its card out of band.
+func (h Handler) DeleteCounterpartyLocation(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	id, locID := r.PathValue("id"), r.PathValue("loc")
+	if id == "" || locID == "" {
+		return nil, errs.ErrInvalidID
+	}
+
+	l := logger.FromCtx(r.Context())
+
+	if err := h.repo.DeleteCounterpartyLocation(r.Context(), id, locID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, resperr.New(http.StatusNotFound, "Location not found")
+		}
+		l.Error("deleting counterparty location", zap.Error(err), zap.String("id", locID))
+		return nil, err
+	}
+	l.Info("deleted counterparty location", zap.String("id", locID))
+
+	cp, err := h.repo.GetCounterparty(r.Context(), id)
+	if err != nil {
+		l.Error("fetching counterparty", zap.Error(err))
+		return nil, err
+	}
 
 	if err := renderToBody(w, r, views.CounterpartyReplaceOOB(cp)); err != nil {
 		l.Error("rendering counterparty oob", zap.Error(err))

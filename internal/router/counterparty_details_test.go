@@ -196,6 +196,81 @@ func TestCounterpartyRatingLocationsHTTP(t *testing.T) {
 		}
 	})
 
+	t.Run("editing and deleting a location from the details", func(t *testing.T) {
+		got, err := repo.GetCounterparty(ctx, cafe.ID)
+		if err != nil || len(got.Locations) != 3 {
+			t.Fatalf("got %+v (%v)", got, err)
+		}
+		heli := got.Locations[2]
+		if err := repo.SetCounterpartyLocationCoords(ctx, heli.ID, new(30.1), new(31.3), heli.GeoKey(), models.GeoGeocode); err != nil {
+			t.Fatal(err)
+		}
+		path := "/counterparties/" + cafe.ID + "/locations/" + heli.ID
+
+		res, body := do("PUT", path, url.Values{"label": {" "}, "maps_url": {"nope"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, "This field is required") || !strings.Contains(body, "valid URL") {
+			t.Fatalf("status %d, missing errors: %s", res.StatusCode, body)
+		}
+
+		res, body = do("PUT", path, url.Values{"label": {"Heliopolis Korba"}, "address": {"Baghdad St"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, "Heliopolis Korba") || !strings.Contains(body, "3 locations") {
+			t.Fatalf("status %d: %s", res.StatusCode, body)
+		}
+		got, err = repo.GetCounterparty(ctx, cafe.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loc := got.Locations[2]
+		if loc.ID != heli.ID || loc.Label != "Heliopolis Korba" || loc.Address != "Baghdad St" {
+			t.Errorf("stored = %+v, want it edited in place", loc)
+		}
+		if !loc.NeedsGeo() {
+			t.Error("a changed address isn't looked up again")
+		}
+
+		// Saved unchanged: looked up again, unless placed by the user.
+		if err := repo.SetCounterpartyLocationCoords(ctx, heli.ID, new(30.1), new(31.3), loc.GeoKey(), models.GeoNone); err != nil {
+			t.Fatal(err)
+		}
+		edited := url.Values{"label": {"Heliopolis Korba"}, "address": {"Baghdad St"}}
+		if res, body := do("PUT", path, edited); res.StatusCode != http.StatusOK {
+			t.Fatalf("status %d: %s", res.StatusCode, body)
+		}
+		if got, _ := repo.GetCounterparty(ctx, cafe.ID); !got.Locations[2].NeedsGeo() {
+			t.Error("an unchanged save isn't looked up again")
+		}
+		if err := repo.PlaceCounterpartyLocation(ctx, cafe.ID, heli.ID, 30.2, 31.4, loc.GeoKey()); err != nil {
+			t.Fatal(err)
+		}
+		if res, body := do("PUT", path, edited); res.StatusCode != http.StatusOK {
+			t.Fatalf("status %d: %s", res.StatusCode, body)
+		}
+		if got, _ := repo.GetCounterparty(ctx, cafe.ID); got.Locations[2].NeedsGeo() || *got.Locations[2].Lat != 30.2 {
+			t.Error("an unchanged save drops the user's pin")
+		}
+
+		res, _ = do("PUT", "/counterparties/"+cafe.ID+"/locations/01K8KQZ4N1XQ5WJ5M3Q6G7Y8ZZ", url.Values{"label": {"X"}})
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("unknown location: status %d, want 404", res.StatusCode)
+		}
+
+		res, body = do("DELETE", path, nil)
+		if res.StatusCode != http.StatusOK || strings.Contains(body, "Heliopolis Korba") || !strings.Contains(body, "2 locations") {
+			t.Fatalf("status %d: %s", res.StatusCode, body)
+		}
+		got, err = repo.GetCounterparty(ctx, cafe.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if labels := locationLabels(got.Locations); strings.Join(labels, ",") != "Zamalek,Maadi" {
+			t.Errorf("locations = %q, want Heliopolis deleted", labels)
+		}
+		res, _ = do("DELETE", path, nil)
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("deleting again: status %d, want 404", res.StatusCode)
+		}
+	})
+
 	t.Run("a person can't be rated", func(t *testing.T) {
 		person := &models.Counterparty{ID: "01K8KQZ4N1XQ5WJ5M3Q6G7Y8ZE", Name: "Ahmed"}
 		if err := repo.CreateCounterparty(ctx, person); err != nil {

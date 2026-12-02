@@ -456,6 +456,42 @@ func (r *Repository) AddCounterpartyLocation(ctx context.Context, cpID string, l
 	})
 }
 
+// UpdateCounterpartyLocation saves the location's label, address and maps
+// link, sql.ErrNoRows when the counterparty has none of its id.
+func (r *Repository) UpdateCounterpartyLocation(ctx context.Context, cpID string, loc *models.CounterpartyLocation) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := q.UpdateCounterpartyLocation(ctx, queries.UpdateCounterpartyLocationParams{
+		ID: loc.ID, CounterpartyID: cpID, Label: loc.Label, Address: loc.Address, MapsUrl: loc.MapsURL,
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// DeleteCounterpartyLocation removes the counterparty's location,
+// sql.ErrNoRows when it has none of that id.
+func (r *Repository) DeleteCounterpartyLocation(ctx context.Context, cpID, id string) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := q.DeleteCounterpartyLocation(ctx, queries.DeleteCounterpartyLocationParams{ID: id, CounterpartyID: cpID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 func (r *Repository) SetCounterpartyLabels(ctx context.Context, id string, labels []string) error {
 	_, q, err := r.dbFromCtx(ctx)
 	if err != nil {

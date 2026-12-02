@@ -162,6 +162,21 @@ SET
     geo_source = 'manual'
 WHERE id = sqlc.arg(id) AND counterparty_id = sqlc.arg(counterparty_id);
 
+-- name: UpdateCounterpartyLocation :execrows
+-- Saving it looks its coordinates up again (geo_url no longer its GeoKey),
+-- except where the user placed it, kept until its link or address changes.
+UPDATE counterparty_locations
+SET
+    label = sqlc.arg(label),
+    address = sqlc.arg(address),
+    maps_url = sqlc.arg(maps_url),
+    geo_url = CASE WHEN geo_source = 'manual' THEN geo_url ELSE '' END
+WHERE id = sqlc.arg(id) AND counterparty_id = sqlc.arg(counterparty_id);
+
+-- name: DeleteCounterpartyLocation :execrows
+DELETE FROM counterparty_locations
+WHERE id = sqlc.arg(id) AND counterparty_id = sqlc.arg(counterparty_id);
+
 -- name: DeleteCounterpartyLocations :exec
 DELETE FROM counterparty_locations
 WHERE counterparty_id = sqlc.arg(counterparty_id);

@@ -274,6 +274,8 @@ func New(h *handler.Handler) Router {
 	mux.Handle("PUT /counterparties/{id}/rating", handle(h.RateCounterparty))
 	mux.Handle("PUT /counterparties/{id}/price-level", handle(h.SetCounterpartyPriceLevel))
 	mux.Handle("POST /counterparties/{id}/locations", handle(h.AddCounterpartyLocation))
+	mux.Handle("PUT /counterparties/{id}/locations/{loc}", handle(h.UpdateCounterpartyLocation))
+	mux.Handle("DELETE /counterparties/{id}/locations/{loc}", handle(h.DeleteCounterpartyLocation))
 	mux.Handle("PUT /counterparties/{id}/labels", handle(h.SetCounterpartyLabels))
 	mux.Handle("GET /counterparties/{id}/merge", handle(h.GetMergeCounterparty))
 	mux.Handle("POST /counterparties/{id}/merge", handle(h.MergeCounterparty))
