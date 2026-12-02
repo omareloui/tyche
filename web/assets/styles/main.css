@@ -483,6 +483,82 @@ input[type="number"] {
 .maplibregl-map.maplibregl-map .maplibregl-ctrl-group button:disabled .maplibregl-ctrl-icon {
   opacity: 0.35;
 }
+/* The zoom bar (maps.js zoomControl) between the zoom buttons: a range
+   input turned upright, zoomed out at the bottom. */
+.branch-zoom-bar {
+  position: relative;
+  width: 2rem;
+  height: 6.5rem;
+  border-block: 1px solid rgb(255 255 255 / 0.1);
+}
+.branch-zoom-bar[hidden] {
+  display: none;
+}
+.maplibregl-map.maplibregl-map .branch-zoom-bar[hidden] + button {
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+}
+.branch-zoom-bar input {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5.5rem;
+  height: 1.5rem;
+  margin: 0;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  touch-action: none;
+}
+.branch-zoom-bar input::-webkit-slider-runnable-track {
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.2);
+}
+.branch-zoom-bar input::-moz-range-track {
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.2);
+}
+.branch-zoom-bar input::-webkit-slider-thumb {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: -0.3125rem;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--color-zinc-200);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+  appearance: none;
+  transition: transform 150ms;
+}
+.branch-zoom-bar input::-moz-range-thumb {
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--color-zinc-200);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+  transition: transform 150ms;
+}
+.branch-zoom-bar input:hover::-webkit-slider-thumb,
+.branch-zoom-bar input:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+.branch-zoom-bar input:hover::-moz-range-thumb,
+.branch-zoom-bar input:active::-moz-range-thumb {
+  transform: scale(1.2);
+}
+.branch-zoom-bar input:focus-visible {
+  outline: none;
+}
+.branch-zoom-bar input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.branch-zoom-bar input:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .maplibregl-map.maplibregl-map .branch-locate button[data-state="on"] {
   color: var(--color-sky-400);
 }

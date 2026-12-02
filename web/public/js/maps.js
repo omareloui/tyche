@@ -90,6 +90,57 @@ function control(className, build) {
   };
 }
 
+// ZOOM_BAR_MIN_HEIGHT is the map height (px) from which the zoom bar shows:
+// a drawer's small map keeps the buttons only, its controls would overflow.
+const ZOOM_BAR_MIN_HEIGHT = 320;
+
+// zoomControl is the zoom buttons with a bar between them (drag or tap it to
+// zoom, top zoomed in) that follows the map's zoom, however it changes. It
+// stands in for MapLibre's NavigationControl.
+function zoomControl(map) {
+  return control("branch-zoom", (el) => {
+    const button = (cls, label, step) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = cls;
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.innerHTML = '<span class="maplibregl-ctrl-icon" aria-hidden="true"></span>';
+      b.addEventListener("click", (e) => map.zoomTo(map.getZoom() + step, {}, { originalEvent: e }));
+      return b;
+    };
+    const zoomIn = button("maplibregl-ctrl-zoom-in", "Zoom in", 1);
+    const zoomOut = button("maplibregl-ctrl-zoom-out", "Zoom out", -1);
+    const bar = document.createElement("div");
+    bar.className = "branch-zoom-bar";
+    const range = document.createElement("input");
+    range.type = "range";
+    // The bar spans the useful zooms (a continent to a building), the
+    // buttons and gestures reach the map's whole range.
+    range.min = String(Math.max(map.getMinZoom(), 2));
+    range.max = String(Math.min(map.getMaxZoom(), 20));
+    range.step = "0.1";
+    range.setAttribute("aria-label", "Zoom");
+    range.addEventListener("input", () => map.jumpTo({ zoom: Number(range.value) }));
+    bar.append(range);
+    const sync = () => {
+      const z = map.getZoom();
+      range.value = String(z);
+      range.setAttribute("aria-valuetext", `Zoom ${z.toFixed(1)}`);
+      zoomIn.disabled = z >= map.getMaxZoom();
+      zoomOut.disabled = z <= map.getMinZoom();
+    };
+    const fit = () => {
+      bar.hidden = map.getContainer().clientHeight < ZOOM_BAR_MIN_HEIGHT;
+    };
+    map.on("zoom", sync);
+    map.on("resize", fit);
+    sync();
+    fit();
+    el.append(zoomIn, bar, zoomOut);
+  });
+}
+
 // creditControl is the map data's credit (OpenFreeMap, OpenMapTiles,
 // OpenStreetMap: their terms ask for one) folded behind an "i" button that
 // toggles it, as OpenStreetMap's guidelines allow on small maps.
@@ -321,7 +372,7 @@ function newMap(ml, box, opts) {
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
-  map.addControl(new ml.NavigationControl({ showCompass: false }), "top-left");
+  map.addControl(zoomControl(map), "top-left");
   map.addControl(creditControl(), "bottom-right");
   return map;
 }
