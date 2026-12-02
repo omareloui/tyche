@@ -366,18 +366,20 @@ func (h Handler) RateCounterparty(w http.ResponseWriter, r *http.Request) (templ
 
 // redetectCounterpartyIcon detects a merchant's brand icon again from its
 // name and aliases (e.g. after new brand icons were added), saving it with
-// its brand color. It reports whether one matched; with none, the current
-// icon and color are kept.
+// its brand color (refreshed even when the icon is the same, e.g. after a
+// brand's color changed). It reports whether one matched; with none, the
+// current icon and color are kept.
 func (h Handler) redetectCounterpartyIcon(ctx context.Context, cp *models.Counterparty) (bool, error) {
 	icons := brandicons.Default()
 	icon := icons.Detect(cp.Name, cp.Aliases)
 	if icon == "" {
 		return false, nil
 	}
-	if icon == cp.Icon {
+	color := icons.ColorFor(icon, cp.Color)
+	if icon == cp.Icon && color == cp.Color {
 		return true, nil
 	}
-	cp.Icon, cp.Color = icon, icons.ColorFor(icon, cp.Color)
+	cp.Icon, cp.Color = icon, color
 	return true, h.repo.SetCounterpartyAppearance(ctx, cp.ID, cp.Icon, cp.Color)
 }
 
