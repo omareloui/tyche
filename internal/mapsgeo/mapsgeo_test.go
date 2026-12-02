@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -143,11 +144,27 @@ func TestGeocodeQueries(t *testing.T) {
 		"Junkie Burgers, July St, 8 Sayed El-Bakry, Mohammed Mazhar, Zamalek, Cairo Governorate",
 		"Junkie Burgers, Zamalek, Cairo Governorate",
 		"Sayed El-Bakry, Mohammed Mazhar, Zamalek, Cairo Governorate",
+		"Sayed El-Bakri, Mohamed Mazhar, Zamalek, Cairo Governorate",
 		"Mohammed Mazhar, Zamalek, Cairo Governorate",
+		"Mohamed Mazhar, Zamalek, Cairo Governorate",
 		"Zamalek, Cairo Governorate",
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("geocodeQueries =\n%q\nwant\n%q", got, want)
+	}
+	// No numbered street: the address without the name.
+	got = geocodeQueries("El Ashry Studios, Mahmoud Sedky, Mohammed Mazhar, Zamalek, Cairo Governorate 11561")
+	want = []string{
+		"El Ashry Studios, Mahmoud Sedky, Mohammed Mazhar, Zamalek, Cairo Governorate",
+		"El Ashry Studios, Zamalek, Cairo Governorate",
+		"Mahmoud Sedky, Mohammed Mazhar, Zamalek, Cairo Governorate",
+		"Mahmoud Sedki, Mohamed Mazhar, Zamalek, Cairo Governorate",
+		"Mohammed Mazhar, Zamalek, Cairo Governorate",
+		"Mohamed Mazhar, Zamalek, Cairo Governorate",
+		"Zamalek, Cairo Governorate",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("geocodeQueries(no street) =\n%q\nwant\n%q", got, want)
 	}
 	// A share link's dashed place name.
 	got = geocodeQueries("JUSGRILL RESTAURANT - 32 Al Rigga Rd - Al Muraqqabat - Deira - Dubai - Emiratos Árabes Unidos")
@@ -172,6 +189,20 @@ func TestGeocodeQueries(t *testing.T) {
 	}
 }
 
+func TestRespell(t *testing.T) {
+	for in, want := range map[string]string{
+		"Mahmoud Sedky, Mohammed Mazhar, Zamalek":   "Mahmoud Sedki, Mohamed Mazhar, Zamalek",
+		"Muhammad Ali, Mohammad Farid, MOHAMMED":    "Mohamed Ali, Mohamed Farid, Mohamed",
+		"Sayed El-Bakry St, Helmy, Fahmy":           "Sayed El-Bakri St, Helmi, Fahmi",
+		"Nasr City, Al Galaa Bakery, Cairo Gallery": "Nasr City, Al Galaa Bakery, Cairo Gallery",
+		"Abbasiya, Dokki, Way, Rd":                  "Abbasiya, Dokki, Way, Rd",
+	} {
+		if got := respell(in); got != want {
+			t.Errorf("respell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestLocate(t *testing.T) {
 	var searched []string
 	geo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +211,11 @@ func TestLocate(t *testing.T) {
 		}
 		q := r.URL.Query().Get("q")
 		searched = append(searched, q)
-		if q == "Zamalek, Cairo" {
+		if q == "Mahmoud Sedki, Mohamed Mazhar, Zamalek, Cairo" {
+			_, _ = w.Write([]byte(`[{"lat":"30.068418","lon":"31.2214447"}]`))
+			return
+		}
+		if q == "Zamalek, Cairo" || q == "Helmi, Fahmi" {
 			_, _ = w.Write([]byte(`[{"lat":"30.0629925","lon":"31.2196336"}]`))
 			return
 		}
@@ -200,7 +235,9 @@ func TestLocate(t *testing.T) {
 		{"link coords, no search", "https://www.google.com/maps/@30.1,31.2,15z", "Zamalek, Cairo", Place{Lat: 30.1, Lng: 31.2}, true, 0},
 		{"address", "", "Zamalek, Cairo", Place{Lat: 30.0629925, Lng: 31.2196336, Approx: true}, true, 1},
 		{"place name falls back to its area", "https://www.google.com/maps/place/Some+Cafe,+Nowhere+St,+Zamalek,+Cairo/data=!4m2", "", Place{Lat: 30.0629925, Lng: 31.2196336, Approx: true}, true, 4},
+		{"respelled street", "https://www.google.com/maps/place/El+Ashry+Studios,+Mahmoud+Sedky,+Mohammed+Mazhar,+Zamalek,+Cairo/data=!4m2", "", Place{Lat: 30.068418, Lng: 31.2214447, Approx: true}, true, 4},
 		{"not found, capped", "", "a, 1 b, c, d, e, f", Place{}, false, 5},
+		{"capped, the broadest kept", "", "a, 1 Sedky, b, Shoukry, Helmy, Fahmy", Place{Lat: 30.0629925, Lng: 31.2196336, Approx: true}, true, maxGeocodes},
 		{"nothing to search", "", "", Place{}, false, 0},
 	}
 	for _, tt := range tests {
@@ -212,6 +249,9 @@ func TestLocate(t *testing.T) {
 			}
 			if len(searched) != tt.searches {
 				t.Errorf("searched %q, want %d searches", searched, tt.searches)
+			}
+			if tt.name == "capped, the broadest kept" && slices.Contains(searched, "Helmy, Fahmy") {
+				t.Errorf("searched %q: the query before the broadest isn't capped", searched)
 			}
 		})
 	}

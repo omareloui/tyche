@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	// maxGeocodes caps the Nominatim searches of a Locate.
-	maxGeocodes = 5
+	// maxGeocodes caps the Nominatim searches of a Locate, the broadest
+	// query always among them.
+	maxGeocodes = 7
 	// geocodeAgent identifies the app, as Nominatim's usage policy asks.
 	geocodeAgent = "Tyche/1.0 (self-hosted personal finance app)"
 )
@@ -78,9 +79,10 @@ func placeText(link string) string {
 
 // geocodeQueries are the searches tried for a place's text, most precise
 // first: all of it, its name with its area, its street (no house number,
-// which OpenStreetMap rarely has) with what follows it, then less and less of
-// its address (Google's addresses are often spelled otherwise in
-// OpenStreetMap, its areas match).
+// which OpenStreetMap rarely has) with what follows it, else its address
+// without its name, then less and less of its address (Google's addresses
+// are often spelled otherwise in OpenStreetMap, its areas match). Each
+// query of the address alone is followed by its respelling, when it has one.
 func geocodeQueries(text string) []string {
 	text = postalRe.ReplaceAllString(asideRe.ReplaceAllString(text, ""), "")
 	var segs []string
@@ -93,20 +95,75 @@ func geocodeQueries(text string) []string {
 	if n == 0 {
 		return nil
 	}
-	qs := []string{strings.Join(segs, ", ")}
+	var qs []string
+	seen := map[string]bool{}
+	add := func(q string, respelled bool) {
+		for _, q := range []string{q, respell(q)} {
+			if k := strings.ToLower(q); !seen[k] {
+				seen[k] = true
+				qs = append(qs, q)
+			}
+			if !respelled {
+				return
+			}
+		}
+	}
+	add(strings.Join(segs, ", "), false)
 	if n >= 4 {
-		qs = append(qs, strings.Join(append([]string{segs[0]}, segs[n-2:]...), ", "))
+		add(strings.Join(append([]string{segs[0]}, segs[n-2:]...), ", "), false)
 	}
 	if q := streetQuery(segs); q != "" {
-		qs = append(qs, q)
+		add(q, true)
+	} else if n >= 4 {
+		add(strings.Join(segs[1:], ", "), true)
 	}
 	if n >= 4 {
-		qs = append(qs, strings.Join(segs[n-3:], ", "))
+		add(strings.Join(segs[n-3:], ", "), true)
 	}
 	if n >= 3 {
-		qs = append(qs, strings.Join(segs[n-2:], ", "))
+		add(strings.Join(segs[n-2:], ", "), true)
 	}
 	return qs
+}
+
+var (
+	// The spellings of Mohamed.
+	mohamedRe = regexp.MustCompile(`(?i)\b(?:mo|mu)ham+[ae]d\b`)
+	// A word ending in a consonant and a y.
+	yEndRe = regexp.MustCompile(`\b[A-Za-z]{2,}[b-df-hj-np-tv-xzB-DF-HJ-NP-TV-XZ][yY]\b`)
+)
+
+// englishY are English words ending like a transliterated name's -y,
+// never respelled.
+var englishY = map[string]bool{
+	"city": true, "gallery": true, "embassy": true, "pharmacy": true, "bakery": true,
+	"factory": true, "university": true, "academy": true, "library": true,
+	"company": true, "country": true, "county": true, "ferry": true,
+	"cemetery": true, "ministry": true, "authority": true, "society": true,
+	"industry": true, "laundry": true, "nursery": true, "territory": true,
+	"municipality": true, "entry": true, "party": true, "refinery": true,
+	"laboratory": true, "observatory": true, "dormitory": true, "colony": true,
+	"family": true, "quarry": true, "priory": true, "dairy": true,
+}
+
+// respell is s in the spellings OpenStreetMap mostly gives Arabic names in
+// English (Google's Mohammed Sedky is its Mohamed Sedki).
+func respell(s string) string {
+	s = mohamedRe.ReplaceAllStringFunc(s, func(w string) string {
+		if w[0] == 'm' {
+			return "mohamed"
+		}
+		return "Mohamed"
+	})
+	return yEndRe.ReplaceAllStringFunc(s, func(w string) string {
+		if englishY[strings.ToLower(w)] {
+			return w
+		}
+		if w[len(w)-1] == 'Y' {
+			return w[:len(w)-1] + "I"
+		}
+		return w[:len(w)-1] + "i"
+	})
 }
 
 // streetQuery is the first numbered street of segs, without its number,
@@ -121,28 +178,29 @@ func streetQuery(segs []string) string {
 }
 
 // geocode searches the texts' queries in order, the first found's
-// coordinates.
+// coordinates. Past maxGeocodes, the last (broadest) query is the last
+// searched.
 func geocode(ctx context.Context, texts []string) (lat, lng float64, ok bool) {
+	var qs []string
 	seen := map[string]bool{}
-	tries := 0
 	for _, t := range texts {
 		for _, q := range geocodeQueries(t) {
-			key := strings.ToLower(q)
-			if seen[key] {
-				continue
+			if key := strings.ToLower(q); !seen[key] {
+				seen[key] = true
+				qs = append(qs, q)
 			}
-			seen[key] = true
-			if tries >= maxGeocodes {
-				return 0, 0, false
-			}
-			tries++
-			lat, lng, found, err := search(ctx, q)
-			if err != nil {
-				return 0, 0, false
-			}
-			if found {
-				return lat, lng, true
-			}
+		}
+	}
+	if len(qs) > maxGeocodes {
+		qs = append(qs[:maxGeocodes-1:maxGeocodes-1], qs[len(qs)-1])
+	}
+	for _, q := range qs {
+		lat, lng, found, err := search(ctx, q)
+		if err != nil {
+			return 0, 0, false
+		}
+		if found {
+			return lat, lng, true
 		}
 	}
 	return 0, 0, false
