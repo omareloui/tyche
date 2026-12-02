@@ -1,5 +1,20 @@
 [
 	{
+		"title": "AAIB",
+		"hex": "B8962E",
+		"source": "https://www.aaib.com/images/favicon.svg",
+		"aliases": {
+			"aka": [
+				"Arab African International Bank"
+			]
+		}
+	},
+	{
+		"title": "Abu Auf",
+		"hex": "4A9B3F",
+		"source": "https://www.abuauf.com/icon.png"
+	},
+	{
 		"title": "Adobe",
 		"hex": "FF0000",
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@13/icons/adobe.svg"
@@ -13,6 +28,11 @@
 		"title": "Air Arabia",
 		"hex": "E30613",
 		"source": "https://commons.wikimedia.org/wiki/File:Air_Arabia_Logo.svg"
+	},
+	{
+		"title": "Al Agha",
+		"hex": "A6192E",
+		"source": "App Store icon (Al Agha, Business Boomers for ecommerce)"
 	},
 	{
 		"title": "Aldi Nord",
@@ -76,6 +96,11 @@
 		}
 	},
 	{
+		"title": "Bab El Hara",
+		"hex": "E94530",
+		"source": "App Store icon (Bab El Hara, Zyda Technologies)"
+	},
+	{
 		"title": "Bath & Body Works",
 		"hex": "005EB8",
 		"source": "https://commons.wikimedia.org/wiki/File:Bath_%26_Body_Works_logo.svg",
@@ -106,6 +131,11 @@
 		"source": "https://www.breadfast.com/wp-content/themes/breadfast/website/images/bf-menu-logo.svg"
 	},
 	{
+		"title": "Bupa",
+		"hex": "0079C8",
+		"source": "https://commons.wikimedia.org/wiki/File:Bupa-logo_2022.png"
+	},
+	{
 		"title": "Calvin Klein",
 		"hex": "000000",
 		"source": "https://commons.wikimedia.org/wiki/File:Calvin_klein_logo.svg"
@@ -119,6 +149,16 @@
 		"title": "Careem",
 		"hex": "37B44E",
 		"source": "https://commons.wikimedia.org/wiki/File:Careem_Logo.svg"
+	},
+	{
+		"title": "Cavallo",
+		"hex": "3A4A3F",
+		"source": "App Store icon (Cavallo - كافالو, Storax)",
+		"aliases": {
+			"aka": [
+				"Cavallo Caffe"
+			]
+		}
 	},
 	{
 		"title": "Chanel",
@@ -136,9 +176,34 @@
 		}
 	},
 	{
+		"title": "CIB",
+		"hex": "1C5DAB",
+		"source": "https://commons.wikimedia.org/wiki/File:Cib_Logo.svg",
+		"aliases": {
+			"aka": [
+				"Commercial International Bank"
+			]
+		}
+	},
+	{
+		"title": "Cilantro",
+		"hex": "000000",
+		"source": "https://cilantro.cafe/cdn/shop/files/LOGO_800x.png"
+	},
+	{
 		"title": "Cinnabon",
 		"hex": "1E4799",
-		"source": "https://commons.wikimedia.org/wiki/File:Cinnabon_logo.svg"
+		"source": "https://commons.wikimedia.org/wiki/File:Cinnabon_logo.svg",
+		"aliases": {
+			"aka": [
+				"Cinabon"
+			]
+		}
+	},
+	{
+		"title": "Coffee Island",
+		"hex": "000000",
+		"source": "https://www.coffeeisland.gr/assets/img/bootstrap4/favicons/2026/safari-pinned-tab.svg"
 	},
 	{
 		"title": "Converse",
@@ -208,6 +273,16 @@
 		}
 	},
 	{
+		"title": "Dream 2000",
+		"hex": "8DC63F",
+		"source": "App Store icon (Dream2000, Dream Telecom for Electronics)"
+	},
+	{
+		"title": "du",
+		"hex": "753BBD",
+		"source": "App Store icon (du, Emirates Integrated Telecommunications)"
+	},
+	{
 		"title": "Dunkin'",
 		"hex": "FF671F",
 		"source": "https://commons.wikimedia.org/wiki/File:Dunkin%27_2022.svg",
@@ -257,6 +332,16 @@
 		}
 	},
 	{
+		"title": "Faces",
+		"hex": "1F3B2D",
+		"source": "https://www.faces.ae (apple-touch-icon)",
+		"aliases": {
+			"aka": [
+				"Wojooh"
+			]
+		}
+	},
+	{
 		"title": "Five Guys",
 		"hex": "D21033",
 		"source": "https://api.iconify.design/thesvg-color/five-guys.svg"
@@ -270,6 +355,12 @@
 				"Fly Dubai"
 			]
 		}
+	},
+	{
+		"title": "Flying Tiger Copenhagen",
+		"slug": "flyingtiger",
+		"hex": "000000",
+		"source": "https://flyingtiger.com/cdn/shop/files/FlyingTiger-logo-image.png"
 	},
 	{
 		"title": "Gap",
@@ -292,6 +383,11 @@
 		}
 	},
 	{
+		"title": "House of Coffee",
+		"hex": "000000",
+		"source": "App Store icon (House of Coffee, Hospitality Network Technologies)"
+	},
+	{
 		"title": "Hulu",
 		"hex": "1CE783",
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@10/icons/hulu.svg"
@@ -303,6 +399,31 @@
 		"aliases": {
 			"aka": [
 				"inDriver"
+			]
+		}
+	},
+	{
+		"title": "Jollibee",
+		"hex": "E31837",
+		"source": "https://www.jollibee.com.ph/themes/custom/jollibee_theme/logo.svg"
+	},
+	{
+		"title": "Kansas Fried Chicken",
+		"hex": "D52B1E",
+		"source": "https://kansaschicken.com (favicon)",
+		"aliases": {
+			"aka": [
+				"Kansas Chicken"
+			]
+		}
+	},
+	{
+		"title": "Kokio Chicken",
+		"hex": "E3262E",
+		"source": "App Store icon (Kokio Chicken)",
+		"aliases": {
+			"aka": [
+				"Kokio Chiken"
 			]
 		}
 	},
@@ -414,6 +535,16 @@
 				"ExxonMobil"
 			]
 		}
+	},
+	{
+		"title": "Namshi",
+		"hex": "000000",
+		"source": "App Store icon (Namshi - Online Fashion Store)"
+	},
+	{
+		"title": "Nando's",
+		"hex": "D71E28",
+		"source": "https://commons.wikimedia.org/wiki/File:Nando's_wordmark.svg"
 	},
 	{
 		"title": "Nintendo",
@@ -539,6 +670,11 @@
 		}
 	},
 	{
+		"title": "Sag & Shawarma",
+		"hex": "F5B700",
+		"source": "App Store icon (Sag Shawarma, Ahmed Gouda)"
+	},
+	{
 		"title": "Sainsbury's",
 		"hex": "F06C00",
 		"source": "https://commons.wikimedia.org/wiki/File:Sainsbury%27s_Logo.svg",
@@ -547,6 +683,11 @@
 				"Sainsburys"
 			]
 		}
+	},
+	{
+		"title": "Second Cup",
+		"hex": "F2B33D",
+		"source": "https://secondcup.com/wp-content/uploads/2025/04/Second-Cup-Large-Icon.png"
 	},
 	{
 		"title": "Seoudi",
@@ -591,6 +732,11 @@
 		"source": "https://commons.wikimedia.org/wiki/File:Skechers_wordmark.svg"
 	},
 	{
+		"title": "Smash Gym",
+		"hex": "C9A45C",
+		"source": "App Store icon (Smash Gym)"
+	},
+	{
 		"title": "Stradivarius",
 		"hex": "000000",
 		"source": "https://commons.wikimedia.org/wiki/File:Stradivarius_logo_2017.svg"
@@ -614,6 +760,16 @@
 		"title": "Talabat",
 		"hex": "FF5A00",
 		"source": "https://commons.wikimedia.org/wiki/File:Talabat_logo.svg"
+	},
+	{
+		"title": "TBS",
+		"hex": "B08D57",
+		"source": "https://www.tbsegypt.com (logo)",
+		"aliases": {
+			"aka": [
+				"The Bakery Shop"
+			]
+		}
 	},
 	{
 		"title": "Temu",
@@ -689,6 +845,16 @@
 		}
 	},
 	{
+		"title": "Willy's",
+		"hex": "E31E24",
+		"source": "https://willys-kitchen.com/icons/favicon.svg",
+		"aliases": {
+			"aka": [
+				"Willy's Kitchen"
+			]
+		}
+	},
+	{
 		"title": "Xbox",
 		"hex": "107C10",
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@12/icons/xbox.svg"
@@ -697,5 +863,10 @@
 		"title": "Zara Home",
 		"hex": "000000",
 		"source": "https://commons.wikimedia.org/wiki/File:Zara_Home_logo_2023.svg"
+	},
+	{
+		"title": "Zooba",
+		"hex": "000000",
+		"source": "https://www.zoobaeats.com (logo)"
 	}
 ]
