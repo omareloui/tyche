@@ -6,6 +6,7 @@
 	{ "title": "Société Générale", "hex": "E9041E", "aliases": { "loc": { "ar-EG": "سوسيتيه", "fr-FR": "SocGen" } } },
 	{ "title": "C++", "hex": "00599C" },
 	{ "title": "Vodafone", "hex": "E60000", "aliases": { "dup": [{ "title": "Vodafone Cash" }] } },
+	{ "title": "Fawry", "hex": "FFD200" },
 	{ "title": "/e/", "hex": "000000" },
 	{ "title": "Missing Icon", "hex": "FFFFFF" }
 ]

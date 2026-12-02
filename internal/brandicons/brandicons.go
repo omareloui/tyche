@@ -246,6 +246,12 @@ func (idx *Index) match(s string) string {
 	tokens := strings.FieldsFunc(s, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
 	})
+	// A payment processor's prefix ("PAYMOB- Pastawe", "FAWRY BUTCHER B")
+	// names who took the payment, not the merchant: the merchant's words
+	// follow it.
+	if len(tokens) > 1 && processorPrefixes[strings.ToLower(tokens[0])] {
+		tokens = tokens[1:]
+	}
 	for n := len(tokens); n > 0; n-- {
 		candidate := TitleToSlug(strings.Join(tokens[:n], ""))
 		if len(candidate) < minCandidateLen {
@@ -256,6 +262,14 @@ func (idx *Index) match(s string) string {
 		}
 	}
 	return ""
+}
+
+// processorPrefixes are the payment processors and gateways bank SMS put
+// before a merchant's name.
+var processorPrefixes = map[string]bool{
+	"accept": true, "fawry": true, "geidea": true, "geideae": true, "kashier": true,
+	"paymob": true, "paymobs": true, "paypal": true, "paypro": true, "paysky": true,
+	"sp": true, "sq": true, "sumup": true,
 }
 
 var slugReplacer = strings.NewReplacer(

@@ -67,6 +67,9 @@ func TestDetect(t *testing.T) {
 		{"VODAFONE EG", nil, "vodafone"},
 		{"Ahmed", []string{"E", "E BANK"}, ""},
 		{"Unknown Shop", nil, ""},
+		{"Fawry", nil, "fawry"},
+		{"Butcher Burger", []string{"FAWRY BUTCHER B"}, ""},
+		{"Streaming", []string{"PAYPAL *NETFLIX"}, "netflix"},
 	}
 	for _, c := range cases {
 		if got := idx.Detect(c.name, c.aliases); got != c.want {
