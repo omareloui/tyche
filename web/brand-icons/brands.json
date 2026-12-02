@@ -66,6 +66,16 @@
 		"source": "https://commons.wikimedia.org/wiki/File:Anghami_Icon.svg"
 	},
 	{
+		"title": "AWS",
+		"hex": "232F3E",
+		"source": "https://cdn.jsdelivr.net/npm/simple-icons@13/icons/amazonwebservices.svg",
+		"aliases": {
+			"aka": [
+				"Amazon Web Services"
+			]
+		}
+	},
+	{
 		"title": "Bath & Body Works",
 		"hex": "005EB8",
 		"source": "https://commons.wikimedia.org/wiki/File:Bath_%26_Body_Works_logo.svg",
