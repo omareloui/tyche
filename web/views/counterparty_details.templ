@@ -67,19 +67,7 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 		<div class="drawer-panel flex flex-col flex-1 min-h-0">
 			<div>
 				<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
-					if cp.IsMerchant {
-						<button
-							type="button"
-							@click="$dispatch('cp-logo-edit')"
-							title="Change the logo"
-							aria-label="Change the logo"
-							class="shrink-0 rounded-xl cursor-pointer transition hover:ring-2 hover:ring-zinc-600"
-						>
-							@counterpartyDetailsIcon(cp, false)
-						</button>
-					} else {
-						@counterpartyDetailsIcon(cp, false)
-					}
+					@counterpartyDetailsIcon(cp, false)
 					<div class="flex-1 min-w-0">
 						@CounterpartyDetailsName(cp, "")
 						<p class="text-sm text-zinc-400 truncate">
@@ -212,7 +200,7 @@ templ counterpartyDetailsActions(cp *models.Counterparty) {
 }
 
 // counterpartyDetailsLogo is the merchant's logo, edited in place like the
-// return window: clicking it (or the header's icon, cp-logo-edit) turns it
+// return window: clicking it (or the header's icon without a logo, cp-logo-edit) turns it
 // into its brand icon slug's input with a live preview, saved on Enter or
 // when it loses focus (blank for none), Escape dropping the change.
 templ counterpartyDetailsLogo(d *CounterpartyDetailsData) {
@@ -344,7 +332,9 @@ templ counterpartyDetailsReturnDays(cp *models.Counterparty, err string) {
 }
 
 // counterpartyDetailsIcon is the details' icon, replaced out of band (oob)
-// once its logo is detected again.
+// once its logo is detected again. A logo opens full size on click, like a
+// receipt's image (changed from the details' Logo row); a merchant without
+// one opens the logo's edit.
 templ counterpartyDetailsIcon(cp *models.Counterparty, oob bool) {
 	<div
 		id={ "cp-details-icon-" + cp.ID }
@@ -352,8 +342,32 @@ templ counterpartyDetailsIcon(cp *models.Counterparty, oob bool) {
 			hx-swap-oob="true"
 		}
 		class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-zinc-700/40"
+		if cp.Icon != "" {
+			x-data="{full: false}"
+		}
 	>
-		@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
+		if cp.Icon != "" {
+			<button type="button" @click="full = true" class="grid place-items-center w-full h-full rounded-xl cursor-zoom-in transition hover:ring-2 hover:ring-zinc-600" aria-label="Open the logo">
+				@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
+			</button>
+			<template x-teleport="body">
+				<div x-show="full" x-cloak x-transition.opacity @click="full = false" @keydown.escape.window="full = false" class="fixed inset-0 z-[80] grid place-items-center p-4 bg-black/85 cursor-zoom-out">
+					@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-[min(80vw,80dvh,28rem)] aspect-square")
+				</div>
+			</template>
+		} else if cp.IsMerchant {
+			<button
+				type="button"
+				@click="$dispatch('cp-logo-edit')"
+				title="Change the logo"
+				aria-label="Change the logo"
+				class="grid place-items-center w-full h-full rounded-xl cursor-pointer transition hover:ring-2 hover:ring-zinc-600"
+			>
+				@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
+			</button>
+		} else {
+			@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
+		}
 	</div>
 }
 
