@@ -100,7 +100,7 @@ templ SalaryRulesDrawer(rules []models.SalaryRule) {
 				}
 				<ul class="grid gap-1.5">
 					for _, s := range rules {
-						<li>
+						<li { components.UndoKeyAttrs(s.ID)... }>
 							<button
 								type="button"
 								hx-get={ "/tools/salary/rules/" + s.ID + "/edit" }
@@ -282,10 +282,8 @@ templ SalaryRuleForm(id string, fd *SalaryRuleFD) {
 				type="button"
 				hx-delete={ "/tools/salary/rules/" + id }
 				hx-swap="none"
-				hx-confirm="Delete these rules?"
-				data-confirm-label="Delete"
-				data-confirm-danger
-				class="txd-action justify-self-start text-rose-400!"
+				{ components.Undo{Text: "Deleted the tax rules", Group: "del-salary-rules", Many: "Deleted {n} tax rules", Key: id, Close: true}.Attrs()... }
+				class="txd-action txd-danger justify-self-start"
 			>
 				@icons.Trash("14")
 				Delete rules

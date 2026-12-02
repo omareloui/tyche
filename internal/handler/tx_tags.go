@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -92,6 +93,11 @@ func (h Handler) SetTxTags(w http.ResponseWriter, r *http.Request) (templ.Compon
 		return nil, resperr.New(http.StatusUnprocessableEntity, "This transaction can't be tagged.")
 	}
 	names := models.ParseTagNames(r.FormValue("tags") + "," + r.FormValue("add"))
+	if remove := strings.TrimSpace(r.FormValue("remove")); remove != "" {
+		// One removed (its chip, after the undo delay): from the tags saved
+		// now, not the ones the chip was rendered with.
+		names = slices.DeleteFunc(models.TagNames(tx.Tags), func(n string) bool { return strings.EqualFold(n, remove) })
+	}
 	if msg := validateTagNames(names); msg != "" {
 		return views.TxDetailsTags(tx, h.tagSuggestions(ctx), msg), nil
 	}

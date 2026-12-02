@@ -520,10 +520,8 @@ templ TagDetails(s *models.TagSummary, m *models.TagMonth, tripID string) {
 						type="button"
 						hx-delete={ fmt.Sprintf("/tags/%s", t.ID) }
 						hx-swap="none"
-						hx-confirm={ fmt.Sprintf("Delete %q? Its transactions stay, untagged.", t.Name) }
-						data-confirm-label="Delete"
-						data-confirm-danger
-						class="txd-action"
+						{ components.Undo{Text: "Deleted “" + t.Name + "”: its transactions stay, untagged", Group: "del-tags", Many: "Deleted {n} tags", Key: t.ID, Close: true}.Attrs()... }
+						class="txd-action txd-danger"
 					>
 						@icons.Trash("14")
 						Delete

@@ -111,10 +111,8 @@ templ categoryDetailsActions(cat *models.Category) {
 			hx-delete={ fmt.Sprintf("/categories/%s?from=%s", cat.ID, CategoryFromDetails) }
 			hx-target={ "#" + CategoryID(cat.ID) }
 			hx-swap="outerHTML"
-			hx-confirm={ fmt.Sprintf("Delete %q? Its transactions stay, uncategorized.", cat.Name) }
-			data-confirm-label="Delete"
-			data-confirm-danger
-			class="txd-action text-red-300 hover:border-red-400/60! hover:text-red-300!"
+			{ components.Undo{Text: "Deleted “" + cat.Name + "”: its transactions stay, uncategorized", Group: "del-categories", Many: "Deleted {n} categories", Key: cat.ID, Close: true}.Attrs()... }
+			class="txd-action txd-danger"
 		>
 			@icons.Trash("14")
 			Delete

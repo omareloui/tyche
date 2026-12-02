@@ -82,6 +82,11 @@ UPDATE counterparties
 SET rating = sqlc.narg(rating)
 WHERE id = sqlc.arg(id);
 
+-- name: SetCounterpartyReturnDays :exec
+UPDATE counterparties
+SET return_days = sqlc.narg(return_days)
+WHERE id = sqlc.arg(id);
+
 -- name: SetCounterpartyPriceLevel :exec
 UPDATE counterparties
 SET price_level = sqlc.narg(price_level)
@@ -184,6 +189,13 @@ WHERE counterparty_id = sqlc.arg(counterparty_id);
 -- name: SetCounterpartyLabels :exec
 UPDATE counterparties
 SET labels = sqlc.arg(labels)
+WHERE id = sqlc.arg(id);
+
+-- name: SetCounterpartyNameAndAliases :exec
+UPDATE counterparties
+SET
+    name = sqlc.arg(name),
+    aliases = sqlc.arg(aliases)
 WHERE id = sqlc.arg(id);
 
 -- name: SetCounterpartyNote :exec

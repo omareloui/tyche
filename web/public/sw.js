@@ -4,7 +4,7 @@
 // cached, never a page or partial (they hold the user's data); a shared image
 // is only kept until the transactions page picks it up.
 // Bump CACHE when changing PRECACHE.
-const CACHE = "tyche-static-v9";
+const CACHE = "tyche-static-v10";
 const OFFLINE = "/offline";
 
 const PRECACHE = [
@@ -27,6 +27,7 @@ const PRECACHE = [
   "/js/drawer.js",
   "/js/patch.js",
   "/js/list-nav.js",
+  "/js/undo.js",
   "/js/transactions.js",
   "/js/receipts.js",
   "/js/money-inputs.js",

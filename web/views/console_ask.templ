@@ -9,6 +9,7 @@ import (
 	"github.com/omareloui/tyche/internal/formatters"
 	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/internal/sqlguess"
+	"github.com/omareloui/tyche/web/views/components"
 	"github.com/omareloui/tyche/web/views/icons"
 )
 
@@ -302,7 +303,7 @@ templ consoleAskHistory(ask *ConsoleAsk) {
 		<h2 class="text-xs uppercase tracking-wide text-zinc-500">Asked before · no AI call to ask again</h2>
 		<ul class="grid gap-0.5 text-sm">
 			for _, q := range ask.History {
-				<li class="group flex items-center gap-1 rounded-lg hover:bg-white/5">
+				<li { components.UndoKeyAttrs("console-q:" + q.ID)... } class="group flex items-center gap-1 rounded-lg hover:bg-white/5">
 					@consoleAskLink(q.Question, "flex-1 min-w-0 truncate px-2.5 py-1.5 "+consoleTableClass(strings.EqualFold(q.Question, ask.Question))) {
 						{ q.Question }
 					}
@@ -311,6 +312,7 @@ templ consoleAskHistory(ask *ConsoleAsk) {
 						hx-delete={ "/console/questions/" + q.ID }
 						hx-target={ "#" + ConsoleTarget }
 						hx-swap="outerHTML"
+						{ components.Undo{Text: "Removed “" + q.Question + "” from the history", Group: "console-history", Many: "Removed {n} questions from the history", Key: "console-q:" + q.ID}.Attrs()... }
 						class="shrink-0 p-1.5 mr-1 rounded-md text-zinc-500 hover:text-white hover:bg-white/10 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
 						aria-label="Remove from history"
 						title="Remove from history"

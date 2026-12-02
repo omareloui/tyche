@@ -77,22 +77,16 @@ func TestCounterpartyRatingLocationsHTTP(t *testing.T) {
 		return res, string(b)
 	}
 
-	edit := url.Values{
-		"name": {"Cafe"}, "is_merchant": {"on"}, "rating": {"4"}, "note": {"Good wifi"},
-		"location_id": {"", ""}, "location_label": {"Zamalek", "Maadi"},
-		"location_address": {"26 July St", ""}, "location_maps_url": {"", "javascript:alert(1)"},
-	}
-
-	t.Run("an invalid maps link answers the form with its error", func(t *testing.T) {
-		res, body := do("PUT", "/counterparties/"+cafe.ID, edit)
-		if res.StatusCode != http.StatusOK || !strings.Contains(body, "valid URL") {
-			t.Fatalf("status %d, body without the url error: %s", res.StatusCode, body)
+	t.Run("the card shows rating, note and locations", func(t *testing.T) {
+		cafe.Rating, cafe.Note = 4, "Good wifi"
+		cafe.Locations = []models.CounterpartyLocation{
+			{Label: "Zamalek", Address: "26 July St"},
+			{Label: "Maadi", MapsURL: "https://maps.app.goo.gl/x"},
 		}
-	})
-
-	t.Run("saving keeps rating, note and locations", func(t *testing.T) {
-		edit["location_maps_url"] = []string{"", "https://maps.app.goo.gl/x"}
-		res, body := do("PUT", "/counterparties/"+cafe.ID, edit)
+		if err := repo.UpdateCounterparty(ctx, cafe); err != nil {
+			t.Fatal(err)
+		}
+		res, body := do("GET", "/counterparties", nil)
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("status %d: %s", res.StatusCode, body)
 		}
@@ -292,10 +286,7 @@ func TestCounterpartyRatingLocationsHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		res, body := do("PUT", "/counterparties/"+cafe.ID, url.Values{
-			"name": {"Cafe"}, "is_merchant": {"on"}, "labels": {"family, Cafe ,cafe"},
-			"location_label": {"Zamalek", "Maadi", "Heliopolis"},
-		})
+		res, body := do("PUT", "/counterparties/"+cafe.ID+"/labels", url.Values{"labels": {"family, Cafe ,cafe"}})
 		if res.StatusCode != http.StatusOK || !strings.Contains(body, `data-labels="family|cafe"`) {
 			t.Fatalf("status %d: %s", res.StatusCode, body)
 		}
@@ -311,9 +302,8 @@ func TestCounterpartyRatingLocationsHTTP(t *testing.T) {
 			}
 		}
 
-		_, body = do("GET", "/counterparties/"+cafe.ID+"/edit", nil)
 		if !strings.Contains(body, `data-tag="Online store"`) || !strings.Contains(body, `data-tag="Family"`) {
-			t.Error("edit form doesn't suggest the labels in use and the default ones")
+			t.Error("create form doesn't suggest the labels in use and the default ones")
 		}
 	})
 
@@ -328,7 +318,7 @@ func TestCounterpartyRatingLocationsHTTP(t *testing.T) {
 			t.Fatalf("status %d: %s", res.StatusCode, body)
 		}
 		got, err := repo.GetCounterparty(ctx, cafe.ID)
-		if err != nil || strings.Join(got.Labels, ",") != "Cafe,Brunch" || len(got.Locations) != 3 {
+		if err != nil || strings.Join(got.Labels, ",") != "Cafe,Brunch" || len(got.Locations) != 2 {
 			t.Errorf("stored = %q, %d locations (%v), want Cafe,Brunch and the locations kept", got.Labels, len(got.Locations), err)
 		}
 
@@ -339,6 +329,17 @@ func TestCounterpartyRatingLocationsHTTP(t *testing.T) {
 
 		// Removing one, as its chip sends the others.
 		res, body = do("PUT", "/counterparties/"+cafe.ID+"/labels", url.Values{"labels": {"Cafe, Late night"}})
+		if res.StatusCode != http.StatusOK || strings.Contains(body, "Remove the Brunch label") {
+			t.Fatalf("status %d, Brunch not removed: %s", res.StatusCode, body)
+		}
+		if got, err := repo.GetCounterparty(ctx, cafe.ID); err != nil || strings.Join(got.Labels, ",") != "Cafe,Late night" {
+			t.Fatalf("stored = %q (%v), want Cafe,Late night", got.Labels, err)
+		}
+		do("PUT", "/counterparties/"+cafe.ID+"/labels", url.Values{"labels": {"Cafe, Brunch, Late night"}})
+
+		// Its chip removes one from the labels saved by then (sent after the
+		// undo delay), any case.
+		res, body = do("PUT", "/counterparties/"+cafe.ID+"/labels", url.Values{"remove": {"brunch"}})
 		if res.StatusCode != http.StatusOK || strings.Contains(body, "Remove the Brunch label") {
 			t.Fatalf("status %d, Brunch not removed: %s", res.StatusCode, body)
 		}
@@ -369,9 +370,55 @@ func TestCounterpartyRatingLocationsHTTP(t *testing.T) {
 	})
 
 	t.Run("no longer a merchant moves the card to the others", func(t *testing.T) {
-		res, body := do("PUT", "/counterparties/"+cafe.ID, url.Values{"name": {"Cafe"}, "note": {"Good wifi"}})
-		if res.StatusCode != http.StatusOK || !strings.Contains(body, `id="counterparties-others" hx-swap-oob="afterbegin"`) {
-			t.Fatalf("status %d, card not moved: %s", res.StatusCode, body)
+		res, body := do("PUT", "/counterparties/"+cafe.ID+"/merchant", url.Values{"is_merchant": {"0"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, `id="counterparties-others" hx-swap-oob="afterbegin"`) || !strings.Contains(body, "Mark as merchant") {
+			t.Fatalf("status %d, card not moved or details not answered: %s", res.StatusCode, body)
 		}
+		got, err := repo.GetCounterparty(ctx, cafe.ID)
+		if err != nil || got.IsMerchant || got.Rating != 0 || len(got.Locations) != 0 || got.Note != "Good wifi" {
+			t.Errorf("stored = %+v (%v), want the merchant fields dropped, the note kept", got, err)
+		}
+		res, _ = do("PUT", "/counterparties/"+cafe.ID+"/return-days", url.Values{"return_days": {"14"}})
+		if res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("return days of a person: status %d, want 422", res.StatusCode)
+		}
+
+		res, body = do("PUT", "/counterparties/"+cafe.ID+"/merchant", url.Values{"is_merchant": {"1"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, `id="counterparties-merchants" hx-swap-oob="afterbegin"`) {
+			t.Fatalf("status %d, card not moved back: %s", res.StatusCode, body)
+		}
+	})
+
+	t.Run("return window, logo and archive from the details", func(t *testing.T) {
+		res, body := do("PUT", "/counterparties/"+cafe.ID+"/return-days", url.Values{"return_days": {"400"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, "up to 365") {
+			t.Fatalf("status %d, too long window not refused: %s", res.StatusCode, body)
+		}
+		res, body = do("PUT", "/counterparties/"+cafe.ID+"/return-days", url.Values{"return_days": {"14"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, `data-patch="cp:`+cafe.ID+`"`) {
+			t.Fatalf("status %d: %s", res.StatusCode, body)
+		}
+		if got, _ := repo.GetCounterparty(ctx, cafe.ID); got.ReturnDays != 14 {
+			t.Errorf("return days = %d, want 14", got.ReturnDays)
+		}
+		do("PUT", "/counterparties/"+cafe.ID+"/return-days", url.Values{"return_days": {""}})
+		if got, _ := repo.GetCounterparty(ctx, cafe.ID); got.ReturnDays != 0 {
+			t.Errorf("blank: return days = %d, want cleared", got.ReturnDays)
+		}
+
+		res, body = do("PUT", "/counterparties/"+cafe.ID+"/icon", url.Values{"icon": {"no-such-logo"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, "No such logo") {
+			t.Fatalf("status %d, unknown logo not refused: %s", res.StatusCode, body)
+		}
+		do("PUT", "/counterparties/"+cafe.ID+"/icon", url.Values{"icon": {" "}})
+		if got, _ := repo.GetCounterparty(ctx, cafe.ID); got.Icon != "" {
+			t.Errorf("blank: icon = %q, want none", got.Icon)
+		}
+
+		res, body = do("PUT", "/counterparties/"+cafe.ID+"/archive", url.Values{"from": {"details"}})
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, "Unarchive") || !strings.Contains(body, `id="counterparties-archived" hx-swap-oob="afterbegin"`) {
+			t.Fatalf("status %d, archive from details: %s", res.StatusCode, body)
+		}
+		do("PUT", "/counterparties/"+cafe.ID+"/archive", url.Values{"from": {"details"}})
 	})
 }

@@ -171,7 +171,7 @@ templ accountDetailsActions(a *models.Account) {
 			</button>
 		}
 		if a.Amount > 0 {
-			<button type="button" hx-get={ fmt.Sprintf("/accounts/%s/delete-form", a.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action text-red-300!">
+			<button type="button" hx-get={ fmt.Sprintf("/accounts/%s/delete-form", a.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action txd-danger">
 				@icons.Trash("14")
 				Delete
 			</button>
@@ -180,10 +180,10 @@ templ accountDetailsActions(a *models.Account) {
 			<button
 				type="button"
 				hx-post={ fmt.Sprintf("/accounts/%s/delete", a.ID) }
-				hx-confirm="Delete this account? Its transactions stay in the history."
+				{ components.Undo{Text: "Deleted “" + a.Name + "”: its transactions stay in the history", Group: "del-accounts", Many: "Deleted {n} accounts", Key: a.ID, Close: true}.Attrs()... }
 				hx-target={ "#" + AccountWrapperID(a.ID) }
 				hx-swap="outerHTML"
-				class="txd-action text-red-300!"
+				class="txd-action txd-danger"
 			>
 				@icons.Trash("14")
 				Delete

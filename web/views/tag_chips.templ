@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/omareloui/tyche/web/views/components"
 	"github.com/omareloui/tyche/web/views/form"
 	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/web/views/icons"
@@ -58,6 +59,7 @@ templ TxDetailsTags(tx *models.Transaction, suggestions []string, err string) {
 						if editable {
 							// The name opens its details, the × takes it off.
 							<span
+								{ components.UndoKeyAttrs("tx-tag:" + tx.ID + ":" + strings.ToLower(t.Name))... }
 								class="inline-flex items-center h-8 rounded-lg text-sm"
 								style={ fmt.Sprintf("color: %s; background-color: %s1a", t.Hex(), t.Hex()) }
 							>
@@ -72,7 +74,8 @@ templ TxDetailsTags(tx *models.Transaction, suggestions []string, err string) {
 								<button
 									type="button"
 									hx-put={ url }
-									hx-vals={ tagsVals(without(names, t.Name)) }
+									hx-vals={ undoVals("remove", t.Name) }
+									{ components.Undo{Text: "Removed the “" + t.Name + "” tag", Group: "tx-tags:" + tx.ID, Many: "Removed {n} tags", Key: "tx-tag:" + tx.ID + ":" + strings.ToLower(t.Name)}.Attrs()... }
 									title={ "Remove " + t.Name }
 									aria-label={ "Remove the " + t.Name + " tag" }
 									class="grid place-items-center h-full px-1.5 [@media(pointer:coarse)]:px-2 rounded-r-lg opacity-70 cursor-pointer transition-colors hover:opacity-100 hover:bg-red-500/15 hover:text-red-300"

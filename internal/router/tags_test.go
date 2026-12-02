@@ -235,6 +235,14 @@ func TestTags(t *testing.T) {
 	if got, _ := repo.GetTransaction(ctx, outTrip.ID); !slices.Equal(models.TagNames(got.Tags), []string{"Moving", "Wedding"}) {
 		t.Errorf("tags = %v, want Moving + Wedding", models.TagNames(got.Tags))
 	}
+	// Its × removes it from the tags saved by then (sent after the undo
+	// delay), any case.
+	if res, body := do("PUT", "/transactions/"+outTrip.ID+"/tags", url.Values{"remove": {"moving"}}); res.StatusCode != 200 || strings.Contains(body, "Remove the Moving tag") {
+		t.Errorf("PUT tags remove = %d", res.StatusCode)
+	}
+	if got, _ := repo.GetTransaction(ctx, outTrip.ID); !slices.Equal(models.TagNames(got.Tags), []string{"Wedding"}) {
+		t.Errorf("tags = %v, want Wedding left", models.TagNames(got.Tags))
+	}
 	if res, body := do("GET", "/transactions?tag="+trip.ID, nil); res.StatusCode != 200 || !strings.Contains(body, "Dubai trip") {
 		t.Errorf("GET /transactions?tag= = %d", res.StatusCode)
 	}

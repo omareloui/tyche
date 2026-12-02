@@ -11,6 +11,10 @@ import (
 	"github.com/omareloui/tyche/internal/valid"
 )
 
+// MaxReturnDays is the longest return window a merchant has (its
+// ReturnDays' max).
+const MaxReturnDays = 365
+
 type Counterparty struct {
 	ID      string   `validate:"required"`
 	Name    string   `validate:"required,not_blank" conform:"trim,titlecase"`

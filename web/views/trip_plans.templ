@@ -617,7 +617,7 @@ templ tripRouteCard(d *TripData) {
 				<span class="text-zinc-500">{ countryName(p.OriginCountry) }</span>
 			</li>
 			for i, s := range p.Stops {
-				<li class="flex flex-wrap items-center gap-2 text-sm">
+				<li { components.UndoKeyAttrs("trip-stop:" + s.ID)... } class="flex flex-wrap items-center gap-2 text-sm">
 					<span class="grid place-items-center w-6 h-6 rounded-full bg-teal-400/15 text-teal-300" title={ s.By.Label() }>
 						@tripModeIcon(s.By, "12")
 					</span>
@@ -640,7 +640,7 @@ templ tripRouteCard(d *TripData) {
 						<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-zinc-800 hover:text-white" aria-label={ "Edit " + tripStopName(&s) } hx-get={ tripPath(p.ID, "/stops/"+s.ID+"/edit") } hx-target={ "#" + components.DrawerSlot } hx-swap="innerHTML">
 							@icons.Pencil("14")
 						</button>
-						<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-red-400/10 hover:text-red-300" aria-label={ "Delete " + tripStopName(&s) } hx-delete={ tripPath(p.ID, "/stops/"+s.ID) } hx-confirm={ fmt.Sprintf("Delete the stop %s and its costs?", tripStopName(&s)) }>
+						<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-red-400/10 hover:text-red-300" aria-label={ "Delete " + tripStopName(&s) } hx-delete={ tripPath(p.ID, "/stops/"+s.ID) } { components.Undo{Text: "Deleted the stop " + tripStopName(&s) + " and its costs", Group: "trip-stops:" + p.ID, Many: "Deleted {n} stops and their costs", Key: "trip-stop:" + s.ID}.Attrs()... }>
 							@icons.Trash("14")
 						</button>
 					</span>
@@ -807,7 +807,7 @@ func tripSourceLabel(src models.TripSource) string {
 
 templ tripLineRow(d *TripData, l *models.TripLine) {
 	{{ p := d.Plan }}
-	<li class="flex items-start gap-3 py-2.5">
+	<li { components.UndoKeyAttrs("trip-line:" + l.ID)... } class="flex items-start gap-3 py-2.5">
 		<span class="grid place-items-center shrink-0 w-8 h-8 mt-0.5 rounded-lg bg-zinc-800 text-zinc-300">
 			@tripBucketIcon(l.Kind.Info().Bucket, "15")
 		</span>
@@ -838,7 +838,7 @@ templ tripLineRow(d *TripData, l *models.TripLine) {
 			<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-zinc-800 hover:text-white" aria-label={ "Edit " + l.Name() } hx-get={ tripPath(p.ID, "/lines/"+l.ID+"/edit") } hx-target={ "#" + components.DrawerSlot } hx-swap="innerHTML">
 				@icons.Pencil("14")
 			</button>
-			<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-red-400/10 hover:text-red-300" aria-label={ "Delete " + l.Name() } hx-delete={ tripPath(p.ID, "/lines/"+l.ID) } hx-target={ "#" + TripGroupID(l.StopID) } hx-swap="outerHTML">
+			<button type="button" class="p-1 rounded-lg text-zinc-400 cursor-pointer hover:bg-red-400/10 hover:text-red-300" aria-label={ "Delete " + l.Name() } hx-delete={ tripPath(p.ID, "/lines/"+l.ID) } hx-target={ "#" + TripGroupID(l.StopID) } hx-swap="outerHTML" { components.Undo{Text: "Deleted “" + l.Name() + "”", Group: "trip-lines:" + p.ID, Many: "Deleted {n} costs", Key: "trip-line:" + l.ID}.Attrs()... }>
 				@icons.Trash("14")
 			</button>
 		</div>

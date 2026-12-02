@@ -161,6 +161,16 @@ func (r *Repository) SetCounterpartyAppearance(ctx context.Context, id, icon, co
 	})
 }
 
+// SetCounterpartyReturnDays sets a merchant's return window, 0 clearing it.
+func (r *Repository) SetCounterpartyReturnDays(ctx context.Context, id string, days int) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+
+	return q.SetCounterpartyReturnDays(ctx, queries.SetCounterpartyReturnDaysParams{ID: id, ReturnDays: ratingParam(days)})
+}
+
 // SetCounterpartyPriceLevel sets a merchant's price level, 0 clearing it.
 func (r *Repository) SetCounterpartyPriceLevel(ctx context.Context, id string, level int) error {
 	_, q, err := r.dbFromCtx(ctx)
@@ -505,6 +515,20 @@ func (r *Repository) DeleteCounterpartyLocation(ctx context.Context, cpID, id st
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// SetCounterpartyNameAndAliases renames a counterparty and sets its aliases.
+func (r *Repository) SetCounterpartyNameAndAliases(ctx context.Context, id, name string, aliases []string) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+
+	dbAliases, err := marshalStrings(aliases)
+	if err != nil {
+		return err
+	}
+	return q.SetCounterpartyNameAndAliases(ctx, queries.SetCounterpartyNameAndAliasesParams{ID: id, Name: name, Aliases: dbAliases})
 }
 
 func (r *Repository) SetCounterpartyLabels(ctx context.Context, id string, labels []string) error {

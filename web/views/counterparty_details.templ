@@ -24,14 +24,19 @@ type CounterpartyDetailsData struct {
 	Def    *models.Currency
 	// LabelsInUse are every counterparty's labels, suggested when editing.
 	LabelsInUse []string
-	// AIAliases are its aliases the AI added (models.MerchantGuessKey's).
-	AIAliases map[string]bool
+	// AIAliases maps its aliases the AI added (models.MerchantGuessKey's) to
+	// their guess's id.
+	AIAliases map[string]string
 	// Charges are its receipts' charges (merchants only), nil when none.
 	Charges *models.ChargeStats
 	// Owed is what the person owes the user (people only), nil for merchants.
 	Owed *models.PersonOwed
 	// Items are the items it sold (merchants only), best rated first.
 	Items []models.MerchantItem
+	// ReturnDaysError is the last return window change's error.
+	ReturnDaysError string
+	// Icon is the logo slug typed when IconError refused it.
+	Icon, IconError string
 }
 
 // CounterpartyDetailsParam is the counterparties page's query param holding
@@ -60,31 +65,45 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 	{{ cp := d.Counterparty }}
 	@components.Drawer(components.DrawerProps{Label: cp.Name + " details", URLParam: CounterpartyDetailsParam, URLValue: cp.ID}) {
 		<div class="drawer-panel flex flex-col flex-1 min-h-0">
-			<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
-				@counterpartyDetailsIcon(cp, false)
-				<div class="flex-1 min-w-0">
-					<h2 class="text-lg font-bold leading-snug break-words">{ cp.Name }</h2>
-					<p class="text-sm text-zinc-400 truncate">
-						if cp.IsMerchant {
-							Merchant
-						} else {
-							Counterparty
-						}
-						if cp.IsArchived {
-							· Archived
-						}
-					</p>
+			<div>
+				<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
 					if cp.IsMerchant {
-						<div class="mt-1.5">
-							<div class="flex flex-wrap items-center gap-x-3">
-								@counterpartyStars(cp, CounterpartyFromDetails, "18")
-								@counterpartyPrice(cp, CounterpartyFromDetails, "text-base")
-							</div>
-						</div>
+						<button
+							type="button"
+							@click="$dispatch('cp-logo-edit')"
+							title="Change the logo"
+							aria-label="Change the logo"
+							class="shrink-0 rounded-xl cursor-pointer transition hover:ring-2 hover:ring-zinc-600"
+						>
+							@counterpartyDetailsIcon(cp, false)
+						</button>
+					} else {
+						@counterpartyDetailsIcon(cp, false)
 					}
-				</div>
-				@components.DrawerClose()
-			</header>
+					<div class="flex-1 min-w-0">
+						@CounterpartyDetailsName(cp, "")
+						<p class="text-sm text-zinc-400 truncate">
+							if cp.IsMerchant {
+								Merchant
+							} else {
+								Counterparty
+							}
+							if cp.IsArchived {
+								· Archived
+							}
+						</p>
+						if cp.IsMerchant {
+							<div class="mt-1.5">
+								<div class="flex flex-wrap items-center gap-x-3">
+									@counterpartyStars(cp, CounterpartyFromDetails, "18")
+									@counterpartyPrice(cp, CounterpartyFromDetails, "text-base")
+								</div>
+							</div>
+						}
+					</div>
+					@components.DrawerClose()
+				</header>
+			</div>
 			<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-6 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain">
 				@counterpartyDetailsActions(cp)
 				if cp.IsMerchant {
@@ -93,22 +112,15 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 							@CounterpartyCategoryPick(cp)
 						}
 						@txDetailsRow("Return window", icons.RotateCcw("15")) {
-							if cp.ReturnDays > 0 {
-								<span>{ returnDaysLabel(cp.ReturnDays) }</span>
-							} else {
-								<button
-									type="button"
-									hx-get={ fmt.Sprintf("/counterparties/%s/edit", cp.ID) }
-									hx-target={ "#" + components.DrawerSlot }
-									hx-swap="innerHTML"
-									class="text-zinc-500 hover:text-zinc-300 cursor-pointer"
-								>Not set</button>
-							}
+							@counterpartyDetailsReturnDays(cp, d.ReturnDaysError)
+						}
+						@txDetailsRow("Logo", icons.Image("15")) {
+							@counterpartyDetailsLogo(d)
 						}
 					</dl>
 				}
 				@CounterpartyDetailsLabels(cp, d.LabelsInUse, "")
-				@counterpartyDetailsAliases(cp, d.AIAliases)
+				@CounterpartyDetailsAliases(cp, d.AIAliases, "")
 				@txDetailsSection("Note") {
 					@NoteEditor(NoteEditorProps{
 						ID: NoteEditorID("cp", cp.ID), URL: fmt.Sprintf("/counterparties/%s/note", cp.ID),
@@ -133,11 +145,7 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 
 templ counterpartyDetailsActions(cp *models.Counterparty) {
 	{{ slot := "#" + components.DrawerSlot }}
-	<div class="flex flex-wrap gap-2">
-		<button type="button" hx-get={ fmt.Sprintf("/counterparties/%s/edit", cp.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
-			@icons.Pencil("14")
-			Edit
-		</button>
+	<div class="flex flex-wrap gap-2" hx-target={ slot } hx-swap="innerHTML">
 		<a href={ counterpartyTxsURL(cp.ID) } class="txd-action">
 			@icons.Search("14")
 			Transactions
@@ -154,6 +162,184 @@ templ counterpartyDetailsActions(cp *models.Counterparty) {
 				Re-detect logo
 			</button>
 		}
+		if cp.IsMerchant {
+			<button
+				type="button"
+				hx-put={ fmt.Sprintf("/counterparties/%s/merchant", cp.ID) }
+				hx-vals='{"is_merchant": "0"}'
+				hx-disabled-elt="this"
+				hx-confirm={ fmt.Sprintf("%s isn't a merchant? Its category, logo, rating, price, return window and locations are removed.", cp.Name) }
+				title="A person or another counterparty, not a shop"
+				class="txd-action"
+			>
+				@icons.User("14")
+				Not a merchant
+			</button>
+		} else {
+			<button
+				type="button"
+				hx-put={ fmt.Sprintf("/counterparties/%s/merchant", cp.ID) }
+				hx-vals='{"is_merchant": "1"}'
+				hx-disabled-elt="this"
+				title="A shop: give it a category, a logo, a rating and locations"
+				class="txd-action"
+			>
+				@icons.Tag("14")
+				Mark as merchant
+			</button>
+		}
+		<button
+			type="button"
+			hx-put={ fmt.Sprintf("/counterparties/%s/archive", cp.ID) }
+			hx-vals={ fmt.Sprintf(`{"from": %q}`, CounterpartyFromDetails) }
+			hx-disabled-elt="this"
+			if cp.IsArchived {
+				title="Show it in the pickers again"
+			} else {
+				title="Hide it from the pickers, keeping its history"
+			}
+			class="txd-action"
+		>
+			if cp.IsArchived {
+				@icons.RotateCcw("14")
+				Unarchive
+			} else {
+				@icons.Archive("14")
+				Archive
+			}
+		</button>
+	</div>
+}
+
+// counterpartyDetailsLogo is the merchant's logo, edited in place like the
+// return window: clicking it (or the header's icon, cp-logo-edit) turns it
+// into its brand icon slug's input with a live preview, saved on Enter or
+// when it loses focus (blank for none), Escape dropping the change.
+templ counterpartyDetailsLogo(d *CounterpartyDetailsData) {
+	{{ cp := d.Counterparty }}
+	{{ slug := cp.Icon }}
+	if d.IconError != "" {
+		{{ slug = d.Icon }}
+	}
+	<div
+		x-data={ fmt.Sprintf("{ editing: %t, slug: $el.dataset.slug }", d.IconError != "") }
+		data-slug={ slug }
+		@cp-logo-edit.window="editing = true"
+		class="grid gap-1 min-w-0"
+	>
+		<button
+			x-show="!editing"
+			type="button"
+			@click="editing = true"
+			title="Change the logo"
+			class={ "-mx-1.5 px-1.5 inline-flex items-center gap-2 min-w-0 rounded-lg text-left cursor-text transition-colors hover:bg-zinc-800/60",
+				templ.KV("text-zinc-500 hover:text-zinc-300", cp.Icon == "") }
+		>
+			if cp.Icon != "" {
+				@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-4 h-4")
+				<span class="truncate font-mono text-xs text-zinc-300">{ cp.Icon }</span>
+			} else {
+				None
+			}
+		</button>
+		<form
+			x-show="editing"
+			x-cloak?={ d.IconError == "" }
+			hx-put={ fmt.Sprintf("/counterparties/%s/icon", cp.ID) }
+			hx-target={ "#" + components.DrawerSlot }
+			hx-swap="innerHTML"
+			x-data="{ saving: false, cancel() { $refs.icon.value = $refs.icon.defaultValue; slug = $refs.icon.value; editing = false }, save() { if (this.saving) return; if ($refs.icon.value.trim() === $refs.icon.defaultValue.trim()) { this.cancel() } else { this.saving = true; $el.requestSubmit() } } }"
+			@keydown.escape.stop.prevent="cancel()"
+			@keydown.enter.prevent="save()"
+			@htmx:after-request="saving = false"
+			class="flex items-center gap-2 min-w-0"
+		>
+			<span class="grid place-items-center shrink-0 w-8 h-8 rounded-lg bg-zinc-800/50 ring-1 ring-zinc-700/50">
+				<span
+					x-show="slug.trim() !== ''"
+					class="w-4 h-4 bg-zinc-200"
+					:style="'-webkit-mask: url(/brand-icons/' + slug.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '.svg) center/contain no-repeat; mask: url(/brand-icons/' + slug.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '.svg) center/contain no-repeat'"
+				></span>
+			</span>
+			<input
+				x-ref="icon"
+				x-model="slug"
+				x-effect="editing && $nextTick(() => { $el.focus(); $el.select() })"
+				type="text"
+				name="icon"
+				value={ cp.Icon }
+				placeholder="simpleicons.org slug"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-label="Logo, a simpleicons.org slug"
+				if d.IconError != "" {
+					aria-invalid="true"
+				}
+				@blur="save()"
+				class="flex-1 min-w-0 h-8 px-2 rounded-lg bg-zinc-800/50 font-mono text-xs text-zinc-100 outline-none ring-1 ring-zinc-700/50 focus:ring-zinc-500/70 placeholder:font-sans placeholder:text-zinc-500"
+			/>
+		</form>
+		@form.ErrorMessage(d.IconError)
+	</div>
+}
+
+// counterpartyDetailsReturnDays is the merchant's return window, edited in
+// place like the title: clicking it turns it into an input of the days,
+// saved on Enter or when it loses focus (blank clearing it), Escape dropping
+// the change. err is the last change's error.
+templ counterpartyDetailsReturnDays(cp *models.Counterparty, err string) {
+	{{ days := "" }}
+	if cp.ReturnDays > 0 {
+		{{ days = fmt.Sprint(cp.ReturnDays) }}
+	}
+	<div x-data={ fmt.Sprintf("{ editing: %t }", err != "") } class="grid gap-1 min-w-0">
+		<button
+			x-show="!editing"
+			type="button"
+			@click="editing = true"
+			title="Edit the return window"
+			class={ "-mx-1.5 px-1.5 rounded-lg text-left cursor-text transition-colors hover:bg-zinc-800/60",
+				templ.KV("text-zinc-500 hover:text-zinc-300", cp.ReturnDays == 0) }
+		>
+			if cp.ReturnDays > 0 {
+				{ returnDaysLabel(cp.ReturnDays) }
+			} else {
+				Not set
+			}
+		</button>
+		<form
+			x-show="editing"
+			x-cloak
+			hx-put={ fmt.Sprintf("/counterparties/%s/return-days", cp.ID) }
+			hx-target={ "#" + components.DrawerSlot }
+			hx-swap="innerHTML"
+			x-data="{ saving: false, cancel() { $refs.days.value = $refs.days.defaultValue; editing = false }, save() { if (this.saving) return; if ($refs.days.value.trim() === $refs.days.defaultValue.trim()) { this.cancel() } else { this.saving = true; $el.requestSubmit() } } }"
+			@keydown.escape.stop.prevent="cancel()"
+			@keydown.enter.prevent="save()"
+			@htmx:after-request="saving = false"
+			class="flex items-center gap-2"
+		>
+			<input
+				x-ref="days"
+				x-effect="editing && $nextTick(() => { $el.focus(); $el.select() })"
+				type="text"
+				inputmode="numeric"
+				x-mask="999"
+				name="return_days"
+				value={ days }
+				placeholder="e.g. 14"
+				autocomplete="off"
+				aria-label="Return window in days"
+				if err != "" {
+					aria-invalid="true"
+				}
+				@blur="save()"
+				class="w-16 h-8 px-2 rounded-lg bg-zinc-800/50 text-sm text-zinc-100 tabular-nums outline-none ring-1 ring-zinc-700/50 focus:ring-zinc-500/70 placeholder:text-zinc-500"
+			/>
+			<span class="text-sm text-zinc-500">days, blank for none</span>
+		</form>
+		@form.ErrorMessage(err)
 	</div>
 }
 
@@ -272,7 +458,9 @@ templ CounterpartyDetailsLabels(cp *models.Counterparty, inUse []string, err str
 						<button
 							type="button"
 							hx-put={ labelsURL }
-							hx-vals={ labelsVals(without(cp.Labels, l)) }
+							hx-vals={ undoVals("remove", l) }
+							{ components.Undo{Text: "Removed the “" + l + "” label", Group: "cp-labels:" + cp.ID, Many: "Removed {n} labels", Key: counterpartyUndoKey(cp.ID, "label", l)}.Attrs()... }
+							{ components.UndoKeyAttrs(counterpartyUndoKey(cp.ID, "label", l))... }
 							title={ "Remove " + l }
 							aria-label={ "Remove the " + l + " label" }
 							class="group/label inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-violet-400/10 text-sm text-violet-300 cursor-pointer transition-colors hover:bg-red-500/15 hover:text-red-300"
@@ -329,6 +517,28 @@ func without(labels []string, l string) []string {
 	return slices.DeleteFunc(slices.Clone(labels), func(x string) bool { return x == l })
 }
 
+// undoVals is the hx-vals sending one value.
+func undoVals(name, value string) string {
+	b, _ := json.Marshal(map[string]string{name: value})
+	return string(b)
+}
+
+// aliasUndoText is the undo toast's text removing the SMS name a, one the AI
+// matched when ai.
+func aliasUndoText(a string, ai bool) string {
+	if ai {
+		return "Removed “" + a + "”: the AI won't match it again"
+	}
+	return "Removed “" + a + "”"
+}
+
+// counterpartyUndoKey keys what an undoable removal hides (undo.js'
+// data-undo-hide, data-undo-key): the counterparty's kind (label, alias,
+// location) of value.
+func counterpartyUndoKey(cpID, kind, value string) string {
+	return "cp-" + kind + ":" + cpID + ":" + strings.ToLower(value)
+}
+
 // CounterpartyFromDetails is the `from` of a request made from a
 // counterparty's details, answered without closing or replacing them.
 const CounterpartyFromDetails = "details"
@@ -356,7 +566,7 @@ templ CounterpartyDetailsLocations(cp *models.Counterparty, open *CounterpartyLo
 						if open != nil && open.ID == loc.ID {
 							{{ fd = open }}
 						}
-						<li>
+						<li { components.UndoKeyAttrs(counterpartyUndoKey(cp.ID, "location", loc.ID))... }>
 							@counterpartyDetailsLocation(loc)
 							@counterpartyLocationForm(cp.ID, fd)
 						</li>
@@ -450,8 +660,8 @@ templ counterpartyLocationForm(cpID string, fd *CounterpartyLocationFD) {
 					hx-delete={ fmt.Sprintf("/counterparties/%s/locations/%s", cpID, fd.ID) }
 					hx-target={ "#" + counterpartyLocationsID(cpID) }
 					hx-swap="outerHTML"
-					hx-confirm={ fmt.Sprintf("Delete the %q location?", fd.Label.Value) }
-					class="txd-action text-red-300!"
+					{ components.Undo{Text: "Deleted the “" + fd.Label.Value + "” location", Group: "cp-locations:" + cpID, Many: "Deleted {n} locations", Key: counterpartyUndoKey(cpID, "location", fd.ID)}.Attrs()... }
+					class="txd-action txd-danger"
 				>
 					@icons.Trash("14")
 					Delete
@@ -692,24 +902,172 @@ func counterpartyTxTitle(tx *models.Transaction, v *txView) string {
 
 // counterpartyDetailsAliases are the names bank SMS give it (edited in its
 // form), the ones the AI matched marked.
-templ counterpartyDetailsAliases(cp *models.Counterparty, ai map[string]bool) {
-	if len(cp.Aliases) > 0 {
-		@txDetailsSection("SMS names") {
-			<div class="flex flex-wrap gap-1.5">
-				for _, a := range cp.Aliases {
-					if ai[models.MerchantGuessKey(a)] {
-						<span
-							title="Matched by AI"
-							class="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-violet-400/10 font-mono text-xs text-violet-300 ring-1 ring-violet-400/20"
-						>
-							@icons.Sparkles("12", &templ.Attributes{"class": "shrink-0"})
-							{ a }
-						</span>
-					} else {
-						<span class="inline-flex items-center h-8 px-2.5 rounded-lg bg-zinc-800/60 font-mono text-xs text-zinc-300">{ a }</span>
-					}
+// CounterpartyDetailsName is the details' title, renaming the counterparty
+// in place like a transaction's (txDetailsTitle): clicking it turns it into
+// an input saved on Enter or when it loses focus (unchanged, it just
+// closes), Escape dropping the change. err is the last rename's error.
+templ CounterpartyDetailsName(cp *models.Counterparty, err string) {
+	<div id={ "cp-details-name-" + cp.ID } x-data={ fmt.Sprintf("{ editing: %t }", err != "") }>
+		<h2
+			x-show="!editing"
+			role="button"
+			tabindex="0"
+			title="Rename"
+			@click="editing = true"
+			@keydown.enter.prevent="editing = true"
+			class="-mx-1.5 px-1.5 rounded-lg text-lg font-bold leading-snug break-words cursor-text transition-colors hover:bg-zinc-800/60"
+		>
+			{ cp.Name }
+		</h2>
+		<form
+			x-show="editing"
+			x-cloak
+			hx-put={ fmt.Sprintf("/counterparties/%s/name", cp.ID) }
+			hx-target={ "#cp-details-name-" + cp.ID }
+			hx-swap="outerHTML"
+			x-data="{ saving: false, cancel() { $refs.name.value = $refs.name.defaultValue; editing = false }, save() { if (this.saving) return; if ($refs.name.value.trim() === $refs.name.defaultValue.trim()) { this.cancel() } else { this.saving = true; $el.requestSubmit() } } }"
+			@keydown.escape.stop.prevent="cancel()"
+			@keydown.enter.prevent="save()"
+			@htmx:after-request="saving = false"
+		>
+			<input
+				x-ref="name"
+				x-effect="editing && $nextTick(() => { $el.focus(); $el.select() })"
+				type="text"
+				name="name"
+				value={ cp.Name }
+				required
+				dir="auto"
+				autocomplete="off"
+				aria-label="Name"
+				if err != "" {
+					aria-invalid="true"
 				}
-			</div>
+				@blur="save()"
+				class="w-full -mx-1.5 px-1.5 rounded-lg bg-zinc-800/50 text-lg font-bold leading-snug text-zinc-100 outline-none ring-1 ring-zinc-700/50 focus:ring-zinc-500/70"
+			/>
+		</form>
+		@form.ErrorMessage(err)
+	</div>
+}
+
+func counterpartyAliasesID(id string) string {
+	return "cp-aliases-" + id
+}
+
+// aliasVals is the hx-vals of an SMS name's change: old replaced by alias
+// (removed when empty).
+func aliasVals(old, alias string) string {
+	b, _ := json.Marshal(map[string]string{"old": old, "alias": alias})
+	return string(b)
+}
+
+// CounterpartyDetailsAliases is the details' SMS names (the aliases SMS
+// match it by), edited in place: clicking one edits it, its x removes it, the
+// input adds one, each saved right away. ai maps the ones the AI added to
+// their guess. err is the last change's error.
+templ CounterpartyDetailsAliases(cp *models.Counterparty, ai map[string]string, err string) {
+	@counterpartyDetailsAliases(cp, ai, err, false)
+}
+
+// CounterpartyDetailsAliasesOOB replaces the SMS names out of band.
+templ CounterpartyDetailsAliasesOOB(cp *models.Counterparty, ai map[string]string) {
+	@counterpartyDetailsAliases(cp, ai, "", true)
+}
+
+templ counterpartyDetailsAliases(cp *models.Counterparty, ai map[string]string, err string, oob bool) {
+	{{ aliasesURL := fmt.Sprintf("/counterparties/%s/aliases", cp.ID) }}
+	<div
+		id={ counterpartyAliasesID(cp.ID) }
+		if oob {
+			hx-swap-oob="true"
 		}
-	}
+		hx-target="this"
+		hx-swap="outerHTML"
+	>
+		@txDetailsSection("SMS names") {
+			if len(cp.Aliases) > 0 {
+				<div class="flex flex-wrap gap-1.5">
+					for _, a := range cp.Aliases {
+						{{ isAI := ai[models.MerchantGuessKey(a)] != "" }}
+						<div x-data="{ editing: false }" { components.UndoKeyAttrs(counterpartyUndoKey(cp.ID, "alias", a))... } class="contents">
+							<span
+								x-show="!editing"
+								class={ "inline-flex items-center h-8 rounded-lg font-mono text-xs",
+									templ.KV("bg-violet-400/10 text-violet-300 ring-1 ring-violet-400/20", isAI),
+									templ.KV("bg-zinc-800/60 text-zinc-300", !isAI) }
+							>
+								<button
+									type="button"
+									@click="editing = true"
+									if isAI {
+										title={ "Matched by AI. Edit " + a }
+									} else {
+										title={ "Edit " + a }
+									}
+									class="inline-flex items-center gap-1 h-full pl-2.5 pr-1 cursor-text"
+								>
+									if isAI {
+										@icons.Sparkles("12", &templ.Attributes{"class": "shrink-0"})
+									}
+									{ a }
+								</button>
+								<button
+									type="button"
+									hx-put={ aliasesURL }
+									hx-vals={ aliasVals(a, "") }
+									{ components.Undo{Text: aliasUndoText(a, isAI), Group: "cp-aliases:" + cp.ID, Many: "Removed {n} SMS names", Key: counterpartyUndoKey(cp.ID, "alias", a)}.Attrs()... }
+									title={ "Remove " + a }
+									aria-label={ "Remove the " + a + " SMS name" }
+									class="grid place-items-center h-full px-1.5 rounded-r-lg opacity-60 cursor-pointer transition hover:opacity-100 hover:bg-red-500/15 hover:text-red-300"
+								>
+									@icons.X("12")
+								</button>
+							</span>
+							<form
+								x-show="editing"
+								x-cloak
+								hx-put={ aliasesURL }
+								x-data="{ saving: false, cancel() { $refs.alias.value = $refs.alias.defaultValue; editing = false }, save() { if (this.saving) return; const v = $refs.alias.value.trim(); if (v === $refs.alias.defaultValue.trim()) { this.cancel() } else if (v === '') { this.cancel() } else { this.saving = true; $el.requestSubmit() } } }"
+								@keydown.escape.stop.prevent="cancel()"
+								@keydown.enter.prevent="save()"
+								@htmx:after-request="saving = false"
+							>
+								<input type="hidden" name="old" value={ a }/>
+								<input
+									x-ref="alias"
+									x-effect="editing && $nextTick(() => { $el.focus(); $el.select() })"
+									type="text"
+									name="alias"
+									value={ a }
+									maxlength="100"
+									autocomplete="off"
+									aria-label={ "Edit the " + a + " SMS name" }
+									@blur="save()"
+									class="h-8 px-2.5 rounded-lg bg-zinc-800/50 font-mono text-xs text-zinc-100 outline-none ring-1 ring-zinc-500/70"
+									:style="`width: ${Math.max(8, $el.value.length + 3)}ch`"
+								/>
+							</form>
+						</div>
+					}
+				</div>
+			} else {
+				<p class="text-sm text-zinc-500">No SMS names yet: SMS match it by its name only.</p>
+			}
+			<form hx-put={ aliasesURL } class="flex">
+				<input
+					type="text"
+					name="alias"
+					required
+					maxlength="100"
+					placeholder="Add an SMS name"
+					aria-label="New SMS name"
+					autocomplete="off"
+					enterkeyhint="done"
+					class="w-40 h-8 px-2.5 rounded-lg border border-zinc-700 bg-transparent font-mono text-xs outline-none placeholder:font-sans placeholder:text-zinc-500 focus:w-56 focus:border-zinc-400 transition-[width,border-color]"
+				/>
+			</form>
+			@form.ErrorMessage(err)
+		}
+	</div>
 }

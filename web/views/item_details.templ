@@ -187,10 +187,9 @@ templ itemDetailsActions(s *models.ItemSummary) {
 				hx-delete={ fmt.Sprintf("/item-pictures/%s", id) }
 				hx-target={ slot }
 				hx-swap="innerHTML"
-				hx-confirm="Remove the picture?"
-				data-confirm-label="Remove"
-				data-confirm-danger
-				class="txd-action"
+				{ components.Undo{Text: "Removed the picture", Key: "item-picture:" + id}.Attrs()... }
+				{ components.UndoKeyAttrs("item-picture:" + id)... }
+				class="txd-action txd-danger"
 			>
 				@icons.Trash("14")
 				Remove picture
@@ -205,10 +204,8 @@ templ itemDetailsActions(s *models.ItemSummary) {
 			<button
 				type="button"
 				hx-delete={ fmt.Sprintf("/items/%s", id) }
-				hx-confirm={ fmt.Sprintf("Delete %q?", s.Item.Name) }
-				data-confirm-label="Delete"
-				data-confirm-danger
-				class="txd-action text-rose-400!"
+				{ components.Undo{Text: "Deleted “" + s.Item.Name + "”", Group: "del-items", Many: "Deleted {n} items", Key: id, Close: true}.Attrs()... }
+				class="txd-action txd-danger"
 			>
 				@icons.Trash("14")
 				Delete
@@ -750,7 +747,7 @@ templ ItemCategoryForm(id string, fd *ItemCategoryFD) {
 				hx-confirm="Delete this category? Its items stay, without a category."
 				data-confirm-label="Delete"
 				data-confirm-danger
-				class="txd-action justify-self-start text-rose-400!"
+				class="txd-action txd-danger justify-self-start"
 			>
 				@icons.Trash("14")
 				Delete category

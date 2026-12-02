@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"github.com/omareloui/tyche/internal/formatters"
 	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
 	"github.com/omareloui/tyche/web/views/form"
 	"github.com/omareloui/tyche/web/views/icons"
 	"math"
+	"path"
 	"strconv"
 )
 
@@ -592,7 +594,7 @@ templ txItemLine(it models.TxItem, cur *models.Currency, lineURL func(models.TxI
 	{{ sub := owner != nil && owner.IsSub() && !owner.IsLocked() }}
 	{{ warrantyEditable := showWarranty && (lineURL != nil || sub) && models.TxWindowsEditable(owner) }}
 	{{ d, _ := it.EffectiveWarranty(owner) }}
-	<li x-data={ fmt.Sprintf("{editing: %t, warranty: false}", editing) } class="min-w-0 rounded-xl bg-tx-row" data-tx-item-line>
+	<li x-data={ fmt.Sprintf("{editing: %t, warranty: false}", editing) } { components.UndoKeyAttrs("tx-line:" + it.ID)... } class="min-w-0 rounded-xl bg-tx-row" data-tx-item-line>
 		<div x-show="!editing" x-cloak?={ editing } class="flex items-center gap-3 min-w-0 px-3 py-1.5">
 			<div class="flex-1 min-w-0">
 				<p class="text-sm [overflow-wrap:anywhere]">
@@ -657,6 +659,7 @@ templ txItemLine(it models.TxItem, cur *models.Currency, lineURL func(models.TxI
 						hx-delete={ lineURL(it) }
 						hx-target="closest [data-tx-items-section]"
 						hx-swap="outerHTML"
+						{ components.Undo{Text: "Removed “" + it.Label() + "”", Group: path.Dir(lineURL(it)), Many: "Removed {n} lines", Key: "tx-line:" + it.ID}.Attrs()... }
 						aria-label={ "Remove " + it.Label() }
 						title="Remove"
 						class="grid place-items-center w-8 h-8 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white"
@@ -900,7 +903,7 @@ templ TxDetailsItems(tx *models.Transaction, add *TxItemFD, rec *ReceiptFD) {
 	<div id={ txItemsSectionID("tx", tx.ID) } data-tx-items-section>
 		@txDetailsSection("Items") {
 			if tx.Receipt != nil {
-				<div class="flex items-center gap-3" x-data="{full: false}">
+				<div class="flex items-center gap-3" x-data="{full: false}" { components.UndoKeyAttrs("tx-receipt:" + tx.Receipt.ID)... }>
 					<button type="button" @click="full = true" class="shrink-0 cursor-zoom-in" aria-label="Open the receipt">
 						<img src={ tx.Receipt.URL() } alt="Receipt" loading="lazy" class="w-14 h-20 object-cover rounded-lg bg-zinc-800"/>
 					</button>
@@ -916,8 +919,8 @@ templ TxDetailsItems(tx *models.Transaction, add *TxItemFD, rec *ReceiptFD) {
 							hx-delete={ fmt.Sprintf("/receipts/%s", tx.Receipt.ID) }
 							hx-target="closest [data-tx-items-section]"
 							hx-swap="outerHTML"
-							hx-confirm="Delete the receipt's image? Its lines stay."
-							class="txd-action"
+							{ components.Undo{Text: "Deleted the receipt's image", Key: "tx-receipt:" + tx.Receipt.ID}.Attrs()... }
+							class="txd-action txd-danger"
 						>
 							@icons.Trash("14")
 							Delete image
@@ -1026,6 +1029,7 @@ templ txWishUnlink(tx *models.Transaction, w *models.WishlistItem, size string) 
 			hx-delete={ txWishesURL(tx.ID) + "/" + w.ID }
 			hx-target="closest [data-tx-items-section]"
 			hx-swap="outerHTML"
+			{ components.Undo{Text: "“" + w.Name + "” is back on the wishlist", Group: "tx-wishes:" + tx.ID, Many: "{n} wishes are back on the wishlist", Key: "tx-wish:" + tx.ID + ":" + w.ID}.Attrs()... }
 			aria-label={ "Not bought in it: " + w.Name }
 			title="Not bought in it (back on the wishlist)"
 			class="grid place-items-center shrink-0 w-8 h-8 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white"
@@ -1042,7 +1046,7 @@ templ txWishLines(tx *models.Transaction) {
 	<ul class="grid grid-cols-1 gap-1">
 		for i := range tx.Wishes {
 			{{ w := &tx.Wishes[i] }}
-			<li class="flex items-center gap-3 min-w-0 px-3 py-1.5 rounded-xl bg-tx-row" data-tx-wish>
+			<li { components.UndoKeyAttrs("tx-wish:" + tx.ID + ":" + w.ID)... } class="flex items-center gap-3 min-w-0 px-3 py-1.5 rounded-xl bg-tx-row" data-tx-wish>
 				<span class="grid place-items-center shrink-0 w-6 h-6 rounded-md bg-pink-400/12 text-pink-300">
 					@icons.Gift("13")
 				</span>

@@ -152,25 +152,7 @@ templ CounterpartiesBulkPicker(field string, cats []models.Category, labels []st
 
 templ CreateCounterpartyForm(fd *CounterpartyFD, cats []models.Category) {
 	@form.SheetForm("New counterparty", "/counterparties", "Add counterparty", "") {
-		@counterpartyFormBody("0", true, fd, cats)
-	}
-}
-
-// EditCounterparty is the counterparty's edit form, in a drawer.
-templ EditCounterparty(id string, fd *CounterpartyFD, cats []models.Category) {
-	@components.Drawer(components.DrawerProps{Label: "Edit counterparty"}) {
-		@EditCounterpartyForm(id, fd, cats)
-	}
-}
-
-// EditCounterpartyForm is EditCounterparty's form alone, answered with its
-// errors.
-templ EditCounterpartyForm(id string, fd *CounterpartyFD, cats []models.Category) {
-	@form.DrawerForm(form.DrawerFormProps{
-		Title: "Edit counterparty", Method: "put", URL: fmt.Sprintf("/counterparties/%s", id),
-		Submit: "Save changes",
-	}) {
-		@counterpartyFormBody(id, false, fd, cats)
+		@counterpartyFormBody("0", fd, cats)
 	}
 }
 
@@ -214,7 +196,7 @@ templ mergeCounterpartyHeader(from *models.Counterparty) {
 	</div>
 }
 
-templ counterpartyFormBody(id string, isNew bool, fd *CounterpartyFD, cats []models.Category) {
+templ counterpartyFormBody(id string, fd *CounterpartyFD, cats []models.Category) {
 	@form.Field("Name", "name", id, icons.Pencil("15"), fd.Name.Error) {
 		@form.Control("text", "name", "e.g. Uber", id, fd.Name, nil)
 	}
@@ -241,7 +223,7 @@ templ counterpartyFormBody(id string, isNew bool, fd *CounterpartyFD, cats []mod
 					CreateURL: categoryCreateURL(models.ExpenseTxKind),
 				})
 			}
-			@counterpartyIconField(id, isNew, fd.Icon)
+			@counterpartyIconField(id, "Empty to auto-detect, or a simpleicons.org slug", fd.Icon)
 			@counterpartyRatingField(id, fd.Rating)
 			@counterpartyPriceLevelField(id, fd.PriceLevel)
 			@form.Field("Return window (days)", "return_days", id, icons.RotateCcw("15"), fd.ReturnDays.Error) {
@@ -251,12 +233,6 @@ templ counterpartyFormBody(id string, isNew bool, fd *CounterpartyFD, cats []mod
 			@counterpartyLocationsField(id, fd.Locations)
 		</div>
 	</div>
-	if !isNew {
-		<div class="rounded-2xl border border-zinc-800 bg-zinc-800/20 p-4">
-			@form.Toggle("Archived", "is_archived", id, icons.Archive("18"), fd.IsArchived, nil)
-			<p class="mt-1 text-sm text-zinc-500">Hidden from pickers, kept with its history.</p>
-		</div>
-	}
 }
 
 // counterpartyRatingField picks 1 to 5 stars, clicking the picked one again
@@ -406,7 +382,7 @@ templ counterpartyLocationRow(loc CounterpartyLocationFD) {
 }
 
 // counterpartyIconField is the simple-icons slug input with a live preview.
-templ counterpartyIconField(id string, isNew bool, data form.FDInput) {
+templ counterpartyIconField(id, placeholder string, data form.FDInput) {
 	<div x-data="{slug: $el.dataset.slug}" data-slug={ data.Value }>
 		@form.Field("Icon", "icon", id, nil, data.Error) {
 			<div class="flex gap-3">
@@ -418,11 +394,7 @@ templ counterpartyIconField(id string, isNew bool, data form.FDInput) {
 					></span>
 				</div>
 				<div class="flex-1 min-w-0">
-					if isNew {
-						@form.Control("text", "icon", "Empty to auto-detect, or a simpleicons.org slug", id, data, templ.Attributes{"x-model": "slug", "autocomplete": "off"})
-					} else {
-						@form.Control("text", "icon", "A simpleicons.org slug, empty for no icon", id, data, templ.Attributes{"x-model": "slug", "autocomplete": "off"})
-					}
+					@form.Control("text", "icon", placeholder, id, data, templ.Attributes{"x-model": "slug", "autocomplete": "off"})
 				</div>
 			</div>
 		}
@@ -959,7 +931,6 @@ func counterpartyMenuItems(cp *models.Counterparty) []templ.Component {
 		components.EntryMenuDrawerItem("Details", counterpartyDetailsURL(cp.ID),
 			components.WithEntryMenuItemIcon(icons.Eye("16"))),
 		listSelectMenuItem(),
-		components.EntryMenuEditItem(fmt.Sprintf("/counterparties/%s/edit", cp.ID)),
 		components.EntryMenuDrawerItem("Merge into…", fmt.Sprintf("/counterparties/%s/merge", cp.ID),
 			components.WithEntryMenuItemIcon(icons.Merge("16"))),
 		archive,
@@ -980,13 +951,13 @@ templ CounterpartyDeleteOOB(id string) {
 	<div id={ CounterpartyWrapperID(id) } hx-swap-oob="delete"></div>
 }
 
-// counterpartyWrapper gives the card a stable target, as edit and merge forms
-// replace the card itself.
+// counterpartyWrapper gives the card a stable target, as the merge form
+// replaces the card itself.
 templ counterpartyWrapper(cp *models.Counterparty) {
 	<div
 		id={ CounterpartyWrapperID(cp.ID) }
 		{ components.SelRowAttrs(components.SelRow{
-			Entity: cp.ID, Label: cp.Name, Deletable: true, Edit: fmt.Sprintf("/counterparties/%s/edit", cp.ID),
+			Entity: cp.ID, Label: cp.Name, Deletable: true,
 		})... }
 		data-merge={ fmt.Sprintf("/counterparties/%s/merge", cp.ID) }
 		class="contents"

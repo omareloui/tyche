@@ -74,7 +74,7 @@ templ VisaRulesDrawer(rules []models.VisaRule) {
 				}
 				<ul class="grid gap-1.5">
 					for _, v := range rules {
-						<li>
+						<li { components.UndoKeyAttrs(v.ID)... }>
 							<button
 								type="button"
 								hx-get={ "/tools/visa/rules/" + v.ID + "/edit" }
@@ -217,10 +217,8 @@ templ VisaRuleForm(id string, fd *VisaRuleFD) {
 				type="button"
 				hx-delete={ "/tools/visa/rules/" + id }
 				hx-swap="none"
-				hx-confirm="Delete these requirements?"
-				data-confirm-label="Delete"
-				data-confirm-danger
-				class="txd-action justify-self-start text-rose-400!"
+				{ components.Undo{Text: "Deleted the visa requirements", Group: "del-visa-rules", Many: "Deleted {n} visa requirements", Key: id, Close: true}.Attrs()... }
+				class="txd-action txd-danger justify-self-start"
 			>
 				@icons.Trash("14")
 				Delete requirements

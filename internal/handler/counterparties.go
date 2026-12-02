@@ -95,14 +95,23 @@ func (h Handler) CounterpartyDetails(w http.ResponseWriter, r *http.Request) (te
 		return nil, errs.ErrInvalidID
 	}
 
-	l := logger.FromCtx(r.Context())
-
 	cp, err := h.repo.GetCounterparty(r.Context(), id)
 	if err != nil {
-		l.Error("fetching counterparty", zap.Error(err))
+		logger.FromCtx(r.Context()).Error("fetching counterparty", zap.Error(err))
 		return nil, err
 	}
+	d, err := h.counterpartyDetailsData(r, cp)
+	if err != nil {
+		return nil, err
+	}
+	return views.CounterpartyDetails(d), nil
+}
 
+// counterpartyDetailsData is what the counterparty's details show.
+func (h Handler) counterpartyDetailsData(r *http.Request, cp *models.Counterparty) (*views.CounterpartyDetailsData, error) {
+	id := cp.ID
+	l := logger.FromCtx(r.Context())
+	var err error
 	d := &views.CounterpartyDetailsData{Counterparty: cp, Def: &getClaims(r.Context()).DefaultCurrency}
 	if d.LabelsInUse, err = h.counterpartyLabels(r); err != nil {
 		l.Error("fetching counterparty labels", zap.Error(err))
@@ -138,20 +147,11 @@ func (h Handler) CounterpartyDetails(w http.ResponseWriter, r *http.Request) (te
 		l.Error("fetching counterparty transactions", zap.Error(err))
 		return nil, err
 	}
-	guesses, err := h.repo.GetMerchantGuesses(r.Context())
-	if err != nil {
+	if d.AIAliases, err = h.counterpartyAIAliases(r.Context(), id); err != nil {
 		return nil, err
 	}
-	for _, g := range guesses {
-		if g.CounterpartyID == id && g.RejectedAt == nil {
-			if d.AIAliases == nil {
-				d.AIAliases = map[string]bool{}
-			}
-			d.AIAliases[models.MerchantGuessKey(g.Raw)] = true
-		}
-	}
 
-	return views.CounterpartyDetails(d), nil
+	return d, nil
 }
 
 func (h Handler) CreateCounterparty(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
@@ -278,115 +278,6 @@ func (h Handler) findOrCreateCounterparty(ctx context.Context, cp *models.Counte
 	return cp, nil
 }
 
-func (h Handler) GetEditCounterparty(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
-	id := r.PathValue("id")
-	if id == "" {
-		return nil, errs.ErrInvalidID
-	}
-
-	l := logger.FromCtx(r.Context())
-
-	cp, err := h.repo.GetCounterparty(r.Context(), id)
-	if err != nil {
-		l.Error("fetching counterparty", zap.Error(err))
-		return nil, err
-	}
-
-	cats, err := h.repo.GetCategories(r.Context())
-	if err != nil {
-		l.Error("fetching categories", zap.Error(err))
-		return nil, err
-	}
-
-	labels, err := h.counterpartyLabels(r)
-	if err != nil {
-		l.Error("fetching counterparty labels", zap.Error(err))
-		return nil, err
-	}
-
-	return views.EditCounterparty(id, h.mapCounterpartyToFD(cp, &errs.ValidationError{}, labels), cats), nil
-}
-
-func (h Handler) EditCounterparty(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
-	id := r.PathValue("id")
-	if id == "" {
-		return nil, errs.ErrInvalidID
-	}
-
-	l := logger.FromCtx(r.Context())
-
-	cp, err := h.mapFDToCounterparty(r)
-	if err != nil {
-		l.Error("parsing the form", zap.Error(err))
-		return nil, err
-	}
-	cp.ID = id
-
-	cats, err := h.repo.GetCategories(r.Context())
-	if err != nil {
-		l.Error("fetching categories", zap.Error(err))
-		return nil, err
-	}
-	labels, err := h.counterpartyLabels(r)
-	if err != nil {
-		l.Error("fetching counterparty labels", zap.Error(err))
-		return nil, err
-	}
-	cp.Labels = models.MatchLabelCasing(cp.Labels, labels)
-
-	if err := cp.SanitizeAndValidate(h.sani, h.valid); err != nil {
-		var valerr errs.ValidationError
-		if errors.As(err, &valerr) {
-			l.Error("validating counterparty", zap.Error(err), zap.Any("errors", valerr.Errors))
-			return views.EditCounterpartyForm(id, h.mapCounterpartyToFD(cp, &valerr, labels), cats), nil
-		}
-		l.Error("sanitizing counterparty", zap.Error(err))
-		return nil, err
-	}
-
-	clearNonMerchantFields(cp)
-
-	if valerr := resolveCounterpartyDefaultCategory(cp, cats); valerr != nil {
-		return views.EditCounterpartyForm(id, h.mapCounterpartyToFD(cp, valerr, labels), cats), nil
-	}
-
-	if valerr := validateCounterpartyIcon(cp); valerr != nil {
-		return views.EditCounterpartyForm(id, h.mapCounterpartyToFD(cp, valerr, labels), cats), nil
-	}
-
-	prev, err := h.repo.GetCounterparty(r.Context(), id)
-	if err != nil {
-		l.Error("fetching counterparty", zap.Error(err))
-		return nil, err
-	}
-
-	// Detect the icon of a counterparty just marked as a merchant.
-	if cp.Icon == "" && cp.IsMerchant && !prev.IsMerchant {
-		cp.Icon = brandicons.Default().Detect(cp.Name, cp.Aliases)
-	}
-	cp.Color = brandicons.Default().ColorFor(cp.Icon, prev.Color)
-
-	if err := h.repo.UpdateCounterparty(r.Context(), cp); err != nil {
-		l.Error("update counterparty", zap.Error(err))
-		return nil, err
-	}
-	l.Info("updated counterparty")
-	addHXTrigger(w, views.CounterpartiesChangedEvent)
-
-	if views.CounterpartiesListID(cp) == views.CounterpartiesListID(prev) {
-		drawerSaved(w, "#"+views.CounterpartyWrapperID(id), "innerHTML")
-		return views.Counterparty(cp), nil
-	}
-
-	// (Un)archived or (un)marked as a merchant: move the card to its list.
-	drawerSaved(w, "#"+views.CounterpartyWrapperID(id), "none")
-	if err := renderToBody(w, r, views.CounterpartyDeleteOOB(id)); err != nil {
-		l.Error("rendering counterparty delete oob", zap.Error(err))
-		return nil, err
-	}
-	return views.CounterpartyOOB(cp), nil
-}
-
 func (h Handler) DeleteCounterparty(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -427,6 +318,10 @@ func (h Handler) ToggleArchiveCounterparty(w http.ResponseWriter, r *http.Reques
 	}
 	l.Info("toggled counterparty archive", zap.String("id", id), zap.Bool("is_archived", cp.IsArchived))
 
+	if r.FormValue("from") == views.CounterpartyFromDetails {
+		addHXTrigger(w, views.CounterpartiesChangedEvent)
+		return h.counterpartyDetailsAnswer(r, cp, true)
+	}
 	w.Header().Set("HX-Reswap", "none")
 	if err := renderToBody(w, r, views.CounterpartyDeleteOOB(id)); err != nil {
 		l.Error("rendering counterparty delete oob", zap.Error(err))
@@ -556,8 +451,9 @@ func (h Handler) SetCounterpartyPriceLevel(w http.ResponseWriter, r *http.Reques
 }
 
 // SetCounterpartyLabels replaces the counterparty's labels from its details
-// with labels (the whole list) plus add (one typed in), answering their labels
-// section (with its error, if any) and its card out of band.
+// with labels (the whole list) plus add (one typed in), or removes one
+// (remove), answering their labels section (with its error, if any) and its
+// card out of band.
 func (h Handler) SetCounterpartyLabels(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -578,7 +474,13 @@ func (h Handler) SetCounterpartyLabels(w http.ResponseWriter, r *http.Request) (
 	}
 
 	prev := cp.Labels
-	cp.Labels = models.MatchLabelCasing(parseAliases(r.FormValue("labels")+","+r.FormValue("add")), inUse)
+	if remove := strings.TrimSpace(r.FormValue("remove")); remove != "" {
+		// One removed (its chip, after the undo delay): from the labels saved
+		// now, not the ones the chip was rendered with.
+		cp.Labels = slices.DeleteFunc(slices.Clone(prev), func(l string) bool { return strings.EqualFold(l, remove) })
+	} else {
+		cp.Labels = models.MatchLabelCasing(parseAliases(r.FormValue("labels")+","+r.FormValue("add")), inUse)
+	}
 	if valerr := h.valid.Validate(cp); valerr != nil {
 		if msg := labelsError(valerr); msg != "" {
 			l.Info("invalid counterparty labels", zap.Any("errors", valerr.Errors))

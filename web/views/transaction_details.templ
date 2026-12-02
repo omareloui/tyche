@@ -304,7 +304,7 @@ templ txDetailsActions(tx *models.Transaction) {
 		}
 		// A separated transaction is merged back from its "Part of".
 		if !tx.IsSub() {
-			<button type="button" @click="remove()" class="txd-action text-red-300 hover:border-red-400/60! hover:text-red-300!">
+			<button type="button" @click="remove()" class="txd-action txd-danger">
 				@icons.Trash("14")
 				Delete
 			</button>
@@ -845,7 +845,7 @@ func txDetailsImportTitle(d *models.TxDetails) string {
 // debt debtID, of the expense or the other way), with a button unlinking it,
 // the details of detailsID answered back.
 templ txDetailsBoughtFor(tx *models.Transaction, debtID, detailsID string) {
-	<div class="flex items-center gap-2">
+	<div class="flex items-center gap-2" { components.UndoKeyAttrs("tx-bought-for:" + debtID)... }>
 		<div class="flex-1 min-w-0">
 			@txDetailsMini(tx)
 		</div>
@@ -853,6 +853,7 @@ templ txDetailsBoughtFor(tx *models.Transaction, debtID, detailsID string) {
 			type="button"
 			hx-delete={ fmt.Sprintf("/transactions/%s/bought-for", debtID) }
 			hx-vals={ fmt.Sprintf(`{"details_id": %q}`, detailsID) }
+			{ components.Undo{Text: "Unlinked “" + txMiniView(ctx, tx).title + "”", Key: "tx-bought-for:" + debtID}.Attrs()... }
 			hx-target="#txd-panel"
 			hx-swap="innerHTML"
 			title="Unlink"
@@ -873,7 +874,7 @@ templ txDetailsMatchedPayment(tx *models.Transaction, detailsID string) {
 	if tx.Kind == models.ExpenseTxKind {
 		{{ paymentID = detailsID }}
 	}
-	<div class="grid gap-1">
+	<div class="grid gap-1" { components.UndoKeyAttrs("tx-reimburses:" + paymentID)... }>
 		<div class="flex items-center gap-2">
 			<div class="flex-1 min-w-0">
 				@txDetailsMini(tx)
@@ -882,6 +883,7 @@ templ txDetailsMatchedPayment(tx *models.Transaction, detailsID string) {
 				type="button"
 				hx-delete={ fmt.Sprintf("/transactions/%s/reimburses", paymentID) }
 				hx-vals={ fmt.Sprintf(`{"details_id": %q}`, detailsID) }
+				{ components.Undo{Text: "Unmatched: the payback is pending again", Key: "tx-reimburses:" + paymentID}.Attrs()... }
 				hx-target="#txd-panel"
 				hx-swap="innerHTML"
 				title="Wrong match: schedule the payback again"

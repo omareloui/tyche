@@ -211,6 +211,7 @@ templ WishlistItem(item *models.WishlistItem, ws *models.WorkSettings, defaultCu
 	{{ ready := item.IsReady(now) }}
 	<div
 		id={ WishlistItemID(item.ID) }
+		{ components.UndoKeyAttrs(item.ID)... }
 		hx-target="#wishlist"
 		hx-swap="outerHTML"
 		data-wl
