@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -111,8 +112,8 @@ func (h Handler) CounterpartyBulkLabelOption(w http.ResponseWriter, r *http.Requ
 // BulkEditCounterparties archives (archived=1) or unarchives (0) the
 // selected counterparties, sets the merchants' default category
 // (default_category_id, an expense one; none = remove it), adds a label
-// (add_label) or merges them into one (into_id); the cards move to their
-// lists out of band.
+// (add_label), merges them into one (into_id) or detects the merchants'
+// logos again (redetect_icon); the cards move to their lists out of band.
 func (h Handler) BulkEditCounterparties(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	ids, err := bulkIDs(r)
 	if err != nil {
@@ -226,6 +227,37 @@ func (h Handler) BulkEditCounterparties(w http.ResponseWriter, r *http.Request) 
 			updated++
 		}
 		l.Info("added counterparties label", zap.Int("count", updated), zap.Int("skipped", skipped))
+	case f.Has("redetect_icon"):
+		// Detected icons change no list: the cards are replaced in place.
+		var cards []templ.Component
+		for _, id := range ids {
+			cp, err := h.repo.GetCounterparty(ctx, id)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			// Only merchants get a brand icon.
+			if !cp.IsMerchant {
+				skipped++
+				continue
+			}
+			found, err := h.redetectCounterpartyIcon(ctx, cp)
+			if err != nil {
+				l.Error("redetecting counterparty icon", zap.Error(err), zap.String("id", id))
+				return nil, err
+			}
+			if !found {
+				skipped++
+				continue
+			}
+			cards = append(cards, views.CounterpartyReplaceOOB(cp))
+			updated++
+		}
+		l.Info("redetected counterparties icons", zap.Int("count", updated), zap.Int("skipped", skipped))
+		ev.doneMsg(bulkRedetectedMsg(updated, skipped))
+		return bulkAnswer(w, ev, joinComponents(cards...))
 	default:
 		return bulkNotice(w, errBulkNoChange.Message)
 	}
@@ -239,3 +271,19 @@ func (h Handler) BulkEditCounterparties(w http.ResponseWriter, r *http.Request) 
 	return bulkAnswer(w, ev, oob)
 }
 
+// bulkRedetectedMsg tells how many of the selected merchants got a logo
+// detected, and how many matched none (or aren't merchants).
+func bulkRedetectedMsg(found, none int) string {
+	msg := "No logo found"
+	switch found {
+	case 0:
+	case 1:
+		msg = "Found 1 logo"
+	default:
+		msg = "Found " + strconv.Itoa(found) + " logos"
+	}
+	if found > 0 && none > 0 {
+		msg += ", " + strconv.Itoa(none) + " without one"
+	}
+	return msg
+}

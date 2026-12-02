@@ -469,6 +469,58 @@ func (h Handler) RateCounterparty(w http.ResponseWriter, r *http.Request) (templ
 	return views.Counterparty(cp), nil
 }
 
+// redetectCounterpartyIcon detects a merchant's brand icon again from its
+// name and aliases (e.g. after new brand icons were added), saving it with
+// its brand color. It reports whether one matched; with none, the current
+// icon and color are kept.
+func (h Handler) redetectCounterpartyIcon(ctx context.Context, cp *models.Counterparty) (bool, error) {
+	icons := brandicons.Default()
+	icon := icons.Detect(cp.Name, cp.Aliases)
+	if icon == "" {
+		return false, nil
+	}
+	if icon == cp.Icon {
+		return true, nil
+	}
+	cp.Icon, cp.Color = icon, icons.ColorFor(icon, cp.Color)
+	return true, h.repo.SetCounterpartyAppearance(ctx, cp.ID, cp.Icon, cp.Color)
+}
+
+// RedetectCounterpartyIcon detects a merchant's logo again from its details,
+// updating the details' icon and the card out of band.
+func (h Handler) RedetectCounterpartyIcon(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	id := r.PathValue("id")
+	if id == "" {
+		return nil, errs.ErrInvalidID
+	}
+
+	l := logger.FromCtx(r.Context())
+
+	cp, err := h.repo.GetCounterparty(r.Context(), id)
+	if err != nil {
+		l.Error("fetching counterparty", zap.Error(err))
+		return nil, err
+	}
+	if !cp.IsMerchant {
+		return nil, resperr.New(http.StatusUnprocessableEntity, "Only merchants get a logo")
+	}
+
+	found, err := h.redetectCounterpartyIcon(r.Context(), cp)
+	if err != nil {
+		l.Error("redetecting counterparty icon", zap.Error(err), zap.String("id", id))
+		return nil, err
+	}
+	l.Info("redetected counterparty icon", zap.String("id", id), zap.Bool("found", found))
+
+	msg := "Logo found"
+	if !found {
+		msg = "No logo found"
+	}
+	w.Header().Set("HX-Reswap", "none")
+	hxEvents{}.toast(msg).set(w)
+	return joinComponents(views.CounterpartyDetailsIconOOB(cp), views.CounterpartyReplaceOOB(cp)), nil
+}
+
 // SetCounterpartyPriceLevel sets a merchant's price level from its card's
 // dollar signs (0 clears it) and answers the card.
 func (h Handler) SetCounterpartyPriceLevel(w http.ResponseWriter, r *http.Request) (templ.Component, error) {

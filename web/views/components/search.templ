@@ -14,6 +14,9 @@ type SearchProps struct {
 	Label string
 	// InputAttrs go on the input, e.g. a key handler or data-filter-input.
 	InputAttrs templ.Attributes
+	// NoSlash leaves it out of the page's "/" key (search-open), e.g. a
+	// search of a list's filters next to the list's own search.
+	NoSlash bool
 }
 
 func (p SearchProps) model() string {
@@ -34,7 +37,9 @@ templ ExpandingSearch(p SearchProps) {
 	<div
 		x-data="{ open: false }"
 		x-init="$nextTick(() => { open = $refs.input.value !== ''; requestAnimationFrame(() => $el.dataset.ready = '') })"
-		@search-open.window="open = true; $nextTick(() => { $refs.input.focus(); $refs.input.select() })"
+		if !p.NoSlash {
+			@search-open.window="open = true; $nextTick(() => { $refs.input.focus(); $refs.input.select() })"
+		}
 		@focusout={ "if (!" + m + " && !$el.contains($event.relatedTarget)) open = false" }
 		:data-open="open"
 		data-expanding-search
@@ -48,7 +53,11 @@ templ ExpandingSearch(p SearchProps) {
 			@click="open = true; $nextTick(() => $refs.input.focus())"
 			:aria-expanded="open"
 			aria-label={ p.Label }
-			title={ p.Label + " (/)" }
+			if p.NoSlash {
+				title={ p.Label }
+			} else {
+				title={ p.Label + " (/)" }
+			}
 			class="grid place-items-center shrink-0 size-9 -m-px rounded-full text-zinc-400 cursor-pointer transition-colors hover:text-white"
 		>
 			@icons.Search("16", &templ.Attributes{"class": "in-[[data-search-loading]]:hidden"})

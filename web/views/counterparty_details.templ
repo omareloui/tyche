@@ -61,9 +61,7 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 	@components.Drawer(components.DrawerProps{Label: cp.Name + " details", URLParam: CounterpartyDetailsParam, URLValue: cp.ID}) {
 		<div class="drawer-panel flex flex-col flex-1 min-h-0">
 			<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
-				<div class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-zinc-700/40">
-					@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
-				</div>
+				@counterpartyDetailsIcon(cp, false)
 				<div class="flex-1 min-w-0">
 					<h2 class="text-lg font-bold leading-snug break-words">{ cp.Name }</h2>
 					<p class="text-sm text-zinc-400 truncate">
@@ -144,7 +142,38 @@ templ counterpartyDetailsActions(cp *models.Counterparty) {
 			@icons.Search("14")
 			Transactions
 		</a>
+		if cp.IsMerchant {
+			<button
+				type="button"
+				hx-post={ fmt.Sprintf("/counterparties/%s/icon/detect", cp.ID) }
+				hx-disabled-elt="this"
+				title="Detect the merchant's logo again from its name and aliases"
+				class="txd-action"
+			>
+				@icons.Sparkles("14")
+				Re-detect logo
+			</button>
+		}
 	</div>
+}
+
+// counterpartyDetailsIcon is the details' icon, replaced out of band (oob)
+// once its logo is detected again.
+templ counterpartyDetailsIcon(cp *models.Counterparty, oob bool) {
+	<div
+		id={ "cp-details-icon-" + cp.ID }
+		if oob {
+			hx-swap-oob="true"
+		}
+		class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-zinc-700/40"
+	>
+		@components.CounterpartyIcon(cp.Name, cp.Icon, cp.Color, "w-7 h-7 text-sm")
+	</div>
+}
+
+// CounterpartyDetailsIconOOB replaces the details' icon out of band.
+templ CounterpartyDetailsIconOOB(cp *models.Counterparty) {
+	@counterpartyDetailsIcon(cp, true)
 }
 
 templ counterpartyDetailsSpending(d *CounterpartyDetailsData) {

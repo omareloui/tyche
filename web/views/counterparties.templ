@@ -121,6 +121,7 @@ func cpSelPicks() []components.SelPick {
 		listSelPick(CpPickCategory, "Category", "cc", icons.Tag("14")),
 		listSelPick(CpPickLabel, "Label", "t", icons.Plus("14")),
 		listSelPick(CpPickMerge, "Merge", "m", icons.Merge("14")),
+		listSelAction("Re-detect logo", "", "/counterparties/bulk-edit", "{redetect_icon: '1'}", icons.Sparkles("14")),
 		listSelAction("Archive", "a", "/counterparties/bulk-edit", "{archived: '1'}", icons.Archive("14")),
 		listSelAction("Unarchive", "", "/counterparties/bulk-edit", "{archived: '0'}", icons.RotateCcw("14")),
 	}
@@ -445,6 +446,11 @@ const counterpartiesFilterData = `{
 	// unlabeled matches the cards without a label too.
 	labels: [],
 	unlabeled: false,
+	// labelQ narrows the label filter chips (the picked ones always shown).
+	labelQ: '',
+	// category is '' (any), 'none' (merchants without a default category)
+	// or a merchant's default category id.
+	category: '',
 	init() {
 		try {
 			const saved = JSON.parse(localStorage.getItem('counterpartiesView') || '{}')
@@ -466,6 +472,15 @@ const counterpartiesFilterData = `{
 	},
 	save() {
 		try { localStorage.setItem('counterpartiesView', JSON.stringify({sort: this.sort, stars: this.stars, price: this.price, labels: this.labels, kind: this.kind, unlabeled: this.unlabeled})) } catch {}
+	},
+	labelShown(l) {
+		const q = this.labelQ.trim().toLowerCase()
+		return !q || l.includes(q) || this.labels.includes(l)
+	},
+	matchesCategory(el) {
+		if (!this.category) return true
+		if (el.dataset.merchant === undefined) return false
+		return this.category === 'none' ? !el.dataset.category : el.dataset.category === this.category
 	},
 	toggleLabel(label) {
 		const l = label.toLowerCase()
@@ -500,7 +515,7 @@ const counterpartiesFilterData = `{
 	},
 	matches(el) {
 		const q = this.q.trim().toLowerCase()
-		return (!q || el.dataset.search.includes(q)) && this.matchesStars(el) && this.matchesPrice(el) && this.matchesLabels(el) && this.matchesKind(el)
+		return (!q || el.dataset.search.includes(q)) && this.matchesStars(el) && this.matchesPrice(el) && this.matchesLabels(el) && this.matchesKind(el) && this.matchesCategory(el)
 	},
 	// openCounterpartyDetails opens the card's details on a click on it,
 	// unless on one of its controls or selecting its text, like a
@@ -524,6 +539,7 @@ const counterpartiesFilterData = `{
 		this.labels
 		this.unlabeled
 		this.kind
+		this.category
 		return [...el.querySelectorAll('[data-counterparty]')].some(c => this.matches(c))
 	},
 }`
@@ -540,7 +556,7 @@ templ counterpartiesList(counterparties []models.Counterparty) {
 			}
 			<div class="grid grid-cols-[minmax(0,1fr)] gap-3">
 				if slices.ContainsFunc(counterparties, func(cp models.Counterparty) bool { return cp.IsMerchant }) {
-					@counterpartiesRatingBar()
+					@counterpartiesRatingBar(counterparties)
 				} else {
 					@counterpartiesSearch()
 				}
@@ -552,7 +568,7 @@ templ counterpartiesList(counterparties []models.Counterparty) {
 		<details
 			{ components.ListSectionAttrs()... }
 			class="group hidden has-[[data-counterparty]]:block"
-			x-effect="if ((q.trim() || stars || price || kind || labels.length || unlabeled) && any($el)) $el.open = true"
+			x-effect="if ((q.trim() || stars || price || kind || category || labels.length || unlabeled) && any($el)) $el.open = true"
 		>
 			<summary class="flex items-center gap-2 mb-3 list-none cursor-pointer select-none text-zinc-500 hover:text-zinc-300 [&::-webkit-details-marker]:hidden">
 				@icons.Archive("16")
@@ -568,7 +584,7 @@ templ counterpartiesList(counterparties []models.Counterparty) {
 			</div>
 		</details>
 		@counterpartiesEmpty()
-		<p x-cloak x-show="(q.trim() || stars || labels.length) && !any($root)" class="py-12 text-center text-zinc-500">No counterparties match</p>
+		<p x-cloak x-show="(q.trim() || stars || price || kind || category || labels.length || unlabeled) && !any($root)" class="py-12 text-center text-zinc-500">No counterparties match</p>
 	</div>
 }
 
@@ -643,7 +659,7 @@ func priceFilterTitle(value string) string {
 
 // counterpartiesRatingBar sorts the cards by name or rating and filters them
 // by stars; picking a least number of stars sorts by rating.
-templ counterpartiesRatingBar() {
+templ counterpartiesRatingBar(cps []models.Counterparty) {
 	<div class="flex min-w-0 items-center gap-2">
 		// one row scrolling sideways; the sort stays out of it, its menu not
 		// clipped by the scroll
@@ -697,6 +713,15 @@ templ counterpartiesRatingBar() {
 				}
 			</div>
 		</div>
+		// the category's menu, like the sort's, stays out of the scroll
+		<div class="shrink-0 max-w-40">
+			@form.Combobox(form.ComboboxProps{
+				Name: "category_filter", ID: "counterparties", Label: "Filter by category",
+				Options: counterpartiesCategoryOptions(cps), Nullable: true, NullLabel: "Any category",
+				Searchable: true, Chip: true,
+				InputAttrs: templ.Attributes{"@change": "category = $event.target.value"},
+			})
+		</div>
 		<div x-data="{openSort: false}" class="relative shrink-0">
 			<button
 				type="button"
@@ -720,6 +745,20 @@ templ counterpartiesRatingBar() {
 	</div>
 }
 
+// counterpartiesCategoryOptions are the category filter's options: the
+// merchants' default categories, then "No category".
+func counterpartiesCategoryOptions(cps []models.Counterparty) []form.ComboOption {
+	var cats []models.Category
+	seen := map[string]bool{}
+	for _, cp := range cps {
+		if c := cp.DefaultCategory; cp.IsMerchant && c != nil && c.ID != "" && !seen[c.ID] {
+			seen[c.ID] = true
+			cats = append(cats, *c)
+		}
+	}
+	return append(categoryComboOptions(cats), form.ComboOption{Value: models.TxFilterNone, Label: "No category"})
+}
+
 // counterpartiesKindFilters are the kind filter's values and labels.
 var counterpartiesKindFilters = [][2]string{{"", "All"}, {"merchant", "Merchants"}, {"other", "Others"}}
 
@@ -740,6 +779,10 @@ templ counterpartiesSortCheck(value string) {
 	</span>
 }
 
+// counterpartiesLabelSearchMin is how many labels the label bar lists
+// before offering a search of them.
+const counterpartiesLabelSearchMin = 6
+
 // counterpartiesLabelBar filters the cards by label, a card showing when it
 // has any of the picked ones.
 // Picked labels it doesn't list (e.g. of a card just added) show too, so
@@ -753,8 +796,16 @@ templ counterpartiesLabelBar(labels []string) {
 		class="filter-scroll flex items-center gap-1.5"
 	>
 		@icons.Tag("14", &templ.Attributes{"class": "shrink-0 text-zinc-500 mr-0.5"})
+		if len(labels) > counterpartiesLabelSearchMin {
+			<div class="shrink-0">
+				@components.ExpandingSearch(components.SearchProps{
+					Model: "labelQ", Placeholder: "Find a label", Label: "Search the labels", NoSlash: true,
+				})
+			</div>
+		}
 		<button
 			type="button"
+			x-show="!labelQ.trim()"
 			@click="unlabeled = !unlabeled"
 			:aria-pressed="unlabeled"
 			:class="unlabeled ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-500 italic hover:text-zinc-200'"
@@ -765,6 +816,7 @@ templ counterpartiesLabelBar(labels []string) {
 			<button
 				type="button"
 				data-label-filter={ strings.ToLower(l) }
+				x-show="labelShown($el.dataset.labelFilter)"
 				@click="toggleLabel($el.dataset.labelFilter)"
 				:aria-pressed="labels.includes($el.dataset.labelFilter)"
 				:class="labels.includes($el.dataset.labelFilter) ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'"
@@ -812,6 +864,9 @@ templ Counterparty(cp *models.Counterparty) {
 		data-rating={ fmt.Sprint(cp.Rating) }
 		data-price={ fmt.Sprint(cp.PriceLevel) }
 		data-merchant?={ cp.IsMerchant }
+		if cp.IsMerchant && cp.DefaultCategory != nil {
+			data-category={ cp.DefaultCategory.ID }
+		}
 		x-show="matches($el)"
 		:style="{order: order($el)}"
 	>

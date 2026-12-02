@@ -146,6 +146,21 @@ func (r *Repository) SetCounterpartyRating(ctx context.Context, id string, ratin
 	return q.SetCounterpartyRating(ctx, queries.SetCounterpartyRatingParams{ID: id, Rating: ratingParam(rating)})
 }
 
+// SetCounterpartyAppearance sets a counterparty's icon (a brand icon's
+// slug, "" for none) and color.
+func (r *Repository) SetCounterpartyAppearance(ctx context.Context, id, icon, color string) error {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+
+	return q.SetCounterpartyAppearance(ctx, queries.SetCounterpartyAppearanceParams{
+		ID:    id,
+		Icon:  sql.NullString{String: icon, Valid: true},
+		Color: sql.NullString{String: color, Valid: true},
+	})
+}
+
 // SetCounterpartyPriceLevel sets a merchant's price level, 0 clearing it.
 func (r *Repository) SetCounterpartyPriceLevel(ctx context.Context, id string, level int) error {
 	_, q, err := r.dbFromCtx(ctx)
