@@ -196,3 +196,86 @@ func TestCreateGamyaaFromForm(t *testing.T) {
 		t.Errorf("bad gam'yaa %+v", g)
 	}
 }
+
+// Paid directly on its turns: no installment then, the payout net of it.
+func TestCreateGamyaaPaidDirectly(t *testing.T) {
+	repo, ctx, _ := setupTenant(t)
+
+	egp, err := repo.GetCurrencyByString(ctx, "EGP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds, err := repo.GetAccountKinds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bankKind, gamyaaKind models.AccountKind
+	for _, k := range kinds {
+		switch k.Enum {
+		case models.AccKindBankAcc:
+			bankKind = k
+		case models.AccKindGamyaa:
+			gamyaaKind = k
+		}
+	}
+
+	bank := &models.Account{ID: "01K8KQZ4N1XQ5WJ5M3Q6G7Y8ZA", Name: "Bank", Amount: 10000, Currency: *egp, Kind: bankKind}
+	if err := repo.CreateAccount(ctx, bank); err != nil {
+		t.Fatal(err)
+	}
+	gam := &models.Account{
+		ID: "01K8KQZ4N1XQ5WJ5M3Q6G7Y8ZB", Name: "Office", Currency: *egp, Kind: gamyaaKind,
+		Gamyaa: &models.Gamyaa{
+			Installment: 1000, Members: 3, Shares: 0.5, Turns: []int{2},
+			StartsOn:     time.Date(2027, time.January, 10, 0, 0, 0, 0, time.UTC),
+			PayFrom:      bank,
+			PaidDirectly: true,
+		},
+	}
+	if err := repo.CreateGamyaa(ctx, gam); err != nil {
+		t.Fatal(err)
+	}
+
+	txs, err := repo.GetTransactions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(txs) != 3 {
+		t.Fatalf("got %d scheduled transactions, want 2 installments and a payout", len(txs))
+	}
+	for _, tx := range txs {
+		if tx.Account.ID == gam.ID && tx.Amount != 1000 {
+			t.Errorf("payout = %v, want 1000 (1500 less the 500 installment)", tx.Amount)
+		}
+		if tx.ToAccount != nil && tx.ToAccount.ID == gam.ID && tx.ScheduledTo.Month() == time.February {
+			t.Errorf("installment on the turn: %+v", tx)
+		}
+	}
+
+	got, err := repo.GetAccount(ctx, gam.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := got.Gamyaa; !g.Months[1].Netted || g.ToPay != 1500 || g.ToReceive != 1000 || g.PayoutLeft(&g.Months[1]) != 0 {
+		t.Errorf("bad progress %+v", g)
+	}
+
+	for _, tx := range txs {
+		tx.FulfilledAt = tx.ScheduledTo
+		if err := repo.FulfillTransaction(ctx, &tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err = repo.GetAccount(ctx, gam.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := got.Gamyaa; got.Amount != 0 || !g.IsDone() || g.PaidCount != 3 || g.PaidAmount != 1500 || g.ToPay != 0 || g.ToReceive != 0 {
+		t.Errorf("done: balance %v, %+v", got.Amount, g)
+	}
+	if b, err := repo.GetAccount(ctx, bank.ID); err != nil {
+		t.Fatal(err)
+	} else if b.Amount != 10000 {
+		t.Errorf("bank balance = %v, want 10000 back", b.Amount)
+	}
+}

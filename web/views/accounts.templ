@@ -64,6 +64,9 @@ type GamyaaFD struct {
 	Turns       form.FDInput
 	StartsOn    form.FDInput
 	PayFromID   form.FDInput
+	// PaidDirectly skips the installments on its turns, see
+	// models.Gamyaa.PaidDirectly.
+	PaidDirectly form.FDInput
 
 	PayFromAccounts []models.Account
 	// Gamyaa is the gam'yaa as filled so far, or as created when editing.

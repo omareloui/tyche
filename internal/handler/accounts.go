@@ -814,6 +814,7 @@ func (h *Handler) mapFDToAcc(r *http.Request) (*models.Account, error) {
 	if id := r.FormValue("gamyaa_pay_from_id"); id != "" {
 		g.PayFrom = &models.Account{ID: id}
 	}
+	g.PaidDirectly = parseBoolean(r.FormValue("gamyaa_paid_directly"))
 
 	return &models.Account{
 		Name:               r.FormValue("name"),
@@ -958,6 +959,7 @@ func mapGamyaaToFD(acc *models.Account, errs *errs.ValidationError, deps *accDep
 		Turns:           form.FDInput{Value: strings.Join(turns, ","), Error: errs.Errors.MsgFor("Turns")},
 		StartsOn:        form.FDInput{Value: formatDateOnlyIfNonZero(g.StartsOn), Error: errs.Errors.MsgFor("StartsOn")},
 		PayFromID:       form.FDInput{Value: payFromID, Error: errs.Errors.MsgFor("PayFromID")},
+		PaidDirectly:    form.FDInput{Value: formatBooleanIfNonZero(g.PaidDirectly)},
 		PayFromAccounts: payFrom,
 		Gamyaa:          g,
 		Currency:        acc.Currency,

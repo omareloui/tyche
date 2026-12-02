@@ -27,6 +27,10 @@ type Gamyaa struct {
 	StartsOn      time.Time
 	PayFrom       *Account
 	RecurrentTxID string
+	// PaidDirectly, on creating it, has the members pay their share of the
+	// pot straight to you on your turns: no installment then, its payouts
+	// net of it (see GamyaaMonth.Netted).
+	PaidDirectly bool
 
 	// From its transactions.
 	PaidCount     int
@@ -230,11 +234,24 @@ func (g *Gamyaa) IsDone() bool {
 	return g.Members > 0 && g.PaidCount >= g.Members && g.ReceivedCount >= len(g.Turns)
 }
 
-// Installments are its scheduled transfers from PayFrom into acc.
+// TurnPayout is what each turn pays out, less its installment when
+// PaidDirectly.
+func (g *Gamyaa) TurnPayout() float64 {
+	if g.PaidDirectly {
+		return max(roundCents(g.PayoutAmount()-g.MonthlyPayment()), 0)
+	}
+	return g.PayoutAmount()
+}
+
+// Installments are its scheduled transfers from PayFrom into acc, none on
+// its turns when PaidDirectly.
 func (g *Gamyaa) Installments(acc *Account, rt *RecurrentTx, now time.Time) []Transaction {
-	txs := make([]Transaction, g.Members)
-	for i := range txs {
-		txs[i] = Transaction{
+	txs := make([]Transaction, 0, g.Members)
+	for i := range g.Members {
+		if g.PaidDirectly && g.IsTurn(i+1) {
+			continue
+		}
+		txs = append(txs, Transaction{
 			Account:     *g.PayFrom,
 			Amount:      g.MonthlyPayment(),
 			Kind:        TransferTxKind,
@@ -244,7 +261,7 @@ func (g *Gamyaa) Installments(acc *Account, rt *RecurrentTx, now time.Time) []Tr
 			RecurrentTx: rt,
 			ScheduledTo: g.MonthDate(i + 1),
 			CreatedAt:   now,
-		}
+		})
 	}
 	return txs
 }
@@ -256,10 +273,10 @@ func (g *Gamyaa) Payouts(acc *Account, now time.Time) []Transaction {
 	for i, turn := range turns {
 		txs[i] = Transaction{
 			Account:     *acc,
-			Amount:      g.PayoutAmount(),
+			Amount:      g.TurnPayout(),
 			Kind:        TransferTxKind,
 			ToAccount:   g.PayFrom,
-			ToAmount:    g.PayoutAmount(),
+			ToAmount:    g.TurnPayout(),
 			Description: fmt.Sprintf("%s payout (month %d)", acc.Name, turn),
 			ScheduledTo: g.MonthDate(turn),
 			CreatedAt:   now,

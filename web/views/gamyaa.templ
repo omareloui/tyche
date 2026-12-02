@@ -57,13 +57,21 @@ templ gamyaaInputs(id string, fd *GamyaaFD, onChange templ.Attributes) {
 			}
 		</div>
 		@gamyaaTurnsInput(id, fd)
+		<div class="grid gap-1">
+			@form.Toggle("Members pay me directly on my turns", "gamyaa_paid_directly", id, icons.Users("15"), fd.PaidDirectly, nil)
+			<p class="text-xs text-zinc-500">No installment on your turns: it's taken out of the payout, scheduled net of it.</p>
+		</div>
 		if g.Installment > 0 && g.Members > 0 && g.Shares > 0 {
 			<p class="text-sm text-zinc-400">
 				You pay <span class="text-zinc-100 tabular-nums">{ fd.Currency.Format(g.MonthlyPayment()) }</span> a month
 				{ fmt.Sprintf("for %d months, until %s,", g.Members, g.EndsOn().Format("Jan 2006")) }
 				if len(g.Turns) > 0 {
-					and receive <span class="text-(--accent) tabular-nums">{ fd.Currency.Format(g.PayoutAmount()) }</span>
-					{ "in " + gamyaaTurnMonths(g) + "." }
+					and receive <span class="text-(--accent) tabular-nums">{ fd.Currency.Format(g.TurnPayout()) }</span>
+					if g.PaidDirectly {
+						{ "in " + gamyaaTurnMonths(g) + ", your installment taken out." }
+					} else {
+						{ "in " + gamyaaTurnMonths(g) + "." }
+					}
 				} else {
 					pick the month(s) you receive it in.
 				}
