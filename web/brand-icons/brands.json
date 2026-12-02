@@ -136,6 +136,16 @@
 		"source": "https://commons.wikimedia.org/wiki/File:Bupa-logo_2022.png"
 	},
 	{
+		"title": "Butcher's Burger",
+		"hex": "93101E",
+		"source": "https://www.orderbutchersburger.com (logo)",
+		"aliases": {
+			"aka": [
+				"Butchers Burger"
+			]
+		}
+	},
+	{
 		"title": "Calvin Klein",
 		"hex": "000000",
 		"source": "https://commons.wikimedia.org/wiki/File:Calvin_klein_logo.svg"
@@ -152,7 +162,7 @@
 	},
 	{
 		"title": "Cavallo",
-		"hex": "3A4A3F",
+		"hex": "313F35",
 		"source": "App Store icon (Cavallo - كافالو, Storax)",
 		"aliases": {
 			"aka": [
@@ -192,7 +202,7 @@
 	},
 	{
 		"title": "Cinnabon",
-		"hex": "1E4799",
+		"hex": "183879",
 		"source": "https://commons.wikimedia.org/wiki/File:Cinnabon_logo.svg",
 		"aliases": {
 			"aka": [
@@ -309,6 +319,11 @@
 		}
 	},
 	{
+		"title": "El Ashry Studios",
+		"hex": "061BA9",
+		"source": "https://elashrystudios.com/cdn/shop/files/el_ashry_studios_logos-02.png"
+	},
+	{
 		"title": "Etihad Airways",
 		"hex": "BD8B13",
 		"source": "https://cdn.jsdelivr.net/npm/simple-icons@15/icons/etihadairways.svg",
@@ -347,6 +362,11 @@
 		"source": "https://api.iconify.design/thesvg-color/five-guys.svg"
 	},
 	{
+		"title": "Flash",
+		"hex": "2C2C84",
+		"source": "https://cdn.prod.website-files.com/63160ca2d595818fd7d63556/6316143c12974b7161ce6a0b_flash-logo.svg"
+	},
+	{
 		"title": "flydubai",
 		"hex": "F26B21",
 		"source": "https://commons.wikimedia.org/wiki/File:Fly_Dubai_logo_2010_03.svg",
@@ -363,9 +383,25 @@
 		"source": "https://flyingtiger.com/cdn/shop/files/FlyingTiger-logo-image.png"
 	},
 	{
+		"title": "Four Ounces",
+		"hex": "000000",
+		"source": "Four Ounces logo (supplied image, tagline removed)",
+		"aliases": {
+			"aka": [
+				"4oz",
+				"4 oz"
+			]
+		}
+	},
+	{
 		"title": "Gap",
 		"hex": "002A5C",
 		"source": "https://commons.wikimedia.org/wiki/File:Gap_logo.svg"
+	},
+	{
+		"title": "GoToGate",
+		"hex": "0B99F0",
+		"source": "https://www.gotogate.com (logo)"
 	},
 	{
 		"title": "Gucci",
@@ -374,13 +410,18 @@
 	},
 	{
 		"title": "Hardee's",
-		"hex": "F0C640",
-		"source": "https://commons.wikimedia.org/wiki/File:Hardee_brand_logo.svg",
+		"hex": "FFC72C",
+		"source": "https://www.hardees.com/getContentAsset/ada9e385-b2aa-4cfe-b9de-7cb2eb716344/dfc3d011-8f63-43f6-9ed8-4b444333a1d0/hardees_logo.svg (star only)",
 		"aliases": {
 			"aka": [
 				"Hardees"
 			]
 		}
+	},
+	{
+		"title": "Hashville",
+		"hex": "D62126",
+		"source": "https://talabat.dhmedia.io/image/talabat/restaurants/logo638885972327518451.jpg"
 	},
 	{
 		"title": "House of Coffee",
@@ -408,6 +449,16 @@
 		"source": "https://www.jollibee.com.ph/themes/custom/jollibee_theme/logo.svg"
 	},
 	{
+		"title": "Junkie Burgers",
+		"hex": "F7C852",
+		"source": "Instagram profile picture (Junkie Burgers)",
+		"aliases": {
+			"aka": [
+				"Junkie Burger"
+			]
+		}
+	},
+	{
 		"title": "Kansas Fried Chicken",
 		"hex": "D52B1E",
 		"source": "https://kansaschicken.com (favicon)",
@@ -416,6 +467,11 @@
 				"Kansas Chicken"
 			]
 		}
+	},
+	{
+		"title": "King Cables",
+		"hex": "5B2C81",
+		"source": "https://www.kingcables.org/cdn/shop/files/King_Cables_Logo_4d871236-ba8e-4917-8bf6-9030c9c81ac2.png"
 	},
 	{
 		"title": "Kokio Chicken",
@@ -537,6 +593,17 @@
 		}
 	},
 	{
+		"title": "Mutants Genetic Gladiators",
+		"hex": "AF2B2A",
+		"source": "https://www.dlh.net/public/data/cache/1000x0/20c3c73571be8f8f567c932889f5ba4301d9cf75.jpg",
+		"aliases": {
+			"aka": [
+				"Mutant Genetic Gladiators",
+				"MGG"
+			]
+		}
+	},
+	{
 		"title": "Namshi",
 		"hex": "000000",
 		"source": "App Store icon (Namshi - Online Fashion Store)"
@@ -599,6 +666,16 @@
 		"aliases": {
 			"aka": [
 				"Papa Johns"
+			]
+		}
+	},
+	{
+		"title": "Pasta Weesy",
+		"hex": "B92228",
+		"source": "https://d1l6fcuu6fcorr.cloudfront.net/68r4rgz932ocd8qr2hl9vc5kjjaw_0x_auto_none",
+		"aliases": {
+			"aka": [
+				"Pastaweesy"
 			]
 		}
 	},
@@ -762,6 +839,17 @@
 		"source": "https://commons.wikimedia.org/wiki/File:Talabat_logo.svg"
 	},
 	{
+		"title": "Tam's",
+		"hex": "23305B",
+		"source": "https://www.tamsshoemaker.com/cdn/shop/files/Tams_logotype.png",
+		"aliases": {
+			"aka": [
+				"Tam's Shoemaker",
+				"Tams Shoemaker"
+			]
+		}
+	},
+	{
 		"title": "TBS",
 		"hex": "B08D57",
 		"source": "https://www.tbsegypt.com (logo)",
@@ -868,5 +956,10 @@
 		"title": "Zooba",
 		"hex": "000000",
 		"source": "https://www.zoobaeats.com (logo)"
+	},
+	{
+		"title": "ZSA",
+		"hex": "140933",
+		"source": "ZSA logo (svg path supplied)"
 	}
 ]
