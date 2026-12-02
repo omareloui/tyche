@@ -142,11 +142,30 @@ func TestGeocodeQueries(t *testing.T) {
 	want := []string{
 		"Junkie Burgers, July St, 8 Sayed El-Bakry, Mohammed Mazhar, Zamalek, Cairo Governorate",
 		"Junkie Burgers, Zamalek, Cairo Governorate",
+		"Sayed El-Bakry, Mohammed Mazhar, Zamalek, Cairo Governorate",
 		"Mohammed Mazhar, Zamalek, Cairo Governorate",
 		"Zamalek, Cairo Governorate",
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("geocodeQueries =\n%q\nwant\n%q", got, want)
+	}
+	// A share link's dashed place name.
+	got = geocodeQueries("JUSGRILL RESTAURANT - 32 Al Rigga Rd - Al Muraqqabat - Deira - Dubai - Emiratos Árabes Unidos")
+	want = []string{
+		"JUSGRILL RESTAURANT, 32 Al Rigga Rd, Al Muraqqabat, Deira, Dubai, Emiratos Árabes Unidos",
+		"JUSGRILL RESTAURANT, Dubai, Emiratos Árabes Unidos",
+		"Al Rigga Rd, Al Muraqqabat, Deira, Dubai, Emiratos Árabes Unidos",
+		"Deira, Dubai, Emiratos Árabes Unidos",
+		"Dubai, Emiratos Árabes Unidos",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("geocodeQueries(dashed) =\n%q\nwant\n%q", got, want)
+	}
+	// A hyphenated name isn't split, an address starting with its street.
+	got = geocodeQueries("12 El-Nil St, Agouza, Giza")
+	want = []string{"12 El-Nil St, Agouza, Giza", "El-Nil St, Agouza, Giza", "Agouza, Giza"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("geocodeQueries(street first) =\n%q\nwant\n%q", got, want)
 	}
 	if got := geocodeQueries("26 July St"); len(got) != 1 || got[0] != "26 July St" {
 		t.Errorf("geocodeQueries(short) = %q", got)
@@ -181,7 +200,7 @@ func TestLocate(t *testing.T) {
 		{"link coords, no search", "https://www.google.com/maps/@30.1,31.2,15z", "Zamalek, Cairo", Place{Lat: 30.1, Lng: 31.2}, true, 0},
 		{"address", "", "Zamalek, Cairo", Place{Lat: 30.0629925, Lng: 31.2196336, Approx: true}, true, 1},
 		{"place name falls back to its area", "https://www.google.com/maps/place/Some+Cafe,+Nowhere+St,+Zamalek,+Cairo/data=!4m2", "", Place{Lat: 30.0629925, Lng: 31.2196336, Approx: true}, true, 4},
-		{"not found, capped", "", "a, b, c, d, e", Place{}, false, 4},
+		{"not found, capped", "", "a, 1 b, c, d, e, f", Place{}, false, 5},
 		{"nothing to search", "", "", Place{}, false, 0},
 	}
 	for _, tt := range tests {

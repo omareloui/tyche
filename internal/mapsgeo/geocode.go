@@ -15,7 +15,7 @@ import (
 
 const (
 	// maxGeocodes caps the Nominatim searches of a Locate.
-	maxGeocodes = 4
+	maxGeocodes = 5
 	// geocodeAgent identifies the app, as Nominatim's usage policy asks.
 	geocodeAgent = "Tyche/1.0 (self-hosted personal finance app)"
 )
@@ -38,6 +38,12 @@ var (
 	asideRe = regexp.MustCompile(`\([^),]*\)?`)
 	// A postal code.
 	postalRe = regexp.MustCompile(`\b\d{4,}\b`)
+	// A segment separator: a comma, or a spaced dash (Google's share links
+	// name a place "Name - 32 Some Rd - Area - City").
+	segSepRe = regexp.MustCompile(`,|\s[-–]\s`)
+	// A street with its house number ("32 Al Rigga Rd", "12B Some St"),
+	// capturing the street.
+	streetRe = regexp.MustCompile(`^\d{1,3}[A-Za-z]?(?:[-/]\d{1,3}[A-Za-z]?)?\s+(\S.*)$`)
 	spacesRe = regexp.MustCompile(`\s+`)
 )
 
@@ -71,13 +77,14 @@ func placeText(link string) string {
 }
 
 // geocodeQueries are the searches tried for a place's text, most precise
-// first: all of it, its name with its area, then less and less of its
-// address (Google's addresses are often spelled otherwise in OpenStreetMap,
-// its areas match).
+// first: all of it, its name with its area, its street (no house number,
+// which OpenStreetMap rarely has) with what follows it, then less and less of
+// its address (Google's addresses are often spelled otherwise in
+// OpenStreetMap, its areas match).
 func geocodeQueries(text string) []string {
 	text = postalRe.ReplaceAllString(asideRe.ReplaceAllString(text, ""), "")
 	var segs []string
-	for _, s := range strings.Split(text, ",") {
+	for _, s := range segSepRe.Split(text, -1) {
 		if s = strings.TrimSpace(spacesRe.ReplaceAllString(s, " ")); s != "" {
 			segs = append(segs, s)
 		}
@@ -90,6 +97,9 @@ func geocodeQueries(text string) []string {
 	if n >= 4 {
 		qs = append(qs, strings.Join(append([]string{segs[0]}, segs[n-2:]...), ", "))
 	}
+	if q := streetQuery(segs); q != "" {
+		qs = append(qs, q)
+	}
 	if n >= 4 {
 		qs = append(qs, strings.Join(segs[n-3:], ", "))
 	}
@@ -97,6 +107,17 @@ func geocodeQueries(text string) []string {
 		qs = append(qs, strings.Join(segs[n-2:], ", "))
 	}
 	return qs
+}
+
+// streetQuery is the first numbered street of segs, without its number,
+// with the segments after it; "" when none, or nothing follows it.
+func streetQuery(segs []string) string {
+	for i, s := range segs[:len(segs)-1] {
+		if m := streetRe.FindStringSubmatch(s); m != nil {
+			return strings.Join(append([]string{m[1]}, segs[i+1:]...), ", ")
+		}
+	}
+	return ""
 }
 
 // geocode searches the texts' queries in order, the first found's
