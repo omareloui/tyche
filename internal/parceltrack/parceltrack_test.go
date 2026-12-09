@@ -355,3 +355,15 @@ func TestServiceRunOnce(t *testing.T) {
 		t.Errorf("calls while blocked = %d, want 1 then paused", f.calls-calls)
 	}
 }
+
+func TestCarrierURL(t *testing.T) {
+	if got := CarrierOf("a1post").URL("LX804102378DE"); got != "https://a1post.bg/en/track/LX804102378DE" {
+		t.Errorf("a1post url = %q", got)
+	}
+	if got := CarrierOf("a1post").URL("A/B C"); got != "https://a1post.bg/en/track/A%2FB%20C" {
+		t.Errorf("escaped url = %q", got)
+	}
+	if got := CarrierOf("nope").URL("X"); got != "" {
+		t.Errorf("unknown carrier url = %q", got)
+	}
+}

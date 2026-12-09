@@ -51,6 +51,15 @@ func (s *Shipment) CarrierName() string {
 	return parceltrack.CarrierName(s.Carrier)
 }
 
+// TrackURL is the carrier's own tracking page of it, empty when none.
+func (s *Shipment) TrackURL() string {
+	c := s.CarrierInfo
+	if c.Key == "" {
+		c = parceltrack.CarrierOf(s.Carrier)
+	}
+	return c.URL(s.Number)
+}
+
 // Ref is its parcel's carrier and number.
 func (s *Shipment) Ref() parceltrack.Ref {
 	return parceltrack.Ref{Carrier: s.Carrier, Number: s.Number}

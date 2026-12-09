@@ -258,8 +258,20 @@ templ shipmentCard(s *models.Shipment) {
 					}
 					{ s.Status().Label() }
 				</span>
-				<span class="text-xs text-zinc-500 truncate">{ shipmentChecked(s) }</span>
+				if u := s.TrackURL(); u != "" {
+					<a
+						href={ templ.SafeURL(u) }
+						target="_blank"
+						rel="noopener noreferrer"
+						title={ "Open on " + s.CarrierName() }
+						class="inline-flex min-w-0 items-center gap-1.5 text-xs text-zinc-400 transition-colors hover:text-white"
+					>
+						<span class="truncate">{ s.CarrierName() }</span>
+						@icons.ExternalLink("12", &templ.Attributes{"class": "shrink-0"})
+					</a>
+				}
 			</div>
+			<p class="relative -mt-2 text-xs text-zinc-500 truncate">{ shipmentChecked(s) }</p>
 			<div class="relative mt-auto pt-3 border-t border-zinc-800/80">
 				if e := s.Parcel.Latest(); e != nil {
 					{{ at := tzctx.In(ctx, e.At) }}
@@ -306,10 +318,17 @@ func shipmentMenuItems(s *models.Shipment) []templ.Component {
 	if s.IsArchived() {
 		archive = "Unarchive"
 	}
-	return []templ.Component{
+	items := []templ.Component{
 		components.EntryMenuDrawerItem("Details", shipmentDetailsURL(s.ID),
 			components.WithEntryMenuItemIcon(icons.Eye("16")), components.WithEntryMenuItemShortcut("↵")),
 		listSelectMenuItem(),
+	}
+	if u := s.TrackURL(); u != "" {
+		items = append(items, components.EntryMenuItem("Open on "+s.CarrierName(), templ.Attributes{
+			"@click": fmt.Sprintf("window.open(%q, '_blank', 'noopener')", u),
+		}, components.WithEntryMenuItemIcon(icons.ExternalLink("16"))))
+	}
+	return append(items,
 		components.EntryMenuSeparator(),
 		components.EntryMenuEditItem(fmt.Sprintf("/shipments/%s/edit", s.ID), components.WithEntryMenuItemShortcut("E")),
 		components.EntryMenuItem(archive, templ.Attributes{
@@ -325,7 +344,7 @@ func shipmentMenuItems(s *models.Shipment) []templ.Component {
 			components.WithEntryMenuItemIcon(icons.Trash("16")),
 			components.WithEntryMenuItemDanger(),
 			components.WithEntryMenuItemShortcut("Del")),
-	}
+	)
 }
 
 // ShipmentDetails is the shipment in full, in a drawer: its status and every
@@ -372,6 +391,12 @@ templ ShipmentDetails(s *models.Shipment) {
 						@icons.Retry("14")
 						Check now
 					</button>
+					if u := s.TrackURL(); u != "" {
+						<a href={ templ.SafeURL(u) } target="_blank" rel="noopener noreferrer" class="txd-action">
+							@icons.ExternalLink("14")
+							Open on { s.CarrierName() }
+						</a>
+					}
 					<button type="button" hx-get={ fmt.Sprintf("/shipments/%s/edit", s.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
 						@icons.Pencil("14")
 						Edit

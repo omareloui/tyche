@@ -9,6 +9,8 @@ package parceltrack
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/url"
 	"time"
 )
 
@@ -96,10 +98,10 @@ var (
 	ErrUnknownCarrier = errors.New("unknown carrier")
 )
 
-// carriers are the carriers with a scraper, by key: their name and logo
-// (a brand icon's slug, web/brand-icons, and its color).
+// carriers are the carriers with a scraper, by key: their name, logo (a
+// brand icon's slug, web/brand-icons, and its color) and tracking page.
 var carriers = map[string]Carrier{
-	"a1post": {Key: "a1post", Name: "A1 Post", Icon: "a1post", Color: "FBA511"},
+	"a1post": {Key: "a1post", Name: "A1 Post", Icon: "a1post", Color: "FBA511", TrackURL: a1Endpoint + "/%s"},
 }
 
 // CarrierOf is the carrier, its key as its name when unknown.
@@ -120,4 +122,14 @@ type Carrier struct {
 	// Icon is its logo's brand icon slug, Color the logo's color (hex
 	// without #); empty when none.
 	Icon, Color string
+	// TrackURL is its tracking page, %s the number; empty when none.
+	TrackURL string
+}
+
+// URL is the carrier's tracking page of the number, empty when it has none.
+func (c Carrier) URL(number string) string {
+	if c.TrackURL == "" {
+		return ""
+	}
+	return fmt.Sprintf(c.TrackURL, url.PathEscape(number))
 }
