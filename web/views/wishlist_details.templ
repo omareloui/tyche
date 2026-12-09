@@ -51,6 +51,9 @@ func wishStatusLabel(item *models.WishlistItem, now time.Time) string {
 	case models.WishlistAbandoned:
 		return "Let go"
 	}
+	if item.Hold.IsHeld() {
+		return "On hold"
+	}
 	if item.IsReady(now) {
 		return "Ready to decide"
 	}
@@ -110,7 +113,12 @@ templ wishDetailsHero(item *models.WishlistItem, ws *models.WorkSettings, defaul
 				</span>
 			</div>
 		}
-		@wishStatus(item, now)
+		if item.Hold.IsHeld() || item.Hold.IsOver() {
+			@wishHoldStatus(item)
+		}
+		if !item.Hold.IsHeld() {
+			@wishStatus(item, now)
+		}
 	</div>
 }
 
@@ -162,6 +170,25 @@ templ wishDetailsActions(item *models.WishlistItem, ready bool) {
 	<div class="flex flex-wrap gap-2">
 		switch item.Status {
 			case models.WishlistWaiting:
+				if item.Hold.IsHeld() {
+					<button type="button" hx-delete={ wishFromDetails(wishHoldURL(item.ID)) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
+						@icons.Play("14")
+						Resume
+					</button>
+				} else if item.Hold.IsOver() {
+					<button type="button" hx-delete={ wishFromDetails(wishHoldURL(item.ID)) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
+						@icons.Check("14")
+						Got it
+					</button>
+				}
+				<button type="button" hx-get={ wishFromDetails(wishHoldURL(item.ID)) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
+					@icons.Pause("14")
+					if item.Hold.IsHeld() {
+						Change hold
+					} else {
+						Hold
+					}
+				</button>
 				<button type="button" hx-get={ AffordURL(item.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
 					@icons.Target("14")
 					Plan it
@@ -171,7 +198,10 @@ templ wishDetailsActions(item *models.WishlistItem, ready bool) {
 					hx-get={ fmt.Sprintf("/wishlist/%s/buy", item.ID) }
 					hx-target={ "#" + WishSheetID }
 					hx-swap="innerHTML"
-					if !ready {
+					if item.Hold.IsHeld() {
+						hx-confirm="Buy it anyway? It's on hold."
+						data-confirm-label="Buy anyway"
+					} else if !ready {
 						hx-confirm="Buy it anyway? It's still cooling off."
 						data-confirm-label="Buy anyway"
 					}
@@ -241,6 +271,9 @@ templ wishDetailsInfo(item *models.WishlistItem, now time.Time) {
 			@accountInfoRow("Cooling-off period", fmt.Sprintf("%d days", item.CoolingDays), "", false)
 			if !item.CreatedAt.IsZero() {
 				@accountInfoRow("Added", item.CreatedAt.Format("Jan 2, 2006"), "", false)
+			}
+			if item.Status == models.WishlistWaiting && item.Hold.IsHeld() {
+				@accountInfoRow("On hold", strings.TrimPrefix(wishHoldLabel(item.Hold), "until "), "", false)
 			}
 			if item.Status == models.WishlistWaiting {
 				@accountInfoRow(wishReadyLabel(item, now), item.ReadyAt().Local().Format("Jan 2, 2006"), "", false)

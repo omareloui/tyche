@@ -52,7 +52,13 @@ type GoalPlan struct {
 	// Monthly is then worked out from it (Sized), what's left of the target
 	// since StartsOn spread over them.
 	Months int `json:"months,omitempty"`
+	// BreakMonths is a breather once the target is saved: months with no
+	// deposit nor loan payment before buying it, their money free.
+	BreakMonths int `json:"break_months,omitempty"`
 }
+
+// MaxBreakMonths is the longest breather a plan takes.
+const MaxBreakMonths = 12
 
 // IsSized tells if it's planned by its number of months rather than by a
 // monthly amount.
@@ -160,8 +166,9 @@ type GoalProjection struct {
 	Target, Saved, Left float64
 	// SaveMonths is the deposits still to make, this month's included.
 	SaveMonths int
-	// BuyOn is the month the target is saved, so when it's bought.
-	BuyOn time.Time
+	// SavedOn is the month the target is saved, and BuyOn the one it's
+	// bought in: BreakMonths later.
+	SavedOn, BuyOn time.Time
 	// Loan is the installments, nil when saving the whole price, and
 	// DoneOn the month of its last payment (BuyOn without a loan).
 	Loan   *InstallmentSchedule
@@ -211,18 +218,34 @@ func (p *GoalPlan) Project(price, saved float64, start MonthStart, now time.Time
 	pr.Left = math.Max(0, pr.Target-saved)
 	pr.deposits = pr.schedule()
 	pr.SaveMonths = len(pr.deposits)
-	pr.BuyOn = start.Of(now).From
+	savedOn := start.Of(now).From
 	if n := len(pr.deposits); n > 0 {
-		pr.BuyOn = start.Of(pr.deposits[n-1].On).From
+		savedOn = start.Of(pr.deposits[n-1].On).From
 	}
+	pr.setSavedOn(savedOn)
 
+	pr.Due = math.Min(pr.Target, p.StartSaved+p.Monthly*float64(pr.elapsed()))
+	return pr, nil
+}
+
+// setSavedOn sets the month the target is saved, and from it the ones it's
+// bought in (after the breather) and its loan paid off.
+func (pr *GoalProjection) setSavedOn(on time.Time) {
+	pr.SavedOn = on
+	pr.BuyOn = on
+	if pr.Plan.BreakMonths > 0 {
+		pr.BuyOn = pr.start.Plus(on, pr.Plan.BreakMonths).From
+	}
 	pr.DoneOn = pr.BuyOn
 	if n := len(pr.Loan.rows()); n > 0 {
 		pr.DoneOn = pr.LoanPaymentOn(pr.Loan.Rows[n-1].Month)
 	}
+}
 
-	pr.Due = math.Min(pr.Target, p.StartSaved+p.Monthly*float64(pr.elapsed()))
-	return pr, nil
+// InBreak tells if now is in the breather: the target saved, not bought
+// yet, before BuyOn.
+func (pr *GoalProjection) InBreak() bool {
+	return pr.Plan.BreakMonths > 0 && pr.Left <= 0.005 && pr.now.Before(pr.BuyOn)
 }
 
 // LoanPaymentOn is the day of the loan's payment of month k after buying

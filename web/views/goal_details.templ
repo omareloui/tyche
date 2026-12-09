@@ -303,7 +303,16 @@ func goalMilestones(gl *models.Goal, pr *models.GoalProjection) []goalMilestone 
 	if pr.Loan != nil {
 		saved = "Down payment saved, buy it"
 	}
-	ms = append(ms, goalMilestone{On: pr.BuyOn, Title: saved, Note: gl.Currency.Format(pr.Target), Done: pr.Left <= 0.005})
+	if pr.Plan.BreakMonths > 0 {
+		ms = append(ms, goalMilestone{On: pr.SavedOn, Title: "Saved, breather starts", Note: gl.Currency.Format(pr.Target), Done: pr.Left <= 0.005})
+		saved = "Breather over, buy it"
+		if pr.Loan != nil {
+			saved = "Breather over, buy it and start the loan"
+		}
+		ms = append(ms, goalMilestone{On: pr.BuyOn, Title: saved, Note: fmt.Sprintf("%d %s off", pr.Plan.BreakMonths, plural(pr.Plan.BreakMonths, "month", "months")), Done: pr.Left <= 0.005 && !pr.InBreak()})
+	} else {
+		ms = append(ms, goalMilestone{On: pr.BuyOn, Title: saved, Note: gl.Currency.Format(pr.Target), Done: pr.Left <= 0.005})
+	}
 	if pr.Loan != nil {
 		ms = append(ms, goalMilestone{
 			On: pr.DoneOn, Title: "Loan paid off",

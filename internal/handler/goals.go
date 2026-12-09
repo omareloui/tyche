@@ -53,6 +53,9 @@ func (h Handler) Goals(w http.ResponseWriter, r *http.Request) (templ.Component,
 	if err != nil {
 		return nil, err
 	}
+	if err := h.resolveWishHolds(r.Context(), items, gls); err != nil {
+		return nil, err
+	}
 	ws, err := h.repo.GetWorkSettings(r.Context())
 	if err != nil {
 		return nil, err

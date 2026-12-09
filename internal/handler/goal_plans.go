@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -136,7 +137,7 @@ func (h Handler) goalPlanOptions(gl *models.Goal, plan *models.GoalPlan, start m
 	if plan.StartsOn.After(now) {
 		starts = plan.StartsOn
 	}
-	plan = &models.GoalPlan{Mode: plan.Mode, Monthly: plan.Monthly, Months: plan.Months, Loan: plan.Loan, StartsOn: starts, StartSaved: gl.PlanBaseline(start, starts)}
+	plan = &models.GoalPlan{Mode: plan.Mode, Monthly: plan.Monthly, Months: plan.Months, BreakMonths: plan.BreakMonths, Loan: plan.Loan, StartsOn: starts, StartSaved: gl.PlanBaseline(start, starts)}
 	defer func() {
 		// A sized plan's monthly amount is the picked option's.
 		if pr := opts.Picked(); plan.IsSized() && pr != nil {
@@ -188,6 +189,7 @@ func (h Handler) SetGoalPlan(w http.ResponseWriter, r *http.Request) (templ.Comp
 		fd.By.Value = r.FormValue("plan_by")
 		fd.Monthly.Value = r.FormValue("monthly")
 		fd.Months.Value = r.FormValue("months")
+		fd.BreakMonths.Value = r.FormValue("break_months")
 		fd.StartsOn.Value = r.FormValue("starts_on")
 	}
 	fd := mapGoalPlanToFD(plan, nil)
@@ -237,6 +239,8 @@ func (h Handler) checkGoalPlan(r *http.Request, plan *models.GoalPlan, err error
 	switch {
 	case err != nil && errors.Is(err, errInvalidStartsOn):
 		fd.StartsOn.Error = "Check the day"
+	case err != nil && errors.Is(err, errInvalidBreak), plan.BreakMonths < 0 || plan.BreakMonths > models.MaxBreakMonths:
+		fd.BreakMonths.Error = fmt.Sprintf("From 0 to %d months", models.MaxBreakMonths)
 	case err != nil:
 		fd.Monthly.Error = "Check the numbers, some aren't valid"
 		fd.Months.Error = fd.Monthly.Error
@@ -247,7 +251,7 @@ func (h Handler) checkGoalPlan(r *http.Request, plan *models.GoalPlan, err error
 	case !sized && plan.Monthly <= 0:
 		fd.Monthly.Error = "Value has to be more than 0"
 	}
-	if fd.StartsOn.Error != "" || fd.Monthly.Error != "" || fd.Months.Error != "" {
+	if fd.StartsOn.Error != "" || fd.Monthly.Error != "" || fd.Months.Error != "" || fd.BreakMonths.Error != "" {
 		return "invalid"
 	}
 	if plan.Mode == models.GoalPlanInstallments && len(goalLoanProblems(plan.Loan, price)) > 0 {
@@ -357,6 +361,7 @@ func mapGoalPlanToFD(plan *models.GoalPlan, ve errs.ValidationErrors) *views.Goa
 		fd.By.Value = views.PlanByMonths
 		fd.Months.Value = formatIntIfNonZero(plan.Months)
 	}
+	fd.BreakMonths.Value = formatIntIfNonZero(plan.BreakMonths)
 	// A plan starting later shows its day, one started already today.
 	if plan.StartsOn.After(time.Now()) {
 		fd.StartsOn.Value = plan.StartsOn.Format(time.DateOnly)
@@ -380,8 +385,14 @@ func mapFDToGoalPlan(r *http.Request) (*models.GoalPlan, error) {
 	} else if plan.Monthly, err = parseFloatIfExists(r.FormValue("monthly")); err != nil {
 		return plan, err
 	}
+	if plan.BreakMonths, err = parseIntIfExists(r.FormValue("break_months")); err != nil {
+		return plan, errInvalidBreak
+	}
 	plan.Loan, err = mapFDToInstallmentPlan(r)
 	return plan, err
 }
 
-var errInvalidStartsOn = errors.New("invalid start day")
+var (
+	errInvalidStartsOn = errors.New("invalid start day")
+	errInvalidBreak    = errors.New("invalid breather")
+)

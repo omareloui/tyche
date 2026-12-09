@@ -155,7 +155,27 @@ func (gl *Goal) PlanBaseline(start MonthStart, startsOn time.Time) float64 {
 func (gl *Goal) ProjectPlan(start MonthStart, now time.Time) (*GoalProjection, error) {
 	p := *gl.Plan
 	p.StartSaved = gl.PlanBaseline(start, p.StartsOn)
-	return p.Project(gl.Price, gl.Progress()+gl.ScheduledDeposits(), start, now)
+	pr, err := p.Project(gl.Price, gl.Progress()+gl.ScheduledDeposits(), start, now)
+	if err != nil || pr.Left > 0.005 || p.BreakMonths == 0 {
+		return pr, err
+	}
+	// Saved already: the breather counts from the month of the last deposit,
+	// not from now on.
+	if last := gl.lastDeposit(); !last.IsZero() {
+		pr.setSavedOn(start.Of(last).From)
+	}
+	return pr, nil
+}
+
+// lastDeposit is the day of the latest deposit in it, zero without one.
+func (gl *Goal) lastDeposit() time.Time {
+	var last time.Time
+	for _, tx := range gl.Transactions {
+		if gl.TxAmount(&tx) > 0 && tx.ScheduledTo.After(last) {
+			last = tx.ScheduledTo
+		}
+	}
+	return last
 }
 
 // Progress is the money saved, in its currency: its accounts' balances at

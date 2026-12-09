@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -27,6 +28,10 @@ func (h Handler) wishlist(r *http.Request, oob bool) (templ.Component, error) {
 		return nil, err
 	}
 
+	if err := h.resolveWishHolds(r.Context(), items, nil); err != nil {
+		return nil, err
+	}
+
 	ws, err := h.repo.GetWorkSettings(r.Context())
 	if err != nil {
 		return nil, err
@@ -34,6 +39,20 @@ func (h Handler) wishlist(r *http.Request, oob bool) (templ.Component, error) {
 
 	claims := getClaims(r.Context())
 	return views.Wishlist(items, ws, &claims.DefaultCurrency, oob), nil
+}
+
+// resolveWishHolds works out the holds of the waiting items, the goals
+// fetched when nil and some hold waits on a goal.
+func (h Handler) resolveWishHolds(ctx context.Context, items []models.WishlistItem, goals []models.Goal) error {
+	if goals == nil && models.HasGoalHold(items) {
+		var err error
+		if goals, err = h.repo.GetGoals(ctx); err != nil {
+			return err
+		}
+	}
+	claims := getClaims(ctx)
+	models.ResolveWishHolds(items, goals, claims.MonthStart, time.Now(), h.userToday(ctx))
+	return nil
 }
 
 func (h Handler) CreateWishlistItem(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
@@ -160,6 +179,11 @@ func (h Handler) wishDetails(r *http.Request, id string) (templ.Component, error
 	if err != nil {
 		return nil, err
 	}
+	items := []models.WishlistItem{*item}
+	if err := h.resolveWishHolds(r.Context(), items, nil); err != nil {
+		return nil, err
+	}
+	item = &items[0]
 	ws, err := h.repo.GetWorkSettings(r.Context())
 	if err != nil {
 		return nil, err

@@ -1,7 +1,7 @@
 // Package badge keeps the installed apps' badge in sync with what needs the
 // user's attention: sms that made no transaction, transactions to review,
-// overdue scheduled ones and purchases whose return window or warranty ends
-// soon. Every installed app (a Web Push subscription)
+// overdue scheduled ones, purchases whose return window or warranty ends
+// soon and wishes whose hold is over. Every installed app (a Web Push subscription)
 // picks the counts it shows; on a change it gets the items needing attention,
 // shown as one notification each: Android has no Badging API, its launchers
 // count the app's notifications.
@@ -23,10 +23,13 @@ const (
 	// SourceWarranty is the purchases whose return window or warranty (the
 	// purchase's or a line's) ends soon.
 	SourceWarranty Source = "warranty"
+	// SourceWishlist is the wishes put on hold, asking to be reminded, whose
+	// hold is over.
+	SourceWishlist Source = "wishlist"
 )
 
 // Sources are every source, in the order shown.
-var Sources = []Source{SourceSMS, SourceReview, SourceOverdue, SourceWarranty}
+var Sources = []Source{SourceSMS, SourceReview, SourceOverdue, SourceWarranty, SourceWishlist}
 
 // MaxItems is how many items the counts carry at most, the rest only
 // counted (a push's payload is limited to 4 KB).
@@ -39,6 +42,8 @@ type Counts struct {
 	Overdue int `json:"overdue"`
 	// Warranty counts the return windows and warranties ending soon.
 	Warranty int `json:"warranty"`
+	// Wishlist counts the wishes off hold.
+	Wishlist int `json:"wishlist"`
 	// Items are the first MaxItems of them, each shown as a notification.
 	Items []Item `json:"items,omitempty"`
 }
@@ -64,6 +69,8 @@ func (c Counts) Of(s Source) int {
 		return c.Overdue
 	case SourceWarranty:
 		return c.Warranty
+	case SourceWishlist:
+		return c.Wishlist
 	}
 	return 0
 }
@@ -83,6 +90,9 @@ func (c Counts) Only(srcs []Source) Counts {
 	if slices.Contains(srcs, SourceWarranty) {
 		o.Warranty = c.Warranty
 	}
+	if slices.Contains(srcs, SourceWishlist) {
+		o.Wishlist = c.Wishlist
+	}
 	for _, it := range c.Items {
 		if slices.Contains(srcs, it.Source) {
 			o.Items = append(o.Items, it)
@@ -93,7 +103,7 @@ func (c Counts) Only(srcs []Source) Counts {
 
 // Total is the badge's number.
 func (c Counts) Total() int {
-	return c.SMS + c.Review + c.Overdue + c.Warranty
+	return c.SMS + c.Review + c.Overdue + c.Warranty + c.Wishlist
 }
 
 // Title sums the counts up, e.g. "3 SMS to check · 2 to review".
@@ -111,6 +121,11 @@ func (c Counts) Title() string {
 	if c.Warranty > 0 {
 		parts = append(parts, fmt.Sprintf("%d ending soon", c.Warranty))
 	}
+	if c.Wishlist == 1 {
+		parts = append(parts, "1 wish off hold")
+	} else if c.Wishlist > 1 {
+		parts = append(parts, fmt.Sprintf("%d wishes off hold", c.Wishlist))
+	}
 	return strings.Join(parts, " · ")
 }
 
@@ -126,6 +141,8 @@ func (c Counts) URL() string {
 		return "/transactions?status=scheduled"
 	case c.Warranty > 0:
 		return "/transactions?window=return_open"
+	case c.Wishlist > 0:
+		return "/goals?tab=wishlist"
 	}
 	return "/"
 }

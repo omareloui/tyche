@@ -336,7 +336,11 @@ func (r *Repository) GetBadgeCounts(ctx context.Context) (badge.Counts, error) {
 		l.Error("listing the windows ending", zap.Error(err))
 		return badge.Counts{}, err
 	}
-	c := badge.Counts{SMS: sms, Review: review, Overdue: int(overdue), Warranty: len(ending)}
+	offHold, err := r.wishesOffHold(ctx, userToday)
+	if err != nil {
+		return badge.Counts{}, err
+	}
+	c := badge.Counts{SMS: sms, Review: review, Overdue: int(overdue), Warranty: len(ending), Wishlist: len(offHold)}
 
 	if sms > 0 {
 		rows, err := q.ListSMSMessagesByStatus(ctx, queries.ListSMSMessagesByStatusParams{
@@ -381,7 +385,36 @@ func (r *Repository) GetBadgeCounts(ctx context.Context) (badge.Counts, error) {
 		}
 		c.Items = append(c.Items, badgeWindowItem(row, userToday))
 	}
+	for _, w := range offHold {
+		if len(c.Items) >= badge.MaxItems {
+			break
+		}
+		c.Items = append(c.Items, badge.Item{
+			Source: badge.SourceWishlist,
+			Tag:    "wish:" + w.ID,
+			Title:  "Off hold · " + w.Name,
+			Body:   w.ViewPrice(),
+			URL:    "/goals?tab=wishlist&wish=" + w.ID,
+		})
+	}
 	return c, nil
+}
+
+// wishesOffHold are the wishes asking to be reminded of once their hold is
+// over, whose hold is over.
+func (r *Repository) wishesOffHold(ctx context.Context, today time.Time) ([]models.WishlistItem, error) {
+	items, err := r.GetHeldWishesToRemind(ctx)
+	if err != nil || len(items) == 0 {
+		return nil, err
+	}
+	var goals []models.Goal
+	if models.HasGoalHold(items) {
+		if goals, err = r.GetGoals(ctx); err != nil {
+			return nil, err
+		}
+	}
+	models.ResolveWishHolds(items, goals, monthStartFromCtx(ctx), time.Now(), today)
+	return slices.DeleteFunc(items, func(w models.WishlistItem) bool { return !w.Hold.IsOver() }), nil
 }
 
 // badgeWindowItem is the notification of a return window or warranty ending

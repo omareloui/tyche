@@ -235,6 +235,9 @@ func New(h *handler.Handler) Router {
 	mux.Handle("PUT /wishlist/{id}/bought", handle(h.SetWishBought, middleware.HTMXOnly))
 	mux.Handle("GET /wishlist/{id}/goal", handle(h.GetWishGoal))
 	mux.Handle("POST /wishlist/{id}/goal", handle(h.SaveWishForGoal))
+	mux.Handle("GET /wishlist/{id}/hold", handle(h.GetWishHold))
+	mux.Handle("PUT /wishlist/{id}/hold", handle(h.SetWishHold))
+	mux.Handle("DELETE /wishlist/{id}/hold", handle(h.ClearWishHold))
 	mux.Handle("DELETE /wishlist/{id}", handle(h.DeleteWishlistItem))
 
 	mux.Handle("GET /tags", handle(h.Tags))

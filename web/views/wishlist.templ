@@ -105,7 +105,7 @@ templ wishlistItemFormBody(id string, fd *WishlistItemFD, curs []models.Currency
 templ Wishlist(items []models.WishlistItem, ws *models.WorkSettings, defaultCur *models.Currency, oob bool) {
 	{{ now := time.Now() }}
 	{{ s := models.SummarizeWishlist(items, defaultCur) }}
-	{{ ready, cooling, decided := groupWishlist(items, now) }}
+	{{ ready, cooling, onHold, decided := groupWishlist(items, now) }}
 	<section
 		id="wishlist"
 		if oob {
@@ -122,7 +122,10 @@ templ Wishlist(items []models.WishlistItem, ws *models.WorkSettings, defaultCur 
 		if len(cooling) > 0 {
 			@wishlistGroup("Cooling off", icons.Hourglass("16"), cooling, ws, defaultCur)
 		}
-		if len(ready)+len(cooling) == 0 {
+		if len(onHold) > 0 {
+			@wishlistGroup("On hold", icons.Pause("16"), onHold, ws, defaultCur)
+		}
+		if len(ready)+len(cooling)+len(onHold) == 0 {
 			<div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-dashed border-zinc-800">
 				<p class="max-w-md text-sm text-zinc-500">Want something? Add it and wait a week or a month. If you still want it then, buy it or save for it.</p>
 				<div class="flex flex-wrap items-center gap-2">
@@ -182,6 +185,9 @@ templ wishlistSummary(s models.WishlistStats, defaultCur *models.Currency) {
 			}
 			<div class="grid grid-flow-col auto-cols-fr gap-2 w-full sm:w-auto">
 				@statTile(strconv.Itoa(s.Waiting), "Waiting", "text-zinc-100")
+				if s.OnHold > 0 {
+					@statTile(strconv.Itoa(s.OnHold), "On hold", "text-sky-400")
+				}
 				if s.Saving > 0 {
 					@statTile(strconv.Itoa(s.Saving), "Saving", "text-violet-400")
 				}
@@ -279,7 +285,31 @@ templ WishlistItem(item *models.WishlistItem, ws *models.WorkSettings, defaultCu
 						</button>
 					}
 				</div>
+			} else if item.Hold.IsHeld() {
+				@wishHoldStatus(item)
+				<div class="flex flex-wrap gap-2 mt-auto">
+					<button hx-delete={ wishHoldURL(item.ID) } class="wl-action wl-action-primary">
+						@icons.Play("14")
+						Resume
+					</button>
+					<button
+						hx-get={ wishHoldURL(item.ID) }
+						hx-target={ "#" + components.DrawerSlot }
+						hx-swap="innerHTML"
+						data-opens-drawer
+						class="wl-action"
+					>
+						@icons.Pause("14")
+						Change hold
+					</button>
+				</div>
 			} else {
+				if item.Hold.IsOver() {
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						@wishHoldStatus(item)
+						<button hx-delete={ wishHoldURL(item.ID) } class="text-xs text-zinc-500 hover:text-zinc-300">Got it</button>
+					</div>
+				}
 				@wishStatus(item, now)
 				<div class="flex flex-wrap gap-2 mt-auto">
 					<button
@@ -325,6 +355,16 @@ templ WishlistItem(item *models.WishlistItem, ws *models.WorkSettings, defaultCu
 						@icons.Target("14")
 						Save for it
 					</button>
+					<button
+						hx-get={ wishHoldURL(item.ID) }
+						hx-target={ "#" + components.DrawerSlot }
+						hx-swap="innerHTML"
+						data-opens-drawer
+						class="wl-action"
+					>
+						@icons.Pause("14")
+						Hold
+					</button>
 					<button hx-put={ fmt.Sprintf("/wishlist/%s/abandon", item.ID) } class="wl-action">
 						@icons.Ban("14")
 						Let it go
@@ -348,13 +388,15 @@ func coolingOptions() []form.RadioOption {
 }
 
 // groupWishlist splits the items into waiting ones ready to decide on (oldest
-// ready first), still cooling off (soonest first) and decided ones (latest
-// first).
-func groupWishlist(items []models.WishlistItem, now time.Time) (ready, cooling, decided []models.WishlistItem) {
+// ready first), still cooling off (soonest first), on hold (ending soonest
+// first, unknown ends last) and decided ones (latest first).
+func groupWishlist(items []models.WishlistItem, now time.Time) (ready, cooling, onHold, decided []models.WishlistItem) {
 	for _, item := range items {
 		switch {
 		case item.Status != models.WishlistWaiting:
 			decided = append(decided, item)
+		case item.Hold.IsHeld():
+			onHold = append(onHold, item)
 		case item.IsReady(now):
 			ready = append(ready, item)
 		default:
@@ -364,8 +406,20 @@ func groupWishlist(items []models.WishlistItem, now time.Time) (ready, cooling, 
 	byReadyAt := func(a, b models.WishlistItem) int { return a.ReadyAt().Compare(b.ReadyAt()) }
 	slices.SortStableFunc(ready, byReadyAt)
 	slices.SortStableFunc(cooling, byReadyAt)
+	slices.SortStableFunc(onHold, func(a, b models.WishlistItem) int {
+		ae, be := a.Hold.EndsOn, b.Hold.EndsOn
+		switch {
+		case ae.IsZero() && be.IsZero():
+			return 0
+		case ae.IsZero():
+			return 1
+		case be.IsZero():
+			return -1
+		}
+		return ae.Compare(be)
+	})
 	slices.SortStableFunc(decided, func(a, b models.WishlistItem) int { return b.DecidedAt.Compare(a.DecidedAt) })
-	return ready, cooling, decided
+	return ready, cooling, onHold, decided
 }
 
 func wishlistAccentClass(item *models.WishlistItem, ready bool) string {
@@ -376,6 +430,8 @@ func wishlistAccentClass(item *models.WishlistItem, ready bool) string {
 		return "[--accent:var(--color-emerald-400)]"
 	case item.Status == models.WishlistSaving:
 		return "[--accent:var(--color-violet-400)]"
+	case item.Hold.IsHeld():
+		return "[--accent:var(--color-sky-400)]"
 	case ready:
 		return "[--accent:var(--color-amber-300)]"
 	}
@@ -388,6 +444,20 @@ func wishlistMenuItems(item *models.WishlistItem) []templ.Component {
 	switch item.Status {
 	case models.WishlistWaiting:
 		items = append(items, wishlistEditMenuItem(item.ID))
+		holdLabel := "Put on hold"
+		if item.Hold.IsHeld() {
+			holdLabel = "Change hold"
+		}
+		items = append(items, components.EntryMenuDrawerItem(holdLabel, wishHoldURL(item.ID),
+			components.WithEntryMenuItemIcon(icons.Pause("16"))))
+		if item.Hold != nil {
+			label := "Resume"
+			if item.Hold.IsOver() {
+				label = "Dismiss hold"
+			}
+			items = append(items, components.EntryMenuAnchorItem(label, "delete", wishHoldURL(item.ID),
+				components.WithEntryMenuItemIcon(icons.Play("16"))))
+		}
 	case models.WishlistSaving:
 		// Its goal decides it.
 		if item.GoalID != "" {

@@ -136,6 +136,51 @@ func (r *Repository) SetWishlistItemStatus(ctx context.Context, id string, statu
 	return nil
 }
 
+// SetWishlistItemHold puts a waiting wish on hold, or takes it off hold
+// (nil).
+func (r *Repository) SetWishlistItemHold(ctx context.Context, id string, h *models.WishHold) error {
+	l := logger.FromCtx(ctx)
+
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return err
+	}
+	if h == nil {
+		err = q.ClearWishlistItemHold(ctx, id)
+	} else {
+		err = q.SetWishlistItemHold(ctx, queries.SetWishlistItemHoldParams{
+			ID:            id,
+			HoldUntil:     sql.NullTime{Time: h.Until, Valid: !h.IsGoal() && !h.Until.IsZero()},
+			HoldGoalID:    sql.NullString{String: h.GoalID, Valid: h.IsGoal()},
+			HoldGoalEvent: int64(h.Event),
+			HoldRemind:    h.Remind,
+		})
+	}
+	if err != nil {
+		l.Error("setting wishlist item hold", zap.String("id", id), zap.Error(err))
+		return err
+	}
+	return nil
+}
+
+// GetHeldWishesToRemind are the waiting wishes on hold asking to be
+// reminded of once it's over, unresolved.
+func (r *Repository) GetHeldWishesToRemind(ctx context.Context) ([]models.WishlistItem, error) {
+	_, q, err := r.dbFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListHeldWishesToRemind(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]models.WishlistItem, len(rows))
+	for i, row := range rows {
+		items[i] = *dbWishlistItemToWishlistItem(&row.WishlistItem, &row.Currency)
+	}
+	return items, nil
+}
+
 func (r *Repository) DeleteWishlistItem(ctx context.Context, id string) error {
 	_, q, err := r.dbFromCtx(ctx)
 	if err != nil {
@@ -160,6 +205,20 @@ func dbWishlistItemToWishlistItem(w *queries.WishlistItem, cur *queries.Currency
 		TransactionID: w.TransactionID.String,
 		GoalID:        w.GoalID.String,
 		CreatedAt:     w.CreatedAt,
+		Hold:          wishHoldFromDB(w),
+	}
+}
+
+// wishHoldFromDB is the wish's hold, nil without one.
+func wishHoldFromDB(w *queries.WishlistItem) *models.WishHold {
+	if !w.HoldUntil.Valid && w.HoldGoalEvent == 0 {
+		return nil
+	}
+	return &models.WishHold{
+		Until:  w.HoldUntil.Time,
+		GoalID: w.HoldGoalID.String,
+		Event:  models.WishHoldEvent(w.HoldGoalEvent),
+		Remind: w.HoldRemind,
 	}
 }
 

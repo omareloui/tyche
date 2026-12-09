@@ -1,0 +1,180 @@
+package views
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/omareloui/tyche/internal/errs"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// What a wish is held until.
+const (
+	WishHoldByDate = "date"
+	WishHoldByGoal = "goal"
+)
+
+// WishHoldFD is the hold form: until a day, or until a goal's milestone.
+type WishHoldFD struct {
+	By     form.FDInput
+	Until  form.FDInput
+	Goal   form.FDInput
+	Event  form.FDInput
+	Remind form.FDInput
+	// Ends are the goals' plans' projected months of their milestones, e.g.
+	// {"<id>": {"saved": "Apr 2027", "done": "Jan 2030"}}.
+	Ends map[string]map[string]string
+	// From is WishFromDetails when opened from the wish's details.
+	From string
+}
+
+func MapWishHoldToFD(h *models.WishHold, ve errs.ValidationErrors) *WishHoldFD {
+	fd := &WishHoldFD{
+		By:     form.FDInput{Value: WishHoldByDate},
+		Event:  form.FDInput{Value: models.WishHoldGoalSaved.String()},
+		Remind: form.FDInput{Value: "on"},
+	}
+	if h != nil {
+		if h.IsGoal() {
+			fd.By.Value = WishHoldByGoal
+			fd.Goal.Value = h.GoalID
+			fd.Event.Value = h.Event.String()
+		} else if !h.Until.IsZero() {
+			fd.Until.Value = h.Until.Format(time.DateOnly)
+		}
+		if !h.Remind {
+			fd.Remind.Value = ""
+		}
+	}
+	fd.Until.Error = ve.MsgFor("HoldUntil")
+	fd.Goal.Error = ve.MsgFor("HoldGoal")
+	return fd
+}
+
+func wishHoldURL(id string) string { return fmt.Sprintf("/wishlist/%s/hold", id) }
+
+// WishHoldDrawer is WishHoldForm in a drawer.
+templ WishHoldDrawer(item *models.WishlistItem, fd *WishHoldFD, goals []models.Goal) {
+	@components.Drawer(components.DrawerProps{Label: "Hold " + item.Name}) {
+		@WishHoldForm(item, fd, goals)
+	}
+}
+
+// WishHoldForm puts the wish aside until a day or until a goal is saved
+// (before its loan starts) or done.
+templ WishHoldForm(item *models.WishlistItem, fd *WishHoldFD, goals []models.Goal) {
+	{{ id := "hold-" + item.ID }}
+	@form.DrawerForm(form.DrawerFormProps{
+		Title: "Put on hold", Method: "put", URL: wishHoldURL(item.ID),
+		Submit: "Hold it", Class: "[--accent:var(--color-sky-400)]",
+		CancelClick: wishBackCancel(item.ID, fd.From),
+		Attrs: templ.Attributes{"x-data": wishHoldData(fd)},
+	}) {
+		if fd.From != "" {
+			<input type="hidden" name="from" value={ fd.From }/>
+		}
+		<p class="text-sm text-zinc-500">Not now? Park { item.Name } until a day, or until a goal frees the money.</p>
+		@form.SegmentedRadio("Hold until", "hold_by", id, []form.RadioOption{
+			{Value: WishHoldByDate, Label: "A day"},
+			{Value: WishHoldByGoal, Label: "A goal"},
+		}, fd.By, templ.Attributes{"@change": "by = $event.target.value"})
+		<div x-show={ fmt.Sprintf("by === '%s'", WishHoldByDate) } x-cloak?={ fd.By.Value != WishHoldByDate }>
+			@form.DateInput("Until", "hold_until", id, fd.Until, nil, nil)
+		</div>
+		<div class="grid gap-4" x-show={ fmt.Sprintf("by === '%s'", WishHoldByGoal) } x-cloak?={ fd.By.Value != WishHoldByGoal }>
+			if len(goals) == 0 {
+				<p class="text-sm text-zinc-500">No goal to wait for yet.</p>
+			} else {
+				@form.Combobox(form.ComboboxProps{
+					Name: "hold_goal", ID: id, Label: "Goal", Placeholder: "Pick a goal",
+					Options: holdGoalOptions(goals), Data: fd.Goal, Searchable: len(goals) > 6,
+					InputAttrs: templ.Attributes{"@change": "goal = $event.target.value"},
+				})
+				@form.SegmentedRadio("Until it's", "hold_event", id, []form.RadioOption{
+					{Value: models.WishHoldGoalSaved.String(), Label: "Saved up"},
+					{Value: models.WishHoldGoalDone.String(), Label: "Paid off"},
+				}, fd.Event, templ.Attributes{"@change": "event = $event.target.value"})
+				<p class="-mt-2 text-xs text-zinc-500">
+					<span x-show="event === 'saved'">Once its price (or a loan's down payment) is saved, before buying it or starting its loan.</span>
+					<span x-show="event === 'done'" x-cloak>Once it's bought and its loan, if any, is paid off.</span>
+					<span x-show="ends[goal] && ends[goal][event]" x-cloak>
+						Its plan gets there around <span class="text-zinc-300" x-text="ends[goal] && ends[goal][event]"></span>.
+					</span>
+				</p>
+			}
+		</div>
+		@form.Toggle("Remind me when it's over", "hold_remind", id, icons.Bell("16"), fd.Remind, nil)
+	}
+}
+
+func wishHoldData(fd *WishHoldFD) string {
+	ends, _ := json.Marshal(fd.Ends)
+	by, _ := json.Marshal(fd.By.Value)
+	goal, _ := json.Marshal(fd.Goal.Value)
+	event, _ := json.Marshal(fd.Event.Value)
+	return fmt.Sprintf("{by: %s, goal: %s, event: %s, ends: %s}", by, goal, event, ends)
+}
+
+func holdGoalOptions(goals []models.Goal) []form.ComboOption {
+	opts := make([]form.ComboOption, len(goals))
+	for i, gl := range goals {
+		opts[i] = form.ComboOption{Value: gl.ID, Label: gl.Name}
+	}
+	return opts
+}
+
+// wishHoldLabel is what the wish is held until, e.g. "until Mar 3" or
+// "until Car is saved · ≈ Apr 2027".
+func wishHoldLabel(h *models.WishHold) string {
+	if !h.IsGoal() {
+		return "until " + goalDayLong(h.Until)
+	}
+	what := "saved up"
+	if h.Event == models.WishHoldGoalDone {
+		what = "paid off"
+	}
+	label := fmt.Sprintf("until %s is %s", h.GoalName(), what)
+	if !h.EndsOn.IsZero() {
+		label += " · ≈ " + h.EndsOn.Format("Jan 2006")
+	}
+	return label
+}
+
+func goalDayLong(day time.Time) string {
+	if day.Year() != time.Now().Year() {
+		return day.Format("Jan 2, 2006")
+	}
+	return day.Format("Jan 2")
+}
+
+// wishHoldStatus is a held wish's status, or a hold over's note.
+templ wishHoldStatus(item *models.WishlistItem) {
+	if item.Hold.IsHeld() {
+		<p class="flex items-center gap-1.5 text-sm text-(--accent)">
+			@icons.Pause("14")
+			<span class="min-w-0">On hold { wishHoldLabel(item.Hold) }</span>
+		</p>
+	} else if item.Hold.IsOver() {
+		<p class="flex items-center gap-1.5 text-sm text-sky-400">
+			@icons.Bell("14")
+			<span class="min-w-0">Hold over: { holdOverLabel(item.Hold) }</span>
+		</p>
+	}
+}
+
+func holdOverLabel(h *models.WishHold) string {
+	if !h.IsGoal() {
+		return goalDayLong(h.Until) + " came"
+	}
+	if h.Goal == nil {
+		return "its goal is gone"
+	}
+	if h.Event == models.WishHoldGoalDone {
+		return h.Goal.Name + " is paid off"
+	}
+	return h.Goal.Name + " is saved up"
+}

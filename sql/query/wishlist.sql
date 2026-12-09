@@ -71,7 +71,12 @@ SET
     status = sqlc.arg(status),
     transaction_id = sqlc.arg(transaction_id),
     decided_at = CASE WHEN sqlc.arg(status) = 0 THEN NULL ELSE DATETIME('now') END,
-    goal_id = CASE WHEN sqlc.arg(status) = 0 THEN NULL ELSE goal_id END
+    goal_id = CASE WHEN sqlc.arg(status) = 0 THEN NULL ELSE goal_id END,
+    -- Deciding it (or putting it back) ends its hold.
+    hold_until = NULL,
+    hold_goal_id = NULL,
+    hold_goal_event = 0,
+    hold_remind = 0
 WHERE id = sqlc.arg(id);
 
 -- name: LinkWishlistItemToGoal :exec
@@ -80,6 +85,10 @@ SET
     status = 3, -- models.WishlistSaving
     goal_id = sqlc.arg(goal_id),
     transaction_id = NULL,
+    hold_until = NULL,
+    hold_goal_id = NULL,
+    hold_goal_event = 0,
+    hold_remind = 0,
     decided_at = DATETIME('now')
 WHERE id = sqlc.arg(id);
 
@@ -114,6 +123,10 @@ SET
     status = 1, -- models.WishlistBought
     transaction_id = sqlc.arg(transaction_id),
     goal_id = NULL,
+    hold_until = NULL,
+    hold_goal_id = NULL,
+    hold_goal_event = 0,
+    hold_remind = 0,
     decided_at = DATETIME('now')
 WHERE id = sqlc.arg(id) AND status = 0;
 
@@ -130,3 +143,33 @@ WHERE id = sqlc.arg(id) AND transaction_id = sqlc.arg(transaction_id);
 UPDATE wishlist_items
 SET note = sqlc.arg(note)
 WHERE id = sqlc.arg(id);
+
+-- name: SetWishlistItemHold :exec
+UPDATE wishlist_items
+SET
+    hold_until = sqlc.narg(hold_until),
+    hold_goal_id = sqlc.narg(hold_goal_id),
+    hold_goal_event = sqlc.arg(hold_goal_event),
+    hold_remind = sqlc.arg(hold_remind)
+WHERE id = sqlc.arg(id) AND status = 0;
+
+-- name: ClearWishlistItemHold :exec
+UPDATE wishlist_items
+SET
+    hold_until = NULL,
+    hold_goal_id = NULL,
+    hold_goal_event = 0,
+    hold_remind = 0
+WHERE id = sqlc.arg(id);
+
+-- The waiting wishes on hold to remind of once it's over.
+-- name: ListHeldWishesToRemind :many
+SELECT
+    sqlc.embed(w),
+    sqlc.embed(c)
+FROM wishlist_items AS w
+LEFT JOIN currencies AS c ON c.id = w.currency_id
+WHERE w.status = 0
+    AND w.hold_remind
+    AND (w.hold_until IS NOT NULL OR w.hold_goal_event > 0)
+ORDER BY w.created_at;

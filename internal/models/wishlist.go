@@ -41,6 +41,8 @@ type WishlistItem struct {
 	// GoalID is the goal saving for it, while WishlistSaving.
 	GoalID    string
 	CreatedAt time.Time
+	// Hold puts a waiting wish aside for a while, nil without one.
+	Hold *WishHold
 }
 
 type createWishlistItem struct {
@@ -173,7 +175,7 @@ func (w *WishlistItem) ViewPlan() string {
 // WishlistStats sums up the decided items, with what abandoning saved in the
 // given currency.
 type WishlistStats struct {
-	Waiting, Saving, Bought, Abandoned int
+	Waiting, OnHold, Saving, Bought, Abandoned int
 	Saved                              float64
 }
 
@@ -191,7 +193,11 @@ func SummarizeWishlist(items []WishlistItem, cur *Currency) WishlistStats {
 	for _, w := range items {
 		switch w.Status {
 		case WishlistWaiting:
-			s.Waiting++
+			if w.Hold.IsHeld() {
+				s.OnHold++
+			} else {
+				s.Waiting++
+			}
 		case WishlistSaving:
 			s.Saving++
 		case WishlistBought:

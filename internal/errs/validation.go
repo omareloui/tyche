@@ -117,6 +117,10 @@ func (v ValidationField) String() string {
 		return fmt.Sprintf("More than what's in the goal (%s)", v.Param)
 	case "future_date":
 		return "Can't be in the future"
+	case "hold_day_passed":
+		return "Pick a day after today"
+	case "hold_goal_reached":
+		return "That goal already got there"
 	case "brand_icon":
 		return "Unknown icon, use a slug from simpleicons.org or leave it empty"
 	default:
