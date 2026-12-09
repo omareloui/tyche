@@ -1,0 +1,598 @@
+package views
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/omareloui/tyche/internal/hijri"
+	"github.com/omareloui/tyche/internal/jwt"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+	"github.com/omareloui/tyche/web/views/layouts"
+)
+
+// ZakatData is the zakat calculator: the settings, the lines it counts, what
+// they come to and the years locked and paid.
+type ZakatData struct {
+	Currency   models.Currency
+	Settings   models.ZakatSettings
+	Today      time.Time
+	TodayHijri hijri.Date
+	Lines      []models.ZakatLine
+	// GoldOz and SilverOz are a troy ounce's price in Currency (0 = none).
+	GoldOz, SilverOz float64
+	Result           *models.ZakatResult
+	// Accounts pay zakat, Categories record it (the expense ones), Category
+	// the picked one; ZakatCategory is one named Zakat, picked or not.
+	Accounts      []models.Account
+	Categories    []models.Category
+	Category      *models.Category
+	ZakatCategory *models.Category
+	// With the due day set: the coming one and the one before it (today's
+	// counting as the one before), in Hijri years too.
+	NextDue, LastDue         time.Time
+	NextDueYear, LastDueYear int
+	DaysLeft                 int
+	// CanLock tells LastDue's year isn't locked, LockLate how many days
+	// after it locking now is.
+	CanLock  bool
+	LockLate int
+	// Paid is the zakat paid since the oldest year tracked, Owed what the
+	// locked years still miss, Advance what's paid over them.
+	Paid, Owed, Advance float64
+	// Years are the locked ones, latest first.
+	Years []models.ZakatYear
+	Error string
+}
+
+func (d *ZakatData) money(v float64) string { return d.Currency.Format(v) }
+
+// zakatHijriDay is a Gregorian day with its Hijri one.
+func zakatHijriDay(t time.Time) string {
+	return t.Format("Mon, 2 Jan 2006") + " · " + hijri.FromGregorian(t).String()
+}
+
+func zakatPct(v float64) string {
+	return strconv.FormatFloat(v*100, 'f', 0, 64) + "%"
+}
+
+// ZakatCalc is the zakat calculator.
+templ ZakatCalc(claims *jwt.AccessClaims, balances []models.Balance, d *ZakatData) {
+	@layouts.Main(claims, "Zakat", balances) {
+		@components.Container() {
+			@toolCrumbs("zakat", false)
+			<div x-data="{ zakatHelp: false }">
+				@components.PageHeader("Zakat") {
+					<button
+						type="button"
+						@click="zakatHelp = true"
+						class="inline-flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-sm text-zinc-300 ring-1 ring-zinc-700 cursor-pointer transition-colors hover:bg-zinc-800 hover:text-white"
+					>
+						@icons.Info("15")
+						How it works
+					</button>
+				}
+				@zakatHelpDrawer()
+			</div>
+			<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start">
+				<div id="zakat-result" aria-live="polite" class="grid gap-4 lg:order-last lg:sticky lg:top-22">
+					@ZakatResultBody(d)
+				</div>
+				@zakatForm(d)
+			</div>
+		}
+	}
+}
+
+templ zakatForm(d *ZakatData) {
+	<form
+		id="zakat-form"
+		hx-put="/tools/zakat"
+		hx-trigger="input delay:600ms, change"
+		hx-target="#zakat-result"
+		hx-swap="innerHTML"
+		hx-sync="this:replace"
+		@submit.prevent
+		class="grid gap-4 [--accent:var(--color-emerald-400)]"
+	>
+		<section class="grid gap-4 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+			<div>
+				<p class="input-label">Nisab weighed in</p>
+				@form.SegmentedRadio("Nisab weighed in", "nisab", "zakat", []form.RadioOption{
+					{Value: string(models.NisabSilver), Label: "Silver · 595 g"},
+					{Value: string(models.NisabGold), Label: "Gold · 85 g"},
+				}, form.FDInput{Value: string(d.Settings.Nisab)}, nil)
+				@zakatNisabHint(d, false)
+			</div>
+			<div>
+				@form.DateInput("Zakat due day", "hawl", "zakat", form.FDInput{Value: zakatHawlValue(d)}, nil, nil)
+				@zakatHawlHint(d, false)
+			</div>
+			@zakatCategoryField(d)
+		</section>
+		for _, g := range models.ZakatGroups {
+			@zakatGroup(d, g)
+		}
+		<section class="grid gap-3 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+			<h2 class="font-semibold text-zinc-100">Not in the app</h2>
+			<p class="-mt-2 text-xs text-zinc-500">Cash at home, business stock, money lent outside the app, or a debt you owe someone.</p>
+			<div class="grid sm:grid-cols-2 gap-3">
+				@form.Field("Other zakatable assets", "extra_assets", "zakat", icons.Plus("15"), "") {
+					@zakatAmountInput(d, "extra_assets", zakatInputValue(d.Settings.Prefs.ExtraAssets), "0")
+				}
+				@form.Field("Other debts due", "extra_debts", "zakat", icons.Minus("15"), "") {
+					@zakatAmountInput(d, "extra_debts", zakatInputValue(d.Settings.Prefs.ExtraDebts), "0")
+				}
+			</div>
+		</section>
+	</form>
+}
+
+func zakatHawlValue(d *ZakatData) string {
+	if d.NextDue.IsZero() {
+		return ""
+	}
+	return d.NextDue.Format(time.DateOnly)
+}
+
+func zakatInputValue(v float64) string {
+	if v == 0 {
+		return ""
+	}
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+templ zakatAmountInput(d *ZakatData, name, value, placeholder string) {
+	<div class="flex items-center gap-2">
+		@form.Control("text", name, placeholder, "zakat", form.FDInput{Value: value}, templ.Attributes{
+			"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": "$money($input, '.', ',')", "class": "input-field sensitive",
+		})
+		<span class="shrink-0 text-sm text-zinc-400">{ d.Currency.String }</span>
+	</div>
+}
+
+// zakatNisabHint tells the nisab in money, swapped out of band as the basis
+// changes.
+templ zakatNisabHint(d *ZakatData, oob bool) {
+	<p
+		id="zakat-nisab-hint"
+		if oob {
+			hx-swap-oob="true"
+		}
+		class="mt-1.5 text-xs text-zinc-500"
+	>
+		if d.Result.NoNisabRate {
+			No gold or silver price to weigh the nisab with right now.
+		} else {
+			Silver's <span class="sensitive text-zinc-300">{ d.money(d.Result.NisabSilver) }</span>, gold's <span class="sensitive text-zinc-300">{ d.money(d.Result.NisabGold) }</span> at today's prices.
+		}
+	</p>
+}
+
+// zakatHawlHint tells the due day in the Hijri calendar, swapped out of band
+// as it changes.
+templ zakatHawlHint(d *ZakatData, oob bool) {
+	<p
+		id="zakat-hawl-hint"
+		if oob {
+			hx-swap-oob="true"
+		}
+		class="mt-1.5 text-xs text-zinc-500"
+	>
+		if d.Settings.HasHawl() {
+			{ fmt.Sprintf("Every %d %s: the day a lunar year (hawl) passed on your wealth at the nisab.", d.Settings.HawlDay, hijri.MonthName(d.Settings.HawlMonth)) }
+		} else {
+			The Hijri day a lunar year (hawl) passed on your wealth at the nisab, e.g. the day you first reached it, or 1 Ramadan. Today is { d.TodayHijri.String() }.
+		}
+	</p>
+}
+
+// zakatCategoryField picks the category zakat paid is recorded in.
+templ zakatCategoryField(d *ZakatData) {
+	<div id="zakat-category">
+		if len(d.Categories) > 0 && (d.Category != nil || d.ZakatCategory != nil) {
+			{{ picked := d.Settings.CategoryID }}
+			if picked == "" && d.ZakatCategory != nil {
+				{{ picked = d.ZakatCategory.ID }}
+			}
+			@form.Field("Payments recorded in", "category_id", "zakat", icons.Tag("15"), "") {
+				@form.Combobox(form.ComboboxProps{
+					Name: "category_id", ID: "zakat", Label: "Payments recorded in", Placeholder: "Pick a category",
+					Options: categoryComboOptions(d.Categories), Data: form.FDInput{Value: picked}, Searchable: true,
+				})
+				<p class="mt-1.5 text-xs text-zinc-500">Its expenses count as zakat paid.</p>
+			}
+		} else {
+			<p class="input-label">Payments recorded in</p>
+			<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-zinc-800/40 ring-1 ring-zinc-800 text-sm text-zinc-400">
+				<span>A category to track zakat paid.</span>
+				<button
+					type="button"
+					hx-post="/tools/zakat/category"
+					hx-target="#zakat-category"
+					hx-swap="outerHTML"
+					class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/30 cursor-pointer hover:bg-emerald-400/25"
+				>
+					@icons.Plus("14")
+					Make a Zakat category
+				</button>
+			</div>
+		}
+	</div>
+}
+
+// ZakatCategorySwap answers making the category: the field, and the result
+// out of band.
+templ ZakatCategorySwap(d *ZakatData) {
+	@zakatCategoryField(d)
+	<div id="zakat-result" hx-swap-oob="innerHTML">
+		@ZakatResultBody(d)
+	</div>
+}
+
+func zakatGroupLines(d *ZakatData, g models.ZakatGroup) []models.ZakatLine {
+	var ls []models.ZakatLine
+	for _, l := range d.Lines {
+		if l.Group == g {
+			ls = append(ls, l)
+		}
+	}
+	return ls
+}
+
+// zakatGroupRule is the form field of the rule turning a group on, "" for the
+// groups always counted.
+func zakatGroupRule(g models.ZakatGroup) (name, label string) {
+	switch g {
+	case models.ZakatHoldings:
+		return "include_holdings", "Count at market value"
+	case models.ZakatReceivables:
+		return "count_receivables", "Count what you expect back"
+	case models.ZakatDebts:
+		return "deduct_debts", "Take off the wealth"
+	}
+	return "", ""
+}
+
+func zakatGroupHelp(g models.ZakatGroup) string {
+	switch g {
+	case models.ZakatCash:
+		return "Bank accounts, cash and the money saved in goals, in any currency."
+	case models.ZakatMetals:
+		return "Gold and silver accounts at today's price. Turn off jewelry worn regularly if your school exempts it."
+	case models.ZakatHoldings:
+		return "Crypto and other holdings bought to keep or trade."
+	case models.ZakatReceivables:
+		return "Money lent (debt and gam'yaa accounts in your favor) and paybacks pending."
+	case models.ZakatDebts:
+		return "Card balances, money borrowed, gam'yaa installments owed and a year of loan payments."
+	}
+	return ""
+}
+
+func zakatGroupIcon(g models.ZakatGroup) templ.Component {
+	switch g {
+	case models.ZakatMetals:
+		return icons.Gem("16")
+	case models.ZakatHoldings:
+		return icons.Bitcoin("16")
+	case models.ZakatReceivables:
+		return icons.Users("16")
+	case models.ZakatDebts:
+		return icons.Card("16")
+	}
+	return icons.Banknote("16")
+}
+
+templ zakatGroup(d *ZakatData, g models.ZakatGroup) {
+	{{ lines := zakatGroupLines(d, g) }}
+	{{ rule, ruleLabel := zakatGroupRule(g) }}
+	if len(lines) > 0 || rule != "" {
+		<section class="grid gap-3 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800 has-[[data-zakat-rule]:not(:checked)]:opacity-70">
+			<div class="grid gap-1">
+				<h2 class="flex items-center gap-2 font-semibold text-zinc-100">
+					<span class="text-zinc-400">
+						@zakatGroupIcon(g)
+					</span>
+					{ g.Title() }
+				</h2>
+				<p class="text-xs text-zinc-500">{ zakatGroupHelp(g) }</p>
+			</div>
+			if rule != "" {
+				@form.Toggle(ruleLabel, rule, "zakat", nil, form.FDInput{Value: zakatBool(d.Settings.GroupOn(g))}, templ.Attributes{"data-zakat-rule": true})
+			}
+			if len(lines) == 0 {
+				<p class="text-sm text-zinc-500">Nothing in the app.</p>
+			} else {
+				<ul class="grid gap-2">
+					for _, l := range lines {
+						@zakatLineRow(d, l)
+					}
+				</ul>
+			}
+		</section>
+	}
+}
+
+func zakatBool(b bool) string {
+	if b {
+		return "1"
+	}
+	return ""
+}
+
+templ zakatLineRow(d *ZakatData, l models.ZakatLine) {
+	<li class="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_10rem] items-center gap-x-3 gap-y-2 p-3 rounded-2xl bg-zinc-800/30 ring-1 ring-zinc-800 has-[.zakat-include:not(:checked)]:opacity-50">
+		<input type="hidden" name="line" value={ l.Key }/>
+		<label class="grid place-items-center size-6 rounded-lg ring-1 ring-zinc-700 cursor-pointer has-checked:bg-emerald-400 has-checked:ring-emerald-400 has-focus-visible:outline-2 has-focus-visible:outline-emerald-400" title="Count it">
+			<input type="checkbox" name="include" value={ l.Key } class="zakat-include sr-only peer" checked?={ !l.Excluded }/>
+			@icons.Check("14", &templ.Attributes{"class": "hidden peer-checked:block text-zinc-950"})
+			<span class="sr-only">{ "Count " + l.Label }</span>
+		</label>
+		<div class="min-w-0">
+			<p class="truncate text-sm text-zinc-100">{ l.Label }</p>
+			<p class="text-xs text-zinc-500 tabular-nums">
+				<span class="sensitive">{ l.Currency.Format(l.Native) }</span>
+				if l.NoRate {
+					· no rate to { d.Currency.String }
+				} else if l.Currency.String != d.Currency.String {
+					· <span class="sensitive">{ d.money(l.AppValue) }</span>
+				}
+			</p>
+		</div>
+		<div class="col-span-2 sm:col-span-1 flex items-center gap-2" title="Type over the app's value (in your currency)">
+			@form.Control("text", "adj."+l.Key, zakatInputValue(roundMoney(l.AppValue)), "zakat-"+l.Key, form.FDInput{Value: zakatAdjValue(l)}, templ.Attributes{
+				"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": "$money($input, '.', ',')", "class": "input-field sensitive text-right", "aria-label": "Value of " + l.Label,
+			})
+			<span class="shrink-0 text-xs text-zinc-500">{ d.Currency.String }</span>
+		</div>
+	</li>
+}
+
+func roundMoney(v float64) float64 {
+	return float64(int64(v*100+0.5)) / 100
+}
+
+func zakatAdjValue(l models.ZakatLine) string {
+	if !l.Adjusted {
+		return ""
+	}
+	return strconv.FormatFloat(l.Value, 'f', -1, 64)
+}
+
+// ZakatResultSwap is the result answered to the form, the hints out of band.
+templ ZakatResultSwap(d *ZakatData) {
+	@ZakatResultBody(d)
+	@zakatNisabHint(d, true)
+	@zakatHawlHint(d, true)
+}
+
+// ZakatResultBody is what the lines come to, the due day and the years.
+templ ZakatResultBody(d *ZakatData) {
+	if d.Error != "" {
+		<p class="flex gap-2 p-4 rounded-2xl bg-red-500/10 ring-1 ring-red-500/30 text-sm text-red-200">
+			@icons.Warning("16", &templ.Attributes{"class": "shrink-0 mt-0.5"})
+			{ d.Error }
+		</p>
+	}
+	{{ res := d.Result }}
+	@components.GlassCard("grid gap-5 p-5 sm:p-6", "bg-emerald-400/10", "bg-teal-400/10") {
+		<div class="grid gap-1">
+			<p class="text-sm text-zinc-400">
+				if res.AboveNisab() {
+					Zakat on your wealth, 2.5%
+				} else {
+					No zakat due
+				}
+			</p>
+			<p class="sensitive text-3xl sm:text-4xl font-bold tabular-nums text-zinc-50">{ d.money(res.Due) }</p>
+			<p class="text-sm text-zinc-300">
+				switch {
+					case res.NoNisabRate:
+						No { string(res.Basis) } price to weigh the nisab with.
+					case res.AboveNisab():
+						Your wealth is above the nisab.
+					default:
+						Your wealth is below the nisab.
+				}
+			</p>
+		</div>
+		<div class="grid gap-1.5">
+			<div class="h-2 rounded-full bg-zinc-800 overflow-hidden">
+				<div class="h-full rounded-full bg-emerald-400" style={ templ.SafeCSS(fmt.Sprintf("width:%.2f%%;", res.Progress()*100)) }></div>
+			</div>
+			<p class="flex justify-between gap-3 text-xs text-zinc-500 tabular-nums">
+				<span>Wealth <span class="sensitive text-zinc-300">{ d.money(res.Wealth) }</span></span>
+				<span>Nisab ({ string(res.Basis) }) <span class="sensitive text-zinc-300">{ d.money(res.Nisab) }</span></span>
+			</p>
+		</div>
+		<dl class="grid grid-cols-2 gap-3 pt-4 border-t border-zinc-800">
+			<div class="grid gap-0.5">
+				<dt class="text-xs text-zinc-500">Zakatable assets</dt>
+				<dd class="sensitive font-semibold tabular-nums text-zinc-100">{ d.money(res.Assets) }</dd>
+			</div>
+			<div class="grid gap-0.5">
+				<dt class="text-xs text-zinc-500">Debts taken off</dt>
+				<dd class="sensitive font-semibold tabular-nums text-zinc-100">{ d.money(res.Debts) }</dd>
+			</div>
+		</dl>
+	}
+	@zakatDueCard(d)
+	if len(d.Years) > 0 {
+		@zakatYears(d)
+	}
+}
+
+templ zakatDueCard(d *ZakatData) {
+	<section class="grid gap-3 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+		<h2 class="flex items-center gap-2 font-semibold text-zinc-100">
+			@icons.Calendar("16", &templ.Attributes{"class": "text-zinc-400"})
+			Due day
+		</h2>
+		if !d.Settings.HasHawl() {
+			<p class="text-sm text-zinc-400">Set your zakat due day to track each year's zakat and what you paid.</p>
+		} else {
+			<div class="grid gap-0.5">
+				<p class="text-zinc-100">{ zakatHijriDay(d.NextDue) }</p>
+				<p class="text-xs text-zinc-500">
+					{ fmt.Sprintf("In %d %s.", d.DaysLeft, plural(d.DaysLeft, "day", "days")) }
+					if d.Advance > 0 {
+						Paid ahead: <span class="sensitive text-zinc-300">{ d.money(d.Advance) }</span>.
+					}
+				</p>
+			</div>
+			if d.CanLock {
+				<div class="grid gap-2 p-3 rounded-2xl bg-emerald-400/10 ring-1 ring-emerald-400/30">
+					<p class="text-sm text-emerald-100">
+						{ fmt.Sprintf("Zakat of %d AH fell due on %s.", d.LastDueYear, d.LastDue.Format("2 Jan 2006")) }
+						Lock what it comes to so you can pay it off.
+					</p>
+					if d.LockLate > 7 {
+						<p class="text-xs text-amber-300/90">{ fmt.Sprintf("Locking takes today's balances and prices, %d days after the due day.", d.LockLate) }</p>
+					}
+					<button
+						type="button"
+						hx-post="/tools/zakat/years"
+						hx-target="#zakat-result"
+						hx-swap="innerHTML"
+						class="justify-self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-emerald-400 text-zinc-950 cursor-pointer hover:bg-emerald-300"
+					>
+						@icons.Lock("14")
+						{ "Lock " + d.money(d.Result.Due) }
+					</button>
+				</div>
+			}
+		}
+		if d.Category != nil && len(d.Accounts) > 0 {
+			@zakatPayForm(d)
+		}
+	</section>
+}
+
+// zakatPayDefault is the amount a payment's form starts with: what the
+// locked years still miss, else this year's.
+func zakatPayDefault(d *ZakatData) float64 {
+	if d.Owed > 0 {
+		return d.Owed
+	}
+	return max(d.Result.Due-d.Advance, 0)
+}
+
+func zakatDefaultAccount(d *ZakatData) string {
+	for _, a := range d.Accounts {
+		if a.IsDefault {
+			return a.ID
+		}
+	}
+	return d.Accounts[0].ID
+}
+
+templ zakatPayForm(d *ZakatData) {
+	<details class="group rounded-2xl bg-zinc-800/30 ring-1 ring-zinc-800">
+		<summary class="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer text-sm text-zinc-300 list-none">
+			<span class="inline-flex items-center gap-2">
+				@icons.Plus("14")
+				Record a payment
+			</span>
+			@icons.ChevronDown("16", &templ.Attributes{"class": "text-zinc-500 transition-transform group-open:rotate-180"})
+		</summary>
+		<form
+			hx-post="/tools/zakat/pay"
+			hx-target="#zakat-result"
+			hx-swap="innerHTML"
+			class="grid gap-3 px-4 pb-4"
+		>
+			@form.Field("From", "account_id", "zakat-pay", icons.Wallet("15"), "") {
+				@form.Combobox(form.ComboboxProps{
+					Name: "account_id", ID: "zakat-pay", Label: "From", Placeholder: "Pick an account",
+					Options: csvAccountOptions(d.Accounts), Data: form.FDInput{Value: zakatDefaultAccount(d)}, Searchable: true,
+				})
+			}
+			<div class="grid grid-cols-2 gap-3">
+				@form.Field("Amount", "amount", "zakat-pay", nil, "") {
+					@form.Control("text", "amount", "0", "zakat-pay", form.FDInput{Value: zakatInputValue(roundMoney(zakatPayDefault(d)))}, templ.Attributes{
+						"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": "$money($input, '.', ',')", "class": "input-field sensitive",
+					})
+				}
+				@form.DateInput("Day", "day", "zakat-pay", form.FDInput{Value: d.Today.Format(time.DateOnly)}, nil, nil)
+			</div>
+			<p class="text-xs text-zinc-500">{ "An expense in " + d.Category.Name + ", in the account's currency." }</p>
+			<button type="submit" class="justify-self-start px-4 py-2 rounded-full text-sm font-medium bg-emerald-400 text-zinc-950 cursor-pointer hover:bg-emerald-300">Record</button>
+		</form>
+	</details>
+}
+
+templ zakatYears(d *ZakatData) {
+	<section class="grid gap-3 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+		<h2 class="flex items-center justify-between gap-2 font-semibold text-zinc-100">
+			Years
+			if d.Owed > 0 {
+				<span class="text-sm font-normal text-amber-300">Left <span class="sensitive">{ d.money(d.Owed) }</span></span>
+			} else {
+				<span class="text-sm font-normal text-emerald-300">All paid</span>
+			}
+		</h2>
+		<ul class="grid gap-2">
+			for _, y := range d.Years {
+				<li class="grid gap-1.5 p-3 rounded-2xl bg-zinc-800/30 ring-1 ring-zinc-800">
+					<div class="flex items-center justify-between gap-2">
+						<p class="text-sm text-zinc-100">
+							{ strconv.Itoa(y.HijriYear) } AH
+							<span class="text-xs text-zinc-500">{ " · due " + y.DueOn.Format("2 Jan 2006") }</span>
+						</p>
+						<button
+							type="button"
+							hx-delete={ "/tools/zakat/years/" + y.ID }
+							hx-target="#zakat-result"
+							hx-swap="innerHTML"
+							hx-confirm="Unlock this year? Its payments stay recorded."
+							class="p-1 rounded-lg text-zinc-500 cursor-pointer hover:text-zinc-200 hover:bg-zinc-800"
+							title="Unlock"
+						>
+							@icons.Trash("14")
+						</button>
+					</div>
+					@components.ProgressBar(zakatPaidPct(y))
+					<p class="flex justify-between gap-3 text-xs text-zinc-500 tabular-nums">
+						<span>Paid <span class="sensitive text-zinc-300">{ d.money(y.Paid) }</span> of <span class="sensitive">{ d.money(y.Due) }</span></span>
+						<span>Wealth <span class="sensitive">{ y.Currency.Format(y.Wealth) }</span></span>
+					</p>
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+func zakatPaidPct(y models.ZakatYear) float64 {
+	if y.Due <= 0 {
+		return 100
+	}
+	return y.Paid / y.Due * 100
+}
+
+templ zakatHelpDrawer() {
+	@components.Drawer(components.DrawerProps{Label: "How zakat is worked out", Bind: "zakatHelp"}) {
+		<div class="drawer-panel flex flex-col flex-1 min-h-0 [--accent:var(--color-emerald-400)]">
+			<header class="flex items-center justify-between gap-4 px-5 sm:px-6 pt-5 pb-4">
+				<div class="flex items-center gap-3 min-w-0">
+					<span class="grid place-items-center shrink-0 size-9 rounded-full bg-emerald-400/15 text-emerald-300">
+						@icons.Moon("18")
+					</span>
+					<h2 class="text-lg font-bold">How zakat is worked out</h2>
+				</div>
+				@components.DrawerClose()
+			</header>
+			<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-4 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain text-sm text-zinc-300 leading-relaxed">
+				<p>Zakat is 2.5% of the wealth you held for a full lunar year (the hawl) while it was at or above the nisab.</p>
+				<p><strong class="text-zinc-100">Wealth</strong> is your cash and bank money (goals' too), gold and silver, and, if you turn them on, crypto and other holdings at market value and money owed to you, less the debts due if you take them off. Every line can be left out or typed over.</p>
+				<p><strong class="text-zinc-100">Nisab</strong> is the value of 595 g of silver or 85 g of gold at today's price. Silver's is lower, so more people pay; many scholars advise it for cash. Pick the one you follow.</p>
+				<p><strong class="text-zinc-100">Due day</strong> is a Hijri day each year. Dates come from the tabular Hijri calendar and may be a day or two off the sighted month.</p>
+				<p><strong class="text-zinc-100">Locking</strong> a year saves what it came to on its due day. Expenses in the zakat category count as paid, the oldest year first; paying before the due day counts toward the coming year.</p>
+				<p class="text-xs text-zinc-500">Rulings differ between schools (jewelry worn, debts, receivables, investments). The toggles let you follow yours; ask a scholar when unsure.</p>
+			</div>
+		</div>
+	}
+}

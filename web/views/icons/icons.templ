@@ -834,6 +834,13 @@ templ Flame(size string, attrs ...*templ.Attributes) {
 	}
 }
 
+// Moon marks the zakat calculator (a crescent).
+templ Moon(size string, attrs ...*templ.Attributes) {
+	@strokeIcon(size, attrs...) {
+		<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+	}
+}
+
 // Mic dictates (voice input).
 templ Mic(size string, attrs ...*templ.Attributes) {
 	@strokeIcon(size, attrs...) {
