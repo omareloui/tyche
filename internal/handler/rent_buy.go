@@ -12,9 +12,12 @@ import (
 	"github.com/a-h/templ"
 	"github.com/omareloui/tyche/internal/formatters"
 	"github.com/omareloui/tyche/internal/fxrate"
+	"github.com/omareloui/tyche/internal/idgen"
 	"github.com/omareloui/tyche/internal/logger"
 	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/internal/resperr"
 	"github.com/omareloui/tyche/web/views"
+	"github.com/omareloui/tyche/web/views/form"
 	"go.uber.org/zap"
 )
 
@@ -233,4 +236,103 @@ func (h Handler) rentBuyData(ctx context.Context, v url.Values, page bool) (*vie
 	}
 	d.BreakEven, d.HasBreakEven = in.BreakEvenGrowth()
 	return d, nil
+}
+
+const (
+	rentBuyGoalName   = "Home"
+	rentBuyGoalMonths = 24
+)
+
+// rentBuyGoal is what a goal for the home saves, worked out of the tool's
+// query (no result when the tool can't be worked out).
+func (h Handler) rentBuyGoal(ctx context.Context, q url.Values) (*views.RentBuyGoalData, error) {
+	d, err := h.rentBuyData(ctx, q, false)
+	if err != nil {
+		return nil, err
+	}
+	g := &views.RentBuyGoalData{D: d, Query: q.Encode()}
+	if d.R == nil {
+		return g, nil
+	}
+	g.Target = d.R.In.Price
+	if p := d.R.In.Plan; p != nil {
+		s, err := p.Schedule(d.R.In.Price)
+		if err != nil {
+			return nil, err
+		}
+		g.Target = s.PaidOnDay()
+	}
+	return g, nil
+}
+
+// GetRentBuyGoal is the form making a goal saving for the home, in a
+// drawer, with the tool's numbers.
+func (h Handler) GetRentBuyGoal(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	g, err := h.rentBuyGoal(r.Context(), r.URL.Query())
+	if err != nil {
+		return nil, err
+	}
+	if g.D.R == nil {
+		return nil, resperr.New(http.StatusUnprocessableEntity, "Fill in the home and the rent first")
+	}
+	g.FD = views.RentBuyGoalFD{
+		Name:   form.FDInput{Value: rentBuyGoalName},
+		Months: form.FDInput{Value: strconv.Itoa(rentBuyGoalMonths)},
+	}
+	return views.RentBuyGoalDrawer(g), nil
+}
+
+// CreateRentBuyGoal makes the goal saving for the home: its price, saved
+// down payment first then the plan's installments (the price when cash),
+// over the months asked; the tool then tells it's made.
+func (h Handler) CreateRentBuyGoal(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		return nil, err
+	}
+	q, err := url.ParseQuery(r.FormValue("q"))
+	if err != nil {
+		return nil, resperr.New(http.StatusBadRequest, "The tool's numbers are missing")
+	}
+	g, err := h.rentBuyGoal(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if g.D.R == nil {
+		return nil, resperr.New(http.StatusUnprocessableEntity, "Fill in the home and the rent first")
+	}
+	g.FD = views.RentBuyGoalFD{
+		Name:   form.FDInput{Value: strings.TrimSpace(r.FormValue("name"))},
+		Months: form.FDInput{Value: strings.TrimSpace(r.FormValue("months"))},
+	}
+	months, mErr := strconv.Atoi(g.FD.Months.Value)
+	if mErr != nil || months < 1 || months > 240 {
+		g.FD.Months.Error = "From 1 to 240 months"
+	}
+	if g.FD.Name.Value == "" {
+		g.FD.Name.Error = "Give it a name"
+	}
+	if g.FD.Name.Error != "" || g.FD.Months.Error != "" {
+		return views.RentBuyGoalForm(g), nil
+	}
+
+	in := g.D.R.In
+	gl := &models.Goal{ID: idgen.New(), Name: g.FD.Name.Value, Price: in.Price, Currency: g.D.Cur}
+	if err := gl.SanitizeAndValidate(h.sani, h.valid); err != nil {
+		g.Error = "Couldn't make the goal: " + respMsg(err)
+		return views.RentBuyGoalForm(g), nil
+	}
+	plan := &models.GoalPlan{Mode: models.GoalPlanSave, StartsOn: time.Now(), Months: months}
+	if in.Plan != nil {
+		loan := *in.Plan
+		plan.Mode, plan.Loan = models.GoalPlanInstallments, &loan
+	}
+	plan.Monthly = plan.Sized(in.Price).Monthly
+	gl.Plan = plan
+	if err := h.repo.CreateGoalWithPlan(ctx, gl); err != nil {
+		return nil, err
+	}
+	logger.FromCtx(ctx).Info("created rent vs buy goal", zap.String("goal_id", gl.ID), zap.Int("months", months), zap.String("mode", plan.Mode.String()))
+	drawerSaved(w, "#"+views.RentBuyGoalSlot, "innerHTML")
+	return views.RentBuyGoalSaved(gl, plan.Monthly, months), nil
 }

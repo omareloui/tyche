@@ -87,6 +87,19 @@ func (r *Repository) CreateGoal(ctx context.Context, gl *models.Goal) error {
 	})
 }
 
+// CreateGoalWithPlan creates the goal with its plan, at once.
+func (r *Repository) CreateGoalWithPlan(ctx context.Context, gl *models.Goal) error {
+	return r.transact(ctx, func(qtx *queries.Queries) error {
+		if err := createGoalWithTxn(ctx, qtx, gl); err != nil {
+			return err
+		}
+		if gl.Plan == nil {
+			return nil
+		}
+		return setGoalPlanWithTxn(ctx, qtx, gl.ID, gl.Plan)
+	})
+}
+
 // CreateGoalFromWish creates the goal saving for the wishlist item, the
 // item then saved for (models.WishlistSaving) until the goal decides it.
 func (r *Repository) CreateGoalFromWish(ctx context.Context, gl *models.Goal, itemID string) error {

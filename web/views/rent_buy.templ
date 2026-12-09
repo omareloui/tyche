@@ -293,7 +293,7 @@ templ rentBuyVerdict(d *RentBuyData) {
 				<span>{ fmt.Sprintf("Buying gets ahead after about %s years: sold earlier, renting would have been better.", strconv.FormatFloat(math.Round(d.R.Crossover*10)/10, 'f', -1, 64)) }</span>
 			</p>
 		}
-		@rentBuyHowButton()
+		@rentBuyGoalButton(d)
 	}
 }
 

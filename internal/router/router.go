@@ -347,6 +347,8 @@ func New(h *handler.Handler) Router {
 	mux.Handle("GET /tools/rent-vs-buy", handle(h.RentBuyTool))
 	mux.Handle("GET /tools/rent-vs-buy/result", handle(h.RentBuyResult, middleware.HTMXOnly))
 	mux.Handle("GET /tools/rent-vs-buy/how", handle(h.RentBuyHow, middleware.HTMXOnly))
+	mux.Handle("GET /tools/rent-vs-buy/goal", handle(h.GetRentBuyGoal, middleware.HTMXOnly))
+	mux.Handle("POST /tools/rent-vs-buy/goal", handle(h.CreateRentBuyGoal, middleware.HTMXOnly))
 	mux.Handle("POST /tools/market/fetch", handle(h.FetchMarket, middleware.HTMXOnly))
 	mux.Handle("GET /tools/fire", handle(h.FireCalc))
 	mux.Handle("GET /tools/fire/result", handle(h.FireCalcResult, middleware.HTMXOnly))

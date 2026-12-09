@@ -1,0 +1,122 @@
+package views
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// RentBuyGoalSlot is where a goal made from the tool is told about.
+const RentBuyGoalSlot = "rb-goal"
+
+// RentBuyGoalFD is the goal's fields.
+type RentBuyGoalFD struct {
+	Name, Months form.FDInput
+}
+
+// RentBuyGoalData is a goal saving for the home: what the tool comes to,
+// the goal's fields and what it saves.
+type RentBuyGoalData struct {
+	D  *RentBuyData
+	FD RentBuyGoalFD
+	// Query is the tool's form, posted back with the goal's.
+	Query string
+	// Target is what the goal saves: the down payment and the fees paid on
+	// the day, the price when paying cash.
+	Target float64
+	Error  string
+}
+
+// rentBuyGoalButton opens the goal's form, with the tool's numbers.
+templ rentBuyGoalButton(d *RentBuyData) {
+	<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+		<button
+			type="button"
+			hx-get="/tools/rent-vs-buy/goal"
+			hx-include="#rb-form"
+			hx-target={ "#" + components.DrawerSlot }
+			hx-swap="innerHTML"
+			class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium bg-(--accent)/15 text-(--accent) hover:bg-(--accent)/25 cursor-pointer"
+		>
+			@icons.Target("15")
+			if d.R != nil && d.R.In.Plan != nil {
+				Save for the down payment
+			} else {
+				Save for it
+			}
+		</button>
+		@rentBuyHowButton()
+	</div>
+	<div id={ RentBuyGoalSlot }></div>
+}
+
+func rentBuyGoalScope(g *RentBuyGoalData) string {
+	m, _ := strconv.Atoi(g.FD.Months.Value)
+	return fmt.Sprintf("{ target: %s, months: %d, sym: %q, monthly() { return this.months > 0 ? Math.ceil(this.target / this.months * 100) / 100 : 0 }, money(n) { return this.sym + ' ' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) } }",
+		strconv.FormatFloat(g.Target, 'f', 2, 64), m, g.D.Cur.Symbol)
+}
+
+// RentBuyGoalDrawer is the goal's form in a drawer.
+templ RentBuyGoalDrawer(g *RentBuyGoalData) {
+	@components.Drawer(components.DrawerProps{Label: "Save for the home"}) {
+		@RentBuyGoalForm(g)
+	}
+}
+
+// RentBuyGoalForm makes a goal saving for the home: the down payment then
+// the plan's installments, or the price.
+templ RentBuyGoalForm(g *RentBuyGoalData) {
+	{{ in := g.D.R.In }}
+	@form.DrawerForm(form.DrawerFormProps{Title: "Save for the home", Method: "post", URL: "/tools/rent-vs-buy/goal", Submit: "Make the goal"}) {
+		<input type="hidden" name="q" value={ g.Query }/>
+		if g.Error != "" {
+			<p class="flex gap-2 p-3 rounded-2xl bg-red-500/10 ring-1 ring-red-500/30 text-sm text-red-200">
+				@icons.Warning("16", &templ.Attributes{"class": "shrink-0 mt-0.5"})
+				{ g.Error }
+			</p>
+		}
+		<p class="text-zinc-400 text-sm">
+			if in.Plan != nil {
+				{ fmt.Sprintf("A goal for the %s home: save the down payment and the fees paid on the day, %s, then its installments are paid from the goal's monthly amount once bought.", g.D.fmt(in.Price), g.D.fmt(g.Target)) }
+			} else {
+				{ fmt.Sprintf("A goal saving the home's %s, to buy it in cash.", g.D.fmt(in.Price)) }
+			}
+		</p>
+		@form.Field("Name", "name", "rbg", icons.Target("15"), g.FD.Name.Error) {
+			@form.Control("text", "name", "e.g. Our home", "rbg", g.FD.Name, templ.Attributes{"autocomplete": "off", "maxlength": "60"})
+		}
+		<div x-data={ rentBuyGoalScope(g) } class="grid gap-2">
+			@form.Field("Months to save it", "months", "rbg", icons.Calendar("15"), g.FD.Months.Error) {
+				@form.Control("text", "months", "24", "rbg", g.FD.Months, templ.Attributes{
+					"inputmode": "numeric", "autocomplete": "off", "x-mask": "999", "@input": "months = parseInt($event.target.value) || 0",
+				})
+			}
+			<p class="px-4 py-3 rounded-2xl bg-zinc-800/30 ring-1 ring-zinc-800 text-sm tabular-nums" x-show="monthly() > 0">
+				<span class="text-zinc-400">Put aside</span>
+				<span class="font-semibold text-zinc-100" x-text="money(monthly())"></span>
+				<span class="text-zinc-400" x-text="' a month for ' + months + (months === 1 ? ' month' : ' months')"></span>
+			</p>
+		</div>
+		if in.DeliveryMonths > 0 && in.DepositPct > 0 {
+			<p class="flex gap-2 text-xs text-zinc-500">
+				@icons.Info("13", &templ.Attributes{"class": "shrink-0 mt-px"})
+				{ fmt.Sprintf("Not in it: the %s maintenance deposit (%s), due on handover in %d months.", howPct(in.DepositPct), g.D.fmt(in.Price*in.DepositPct/100), in.DeliveryMonths) }
+			</p>
+		}
+		<p class="text-xs text-zinc-500">Change its plan any time on the goal.</p>
+	}
+}
+
+// RentBuyGoalSaved tells the goal was made, with a link to it.
+templ RentBuyGoalSaved(gl *models.Goal, monthly float64, months int) {
+	<p class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-3 px-4 py-3 rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/30 text-sm text-emerald-100">
+		@icons.Target("15")
+		<span>{ fmt.Sprintf("“%s” made: %s a month for %d %s.", gl.Name, gl.Currency.Format(monthly), months, plural(months, "month", "months")) }</span>
+		<a href={ templ.SafeURL("/goals?" + GoalDetailsParam + "=" + url.QueryEscape(gl.ID)) } class="underline hover:text-white">Open the goal</a>
+	</p>
+}

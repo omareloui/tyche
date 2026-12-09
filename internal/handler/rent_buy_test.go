@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"math"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/web/views"
 )
+
 
 func TestRentBuyTool(t *testing.T) {
 	e := carEnv(t)
@@ -79,5 +83,81 @@ func TestRentBuyTool(t *testing.T) {
 	}
 	if d, _ := e.h.rentBuyData(e.ctx, url.Values{"amount": {"100"}, "rent": {"1"}, "mode": {"installments"}, "strategy": {"flat"}, "installments": {"12"}, "rate": {"150"}}, false); !strings.Contains(d.Error, "Interest") {
 		t.Errorf("bad plan: %q", d.Error)
+	}
+}
+
+func TestRentBuyGoal(t *testing.T) {
+	e := carEnv(t)
+	example := url.Values{
+		"amount": {"4,000,000"}, "mode": {views.PayInstallments}, "strategy": {models.StrategyKnownAmount.String()},
+		"installments": {"96"}, "down_payment": {"10"}, "down_payment_unit": {views.UnitPct},
+		"delivery": {"36"}, "deposit": {"8"},
+	}
+
+	// The drawer, with the tool's numbers.
+	r := httptest.NewRequest("GET", "/tools/rent-vs-buy/goal?"+example.Encode(), nil).WithContext(e.ctx)
+	c, err := e.h.GetRentBuyGoal(httptest.NewRecorder(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	if err := c.Render(e.ctx, &b); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Save for the home", "E£ 400,000", "Not in it: the 8% maintenance deposit", `value="Home"`, `value="24"`} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("drawer lacks %q", want)
+		}
+	}
+
+	post := func(form url.Values) (*httptest.ResponseRecorder, string) {
+		w, r := e.put("/tools/rent-vs-buy/goal", form, nil)
+		r.Method = "POST"
+		c, err := e.h.CreateRentBuyGoal(w, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		if err := c.Render(e.ctx, &b); err != nil {
+			t.Fatal(err)
+		}
+		return w, b.String()
+	}
+
+	// Wrong fields: the form again.
+	if w, body := post(url.Values{"q": {example.Encode()}, "name": {""}, "months": {"0"}}); !strings.Contains(body, "Give it a name") || !strings.Contains(body, "From 1 to 240 months") || w.Header().Get("HX-Retarget") != "" {
+		t.Errorf("errors not shown:\n%s", body)
+	}
+
+	// Made: the down payment saved over 24 months, then the plan.
+	w, body := post(url.Values{"q": {example.Encode()}, "name": {"our flat"}, "months": {"24"}})
+	if w.Header().Get("HX-Retarget") != "#"+views.RentBuyGoalSlot || !strings.Contains(w.Header().Get("HX-Trigger"), "drawer-saved") {
+		t.Errorf("headers = %v", w.Header())
+	}
+	if !strings.Contains(body, "Open the goal") || !strings.Contains(body, "16,666.67") {
+		t.Errorf("saved = %s", body)
+	}
+	goals, err := e.repo.GetGoals(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gl *models.Goal
+	for i := range goals {
+		if strings.EqualFold(goals[i].Name, "our flat") {
+			gl = &goals[i]
+		}
+	}
+	if gl == nil {
+		t.Fatalf("no goal among %d", len(goals))
+	}
+	if gl.Price != 4000000 || gl.Plan == nil || !gl.Plan.IsInstallments() || gl.Plan.Months != 24 || gl.Plan.Loan.Months != 96 || math.Abs(gl.Plan.Monthly-16666.67) > 0.01 {
+		t.Fatalf("goal = %+v, plan %+v", gl, gl.Plan)
+	}
+
+	// Cash: the whole price saved.
+	cash := url.Values{"amount": {"1,200,000"}, "rent": {"5,000"}}
+	_, body = post(url.Values{"q": {cash.Encode()}, "name": {"Cash home"}, "months": {"60"}})
+	if !strings.Contains(body, "20,000") {
+		t.Errorf("cash saved = %s", body)
 	}
 }
