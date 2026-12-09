@@ -138,8 +138,8 @@ func (s *InstallmentSchedule) OwedAfter(m int) float64 {
 
 // LoanYear is a year of a plan's payments, counted from the purchase.
 type LoanYear struct {
-	Year                       int
-	Principal, Interest, Fees  float64
+	Year                      int
+	Principal, Interest, Fees float64
 	// Left is what's owed at the year's end.
 	Left float64
 }

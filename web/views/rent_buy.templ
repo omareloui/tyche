@@ -1,0 +1,462 @@
+package views
+
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"strconv"
+
+	"github.com/omareloui/tyche/internal/jwt"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+	"github.com/omareloui/tyche/web/views/layouts"
+)
+
+// rentBuyParams are the tool's query string fields: the plan's (as in
+// installmentPlanInputs) and its own.
+var rentBuyParams = []string{
+	"amount", "mode", "strategy", "installments", "installment_amount", "term_by", "installments_total", "rate", "rate_period",
+	"down_payment", "down_payment_unit", "admin_fee", "admin_fee_unit", "admin_fee_financed", "monthly_fee",
+	"insurance_rate", "balloon_pct", "grace_months",
+	"delivery", "deposit", "upkeep", "growth", "sell", "rent", "rent_growth", "ret", "years", "infl", "real",
+}
+
+// RentBuyURL is the tool's page with the form's filled fields.
+func RentBuyURL(v url.Values) string {
+	q := url.Values{}
+	for _, k := range rentBuyParams {
+		if s := v.Get(k); s != "" {
+			q.Set(k, s)
+		}
+	}
+	if len(q) == 0 {
+		return "/tools/rent-vs-buy"
+	}
+	return "/tools/rent-vs-buy?" + q.Encode()
+}
+
+// RentBuyChip is a rate to pick in one tap, e.g. gold's.
+type RentBuyChip struct {
+	Label string
+	Value float64
+}
+
+// RentBuyData is the rent vs buy tool: its form (as typed, with the values
+// used when left empty) and what it comes to.
+type RentBuyData struct {
+	Values url.Values
+	Plan   InstallmentPlanFD
+	// Defaults are the fields' values when left empty.
+	Defaults map[string]string
+	// GrowthChips and ReturnChips are rates to pick for the home's growth
+	// and the money's return.
+	GrowthChips, ReturnChips []RentBuyChip
+	Cur                      models.Currency
+	Market                   *MarketInfo
+
+	R *models.RentBuy
+	// BreakEven is the home's growth making both end level, when Has.
+	BreakEven    float64
+	HasBreakEven bool
+	// Real shows the results in today's buying power.
+	Real        bool
+	Hint, Error string
+}
+
+func (d *RentBuyData) val(k string) string { return d.Values.Get(k) }
+
+// fmt formats an amount, whole from 100 on.
+func (d *RentBuyData) fmt(v float64) string {
+	if math.Abs(v) >= 100 {
+		v = math.Round(v)
+	}
+	return d.Cur.Format(v)
+}
+
+func (d *RentBuyData) mode() string {
+	if m := d.Values.Get("mode"); m != "" {
+		return m
+	}
+	return PayCash
+}
+
+// buyer and renter are where each stands at a year, real or not.
+func (d *RentBuyData) buyer(y models.RentBuyYear) float64 {
+	if d.Real {
+		return y.BuyerReal
+	}
+	return y.Buyer
+}
+
+func (d *RentBuyData) renter(y models.RentBuyYear) float64 {
+	if d.Real {
+		return y.RenterReal
+	}
+	return y.Renter
+}
+
+// Buyer and renter colors (validated together on the dark surface).
+const (
+	rentBuyBuyerColor  = vizTeal
+	rentBuyRenterColor = vizRose
+)
+
+// RentBuyTool is the rent vs buy tool.
+templ RentBuyTool(claims *jwt.AccessClaims, balances []models.Balance, d *RentBuyData) {
+	@layouts.Main(claims, "Rent or buy", balances) {
+		@components.Container() {
+			@toolCrumbs("rent-vs-buy", false)
+			@components.MainHeader("Rent or buy")
+			<div class="grid gap-6 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-start">
+				<div class="grid gap-4">
+					@rentBuyForm(d)
+					@MarketCard(d.Market)
+				</div>
+				<div id="rb-result" aria-live="polite">
+					@RentBuyResult(d)
+				</div>
+			</div>
+		}
+	}
+}
+
+templ rentBuyForm(d *RentBuyData) {
+	<form
+		id="rb-form"
+		hx-get="/tools/rent-vs-buy/result"
+		hx-trigger={ "input delay:500ms, change, " + MarketUpdatedEvent + " from:body" }
+		hx-target="#rb-result"
+		hx-swap="innerHTML"
+		hx-sync="this:replace"
+		@submit.prevent
+		x-data={ fmt.Sprintf("moneyInputs({}, %q, %q, %q)", d.Cur.Symbol, d.mode(), d.Plan.strategy()) }
+		@change="onChange($event)"
+		class="grid gap-4"
+	>
+		<fieldset class="grid gap-4 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+			<legend class="sr-only">Buying</legend>
+			<p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
+				<span class="size-2.5 rounded-full" style={ templ.SafeCSS("background:" + rentBuyBuyerColor + ";") }></span>
+				Buying
+			</p>
+			@form.Field("Home's price", "amount", "rb", icons.Home("15"), "") {
+				@form.Control("text", "amount", d.Defaults["amount"], "rb", form.FDInput{Value: d.val("amount")}, templ.Attributes{
+					"inputmode": "decimal", "autocomplete": "off", "data-money": true, "x-mask:dynamic": moneyMask,
+				})
+			}
+			@form.SegmentedRadio("Paying", "mode", "rb", []form.RadioOption{
+				{Value: PayCash, Label: "Cash"},
+				{Value: PayInstallments, Label: "Installments"},
+			}, form.FDInput{Value: d.mode()}, nil)
+			<div x-show={ fmt.Sprintf("mode === '%s'", PayInstallments) } x-cloak>
+				@installmentPlanInputs(&d.Plan, "rb", false, false)
+			</div>
+			<div class="grid grid-cols-2 gap-3">
+				@rbNum("Handed over in", "delivery", d, icons.Calendar("15"), "999", "Months; you keep renting till then")
+				@rbPct("Maintenance deposit", "deposit", d, "% of the price on handover, often 8–10% in new compounds")
+				@rbPct("Its value rises", "growth", d, "% a year")
+				@rbPct("Upkeep", "upkeep", d, "% of its value a year")
+				@rbPct("Selling costs", "sell", d, "% of its value, e.g. a broker and the sale tax")
+			</div>
+			@rbChips("Its value rises:", "growth", d.GrowthChips)
+		</fieldset>
+		<fieldset class="grid gap-4 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+			<legend class="sr-only">Renting</legend>
+			<p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
+				<span class="size-2.5 rounded-full" style={ templ.SafeCSS("background:" + rentBuyRenterColor + ";") }></span>
+				Renting instead
+			</p>
+			<div class="grid grid-cols-2 gap-3">
+				@form.Field("Rent a month", "rent", "rb", icons.Key("15"), "") {
+					@form.Control("text", "rent", d.Defaults["rent"], "rb", form.FDInput{Value: d.val("rent")}, templ.Attributes{
+						"inputmode": "decimal", "autocomplete": "off", "data-money": true, "x-mask:dynamic": moneyMask,
+					})
+					<p class="mt-1 text-xs text-zinc-500">A home like it</p>
+				}
+				@rbPct("Rent rises", "rent_growth", d, "% a year")
+			</div>
+			@rbPct("The money not put in the home earns", "ret", d, "% a year: what buying takes is invested instead, and every month's difference")
+			@rbChips("The money earns:", "ret", d.ReturnChips)
+		</fieldset>
+		<div class="grid gap-4 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+			<div class="grid grid-cols-2 gap-3">
+				@rbNum("Years", "years", d, icons.Calendar("15"), "99", "Then the home is sold")
+				@rbPct("Inflation", "infl", d, "% a year to expect")
+			</div>
+			@form.Toggle("In today's buying power", "real", "rb", icons.TrendingUp("15"), form.FDInput{Value: d.val("real")}, nil)
+		</div>
+	</form>
+}
+
+// rbPct is a percentage, its default as placeholder.
+templ rbPct(label, name string, d *RentBuyData, hint string) {
+	@form.Field(label, name, "rb", icons.Hash("15"), "") {
+		@form.Control("text", name, d.Defaults[name], "rb", form.FDInput{Value: d.val(name)}, templ.Attributes{
+			"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": "$input.replace(/[^0-9.-]/g, '')",
+		})
+		if hint != "" {
+			<p class="mt-1 text-xs text-zinc-500">{ hint }</p>
+		}
+	}
+}
+
+// rbNum is a whole number, its default as placeholder.
+templ rbNum(label, name string, d *RentBuyData, icon templ.Component, mask, hint string) {
+	@form.Field(label, name, "rb", icon, "") {
+		@form.Control("text", name, d.Defaults[name], "rb", form.FDInput{Value: d.val(name)}, templ.Attributes{
+			"inputmode": "numeric", "autocomplete": "off", "x-mask": mask,
+		})
+		if hint != "" {
+			<p class="mt-1 text-xs text-zinc-500">{ hint }</p>
+		}
+	}
+}
+
+// rbChips fill a rate field in one tap.
+templ rbChips(label, name string, chips []RentBuyChip) {
+	if len(chips) > 0 {
+		<div class="flex flex-wrap items-center gap-1.5 -mt-2">
+			<span class="text-xs text-zinc-500">{ label }</span>
+			for _, c := range chips {
+				<button
+					type="button"
+					class="px-2.5 py-1 rounded-lg text-xs bg-zinc-800/60 ring-1 ring-zinc-700/60 text-zinc-300 hover:bg-zinc-700/60 cursor-pointer"
+					@click={ fmt.Sprintf("const i = $root.querySelector('[name=%s]'); i.value = %q; i.dispatchEvent(new Event('input', {bubbles: true}))", name, howNum(c.Value)) }
+				>{ c.Label } · { howPct(c.Value) }</button>
+			}
+		</div>
+	}
+}
+
+// RentBuyResult is what the form comes to.
+templ RentBuyResult(d *RentBuyData) {
+	switch {
+		case d.Error != "":
+			<p class="flex gap-2 p-4 rounded-2xl bg-red-500/10 ring-1 ring-red-500/30 text-sm text-red-200">
+				@icons.Warning("16", &templ.Attributes{"class": "shrink-0 mt-0.5"})
+				{ d.Error }
+			</p>
+		case d.R == nil:
+			<div class="grid place-items-center gap-3 p-10 rounded-3xl ring-1 ring-dashed ring-zinc-800 text-center text-zinc-500">
+				@icons.Home("32")
+				<p class="max-w-xs text-sm">{ d.Hint }</p>
+			</div>
+		default:
+			<div class="grid gap-4">
+				@rentBuyVerdict(d)
+				@rentBuyChart(d)
+				@rentBuyEnd(d)
+				@rentBuyNotes(d)
+			</div>
+	}
+}
+
+templ rentBuyVerdict(d *RentBuyData) {
+	{{ e := d.R.End() }}
+	{{ b, r := d.buyer(e), d.renter(e) }}
+	{{ years := d.R.In.Years }}
+	@components.GlassCard("grid gap-5 p-5 sm:p-6", "bg-teal-400/10", "bg-rose-400/10") {
+		<div class="grid gap-1">
+			<p class="text-sm text-zinc-400">
+				{ fmt.Sprintf("After %d %s, the home sold", years, plural(years, "year", "years")) }
+				if d.Real {
+					{ ", in today's buying power" }
+				}
+			</p>
+			<p class="text-2xl sm:text-3xl font-bold text-zinc-50">
+				if math.Abs(b-r) < 0.005*math.Max(math.Abs(r), 1) {
+					Both end about level
+				} else if b > r {
+					<span aria-hidden="true" class="inline-block size-3 mr-1 rounded-full align-middle" style={ templ.SafeCSS("background:" + rentBuyBuyerColor + ";") }></span>
+					Buying ends { d.fmt(b - r) } ahead
+				} else {
+					<span aria-hidden="true" class="inline-block size-3 mr-1 rounded-full align-middle" style={ templ.SafeCSS("background:" + rentBuyRenterColor + ";") }></span>
+					Renting ends { d.fmt(r - b) } ahead
+				}
+			</p>
+		</div>
+		<dl class="grid grid-cols-2 gap-2">
+			@affordStat("Buying leaves you", d.fmt(b), "")
+			@affordStat("Renting leaves you", d.fmt(r), "")
+		</dl>
+		if d.HasBreakEven {
+			<p class="flex gap-2 text-sm text-zinc-300">
+				@icons.Scale("15", &templ.Attributes{"class": "shrink-0 mt-0.5 text-zinc-500"})
+				<span>{ rentBuyBreakEvenText(d) }</span>
+			</p>
+		}
+		if d.R.HasCrossover {
+			<p class="flex gap-2 text-sm text-zinc-300">
+				@icons.Clock("15", &templ.Attributes{"class": "shrink-0 mt-0.5 text-zinc-500"})
+				<span>{ fmt.Sprintf("Buying gets ahead after about %s years: sold earlier, renting would have been better.", strconv.FormatFloat(math.Round(d.R.Crossover*10)/10, 'f', -1, 64)) }</span>
+			</p>
+		}
+		@rentBuyHowButton()
+	}
+}
+
+// rentBuyBreakEvenText is the home's growth buying needs to win, against
+// inflation: the hedge argument in numbers.
+func rentBuyBreakEvenText(d *RentBuyData) string {
+	text := fmt.Sprintf("Buying wins if the home's value rises over %s a year (you put %s", howPct(d.BreakEven), howPct(d.R.In.GrowthPct))
+	if d.R.In.Inflation != 0 {
+		text += fmt.Sprintf(", prices are expected to rise %s", howPct(d.R.In.Inflation))
+	}
+	text += ")."
+	if real := models.RealRate(d.BreakEven, d.R.In.Inflation); d.R.In.Inflation != 0 {
+		if real > 0 {
+			text += fmt.Sprintf(" That's %s a year over inflation: holding its value isn't enough, it has to beat prices.", howPct(real))
+		} else {
+			text += " Below inflation: a home just keeping up with prices is enough to win."
+		}
+	}
+	return text
+}
+
+func rentBuyRange(d *RentBuyData) (lo, hi float64) {
+	lo, hi = math.Inf(1), math.Inf(-1)
+	for _, y := range d.R.Years {
+		for _, v := range []float64{d.buyer(y), d.renter(y)} {
+			lo, hi = math.Min(lo, v), math.Max(hi, v)
+		}
+	}
+	return math.Min(lo, 0), hi
+}
+
+func rentBuyPoints(d *RentBuyData, buyer bool, lo, hi float64) string {
+	var b []byte
+	n := len(d.R.Years)
+	for i, y := range d.R.Years {
+		v := d.renter(y)
+		if buyer {
+			v = d.buyer(y)
+		}
+		b = fmt.Appendf(b, "%.2f,%.2f ", itemChartX(i, n), itemChartY(v, lo, hi))
+	}
+	return string(b)
+}
+
+// rentBuyChart is where both stand each year, if the home were sold then.
+templ rentBuyChart(d *RentBuyData) {
+	{{ lo, hi := rentBuyRange(d) }}
+	{{ ys := d.R.Years }}
+	{{ n := len(ys) }}
+	@adminChartCard("What each leaves you, sold that year") {
+		<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+			@loanLegend(rentBuyBuyerColor, "Buying")
+			@loanLegend(rentBuyRenterColor, "Renting")
+		</div>
+		<div class="text-xs text-zinc-500 tabular-nums">{ d.fmt(hi) }</div>
+		<div class="relative h-48">
+			<svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 size-full overflow-visible" aria-hidden="true">
+				if lo < 0 {
+					{{ zy := itemChartY(0, lo, hi) }}
+					<line x1="0" x2="100" y1={ fmt.Sprintf("%.2f", zy) } y2={ fmt.Sprintf("%.2f", zy) } stroke-width="1" vector-effect="non-scaling-stroke" class="stroke-zinc-700"></line>
+				}
+				<polyline points={ rentBuyPoints(d, false, lo, hi) } fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" style={ templ.SafeCSS("stroke:" + rentBuyRenterColor + ";") }></polyline>
+				<polyline points={ rentBuyPoints(d, true, lo, hi) } fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" style={ templ.SafeCSS("stroke:" + rentBuyBuyerColor + ";") }></polyline>
+				if d.R.HasCrossover {
+					{{ x := d.R.Crossover / float64(n-1) * 100 }}
+					<line x1={ fmt.Sprintf("%.2f", x) } x2={ fmt.Sprintf("%.2f", x) } y1="0" y2="100" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" class="stroke-zinc-500"></line>
+				}
+			</svg>
+			for _, s := range []struct{ v float64; c string }{{d.buyer(ys[n-1]), rentBuyBuyerColor}, {d.renter(ys[n-1]), rentBuyRenterColor}} {
+				<span
+					aria-hidden="true"
+					class="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-zinc-900"
+					style={ templ.SafeCSS(fmt.Sprintf("left:%.2f%%;top:%.2f%%;background:%s;", itemChartX(n-1, n), itemChartY(s.v, lo, hi), s.c)) }
+				></span>
+			}
+			<div x-data="chartScrub" x-bind="scrub" class="absolute inset-0 flex touch-pan-y">
+				for i, y := range ys {
+					<div class="group relative flex-1 h-full">
+						<div class="absolute inset-y-0 left-1/2 border-l border-zinc-500/60 hidden group-hover:block group-[.is-active]:block"></div>
+						<div class={ "absolute bottom-full mb-1 hidden group-hover:block group-[.is-active]:block z-10 pointer-events-none", tooltipSide(i, n) }>
+							<div class="glass-tooltip whitespace-nowrap">
+								<p class="text-zinc-400">
+									if y.Year == 0 {
+										The day it's bought
+									} else {
+										{ fmt.Sprintf("Year %d", y.Year) }
+									}
+								</p>
+								<p class="tabular-nums">Buying: { d.fmt(d.buyer(y)) }</p>
+								<p class="tabular-nums">Renting: { d.fmt(d.renter(y)) }</p>
+							</div>
+						</div>
+					</div>
+				}
+			</div>
+		</div>
+		<div class="flex justify-between gap-3 text-xs text-zinc-500 tabular-nums">
+			<span>Bought</span>
+			<span>{ fmt.Sprintf("Year %d", n-1) }</span>
+		</div>
+		<p class="text-xs text-zinc-500">Buying: the home's value less selling costs and what's still owed, plus what was invested. Renting: what was invested.</p>
+	}
+}
+
+func rentBuyEndRows(d *RentBuyData) [][3]string {
+	r, e := d.R, d.R.End()
+	sell := e.Value * r.In.SellPct / 100
+	rows := [][3]string{
+		{"On the day (the renter invests it)", d.fmt(r.Start), d.fmt(r.Start)},
+	}
+	if r.Installments > 0 {
+		rows = append(rows, [3]string{"Installments paid", d.fmt(r.Installments), "–"})
+	}
+	rows = append(rows, [3]string{"Rent paid", d.fmt(r.BuyerRent), d.fmt(r.Rent)})
+	if r.Deposit > 0 {
+		rows = append(rows, [3]string{"Maintenance deposit", d.fmt(r.Deposit), "–"})
+	}
+	rows = append(rows,
+		[3]string{"Upkeep", d.fmt(r.Upkeep), "–"},
+		[3]string{"The home's value", d.fmt(e.Value), "–"},
+		[3]string{"Less selling costs", "−" + d.fmt(sell), "–"},
+	)
+	if e.Owed > 0.5 {
+		rows = append(rows, [3]string{"Less still owed", "−" + d.fmt(e.Owed), "–"})
+	}
+	return append(rows,
+		[3]string{"Investments", d.fmt(e.BuyerInvested), d.fmt(e.Renter)},
+		[3]string{"Leaves you", d.fmt(e.Buyer), d.fmt(e.Renter)},
+	)
+}
+
+// rentBuyEnd is what each paid and ends with, in plain amounts.
+templ rentBuyEnd(d *RentBuyData) {
+	{{ rows := rentBuyEndRows(d) }}
+	@adminChartCard("What each pays and ends with") {
+		<table class="w-full text-xs sm:text-sm tabular-nums">
+			<thead class="text-xs text-zinc-500">
+				<tr>
+					<th class="py-1 text-left font-normal"></th>
+					<th class="py-1 text-right font-normal">Buying</th>
+					<th class="py-1 text-right font-normal">Renting</th>
+				</tr>
+			</thead>
+			<tbody>
+				for i, row := range rows {
+					{{ last := i == len(rows)-1 }}
+					<tr class={ "border-t", templ.KV("border-zinc-800/60", !last), templ.KV("border-zinc-600 font-semibold text-zinc-50", last) }>
+						<td class={ "py-1.5 pr-2", templ.KV("text-zinc-400", !last) }>{ row[0] }</td>
+						<td class={ "py-1.5 pl-2 text-right whitespace-nowrap", templ.KV("text-zinc-200", !last) }>{ row[1] }</td>
+						<td class={ "py-1.5 pl-2 text-right whitespace-nowrap", templ.KV("text-zinc-200", !last) }>{ row[2] }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		<p class="text-xs text-zinc-500">In plain amounts, not today's buying power. Whoever pays less in a month invests the difference, so both spend the same.</p>
+	}
+}
+
+templ rentBuyNotes(d *RentBuyData) {
+	<div class="grid gap-2 p-4 rounded-2xl bg-zinc-800/30 ring-1 ring-zinc-800 text-sm text-zinc-400">
+		<p class="flex gap-2">
+			@icons.Info("15", &templ.Attributes{"class": "shrink-0 mt-0.5 text-zinc-500"})
+			<span>What the numbers leave out: a home is hard to sell fast and puts most of your money in one place; renting can mean moving when a lease ends; owning brings surprises (repairs, a compound's fees rising). The renter only comes out as shown if they really invest the difference every month.</span>
+		</p>
+	</div>
+}

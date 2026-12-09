@@ -1,0 +1,227 @@
+package views
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// rentBuyHowButton opens how the result is worked out, with the form's
+// numbers.
+templ rentBuyHowButton() {
+	<button
+		type="button"
+		hx-get="/tools/rent-vs-buy/how"
+		hx-include="#rb-form"
+		hx-target={ "#" + components.DrawerSlot }
+		hx-swap="innerHTML"
+		class="inline-flex items-center gap-1.5 justify-self-start text-sm text-sky-300 hover:underline cursor-pointer"
+	>
+		@icons.Calculator("15")
+		How it's calculated
+	</button>
+}
+
+// RentBuyHow is how the rent vs buy result is worked out, with its numbers.
+templ RentBuyHow(d *RentBuyData) {
+	@components.Drawer(components.DrawerProps{Label: "How it's calculated"}) {
+		<div class="drawer-panel flex flex-col flex-1 min-h-0">
+			<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
+				<div class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-teal-400/15 text-teal-300">
+					@icons.Calculator("22")
+				</div>
+				<div class="flex-1 min-w-0">
+					<h2 class="text-lg font-bold leading-snug">How it's calculated</h2>
+					<p class="text-sm text-zinc-400">With the numbers in the form now</p>
+				</div>
+				@components.DrawerClose()
+			</header>
+			<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-6 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain text-sm">
+				if d.R == nil {
+					<p class="text-zinc-400">
+						if d.Error != "" {
+							{ d.Error }
+						} else {
+							{ d.Hint }
+						}
+					</p>
+				} else {
+					@rentBuyHowIdea(d)
+					@rentBuyHowBuying(d)
+					@rentBuyHowRenting(d)
+					@rentBuyHowYears(d)
+					@rentBuyHowBreakEven(d)
+					@rentBuyHowDefaults(d)
+				}
+			</div>
+		</div>
+	}
+}
+
+templ rentBuyHowIdea(d *RentBuyData) {
+	@carHowSection("The idea") {
+		<p class="text-zinc-300">
+			Both start with the same money and spend the same every month; only what they do with it differs.
+		</p>
+		<ul class="grid gap-1.5 text-zinc-400 list-disc pl-5">
+			<li>{ fmt.Sprintf("On the day, buying takes %s. The renter puts that same %s in an investment instead.", d.fmt(d.R.Start), d.fmt(d.R.Start)) }</li>
+			<li>Every month, whoever pays out less (installments, upkeep and rent until handover for the buyer; rent for the renter) invests the difference.</li>
+			<li>{ fmt.Sprintf("Investments earn %s a year, added monthly.", howPct(d.R.In.ReturnPct)) }</li>
+			<li>Each year's end, the buyer is worth the home's value less selling costs and what's still owed, plus their investments; the renter their investments.</li>
+		</ul>
+	}
+}
+
+templ rentBuyHowBuying(d *RentBuyData) {
+	{{ in, r, e := d.R.In, d.R, d.R.End() }}
+	@carHowSection("Buying") {
+		<ul class="grid gap-1.5 text-zinc-300">
+			if in.Plan != nil {
+				<li>{ fmt.Sprintf("Paid on the day: the down payment and fees, %s. Then %s in installments over the %d years.", d.fmt(rentBuyDayPaid(d)), d.fmt(r.Installments), in.Years) }</li>
+			} else {
+				<li>{ fmt.Sprintf("Paid in cash on the day: %s.", d.fmt(in.Price)) }</li>
+			}
+			if in.DeliveryMonths > 0 {
+				<li>{ fmt.Sprintf("Handed over after %d months: rent keeps being paid till then, %s in all.", in.DeliveryMonths, d.fmt(r.BuyerRent)) }</li>
+			}
+			if r.Deposit > 0 {
+				<li>{ fmt.Sprintf("A maintenance deposit of %s of the price on handover: %s, not got back.", howPct(in.DepositPct), d.fmt(r.Deposit)) }</li>
+			}
+			<li>{ fmt.Sprintf("Upkeep: %s of the home's value a year once lived in, %s in all.", howPct(in.UpkeepPct), d.fmt(r.Upkeep)) }</li>
+		</ul>
+		<p class="px-3 py-2 rounded-xl bg-zinc-800/50 ring-1 ring-zinc-800 text-center text-zinc-200">
+			value = price × (1 + rises a year)<sup>years</sup>
+		</p>
+		<p class="text-zinc-300 tabular-nums">
+			{ fmt.Sprintf("%s × (1 + %s)", d.fmt(in.Price), howPct(in.GrowthPct)) }<sup>{ fmt.Sprint(in.Years) }</sup>
+			{ fmt.Sprintf(" = %s. Selling costs %s of it: %s.", d.fmt(e.Value), howPct(in.SellPct), d.fmt(e.Value*in.SellPct/100)) }
+		</p>
+		if e.Owed > 0.5 {
+			<p class="text-zinc-400">{ fmt.Sprintf("Still owed when sold: %s, settled from the sale (the interest not run yet waived).", d.fmt(e.Owed)) }</p>
+		}
+	}
+}
+
+templ rentBuyHowRenting(d *RentBuyData) {
+	{{ in, r := d.R.In, d.R }}
+	@carHowSection("Renting") {
+		<p class="text-zinc-300">
+			{ fmt.Sprintf("Rent starts at %s a month and rises %s every year: %s in the last year, %s paid in all.",
+				d.fmt(in.Rent), howPct(in.RentGrowthPct), d.fmt(in.Rent*math.Pow(1+in.RentGrowthPct/100, float64(in.Years-1))), d.fmt(r.Rent)) }
+		</p>
+		<p class="text-zinc-400">{ fmt.Sprintf("What the renter invested is worth %s at the end.", d.fmt(r.End().Renter)) }</p>
+	}
+}
+
+func rentBuyHowRows(d *RentBuyData) [][3]string {
+	var rows [][3]string
+	for _, y := range d.R.Years {
+		label := fmt.Sprintf("Year %d", y.Year)
+		if y.Year == 0 {
+			label = "The day"
+		}
+		rows = append(rows, [3]string{label, d.fmt(d.buyer(y)), d.fmt(d.renter(y))})
+	}
+	return rows
+}
+
+templ rentBuyHowYears(d *RentBuyData) {
+	@carHowSection("Year by year") {
+		<p class="text-zinc-400">{ rentBuyHowYearsText(d) }</p>
+		<table class="w-full tabular-nums">
+			<thead class="text-xs text-zinc-500">
+				<tr>
+					<th class="py-1 text-left font-normal"></th>
+					<th class="py-1 text-right font-normal">Buying</th>
+					<th class="py-1 text-right font-normal">Renting</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, row := range rentBuyHowRows(d) {
+					<tr class="border-t border-zinc-800/60">
+						<td class="py-1.5 text-zinc-400">{ row[0] }</td>
+						<td class="py-1.5 pl-2 text-right text-zinc-200 whitespace-nowrap">{ row[1] }</td>
+						<td class="py-1.5 pl-2 text-right text-zinc-200 whitespace-nowrap">{ row[2] }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+templ rentBuyHowBreakEven(d *RentBuyData) {
+	if d.HasBreakEven {
+		@carHowSection("The growth buying needs") {
+			<p class="text-zinc-300">
+				{ fmt.Sprintf("Everything else as it is, the home's value rising %s a year makes both end level: faster, buying wins; slower, renting does.", howPct(d.BreakEven)) }
+				It's found by trying growth rates until the two meet.
+			</p>
+			if d.R.In.Inflation != 0 {
+				<p class="text-zinc-400">{ rentBuyHowHedgeText(d) }</p>
+			}
+			if s := rentBuyFreeLoanText(d); s != "" {
+				<p class="text-zinc-400">{ s }</p>
+			}
+		}
+	}
+}
+
+func rentBuyReal(d *RentBuyData) float64 {
+	return ((1+d.BreakEven/100)/(1+d.R.In.Inflation/100) - 1) * 100
+}
+
+templ rentBuyHowDefaults(d *RentBuyData) {
+	@carHowSection("Where the numbers come from") {
+		<ul class="grid gap-1.5 text-zinc-400 list-disc pl-5">
+			<li>Every field you leave empty uses the grey number in it.</li>
+			<li>The home's value rises by expected inflation unless you say otherwise: last year's jump (a chip under it) is no promise for the next ten.</li>
+			if d.Market != nil && d.Market.M != nil && d.Market.M.RentYield > 0 {
+				<li>{ fmt.Sprintf("The rent: %s of the price a year, a typical rent yield for %s.", howPct(d.Market.M.RentYield), d.Market.Country.Name) }</li>
+			}
+			<li>The money earns a 1 year bank deposit's rate by default; gold's chip is how much its price in your currency rose a year over the last 10 years, no forecast.</li>
+			if d.Market != nil && d.Market.HasInflation {
+				<li>{ carHowInflationText(d.Market) }</li>
+			}
+		</ul>
+	}
+}
+
+// rentBuyDayPaid is what buying takes on the day, a deposit due then aside.
+func rentBuyDayPaid(d *RentBuyData) float64 {
+	if d.R.In.DeliveryMonths == 0 {
+		return d.R.Start - d.R.Deposit
+	}
+	return d.R.Start
+}
+
+func rentBuyHowYearsText(d *RentBuyData) string {
+	if d.Real {
+		return fmt.Sprintf("What each leaves you if the home were sold that year, in today's buying power: divided by (1 + %s) for each year.", howPct(d.R.In.Inflation))
+	}
+	return "What each leaves you if the home were sold that year."
+}
+
+// rentBuyHowHedgeText weighs the growth buying needs against inflation.
+func rentBuyHowHedgeText(d *RentBuyData) string {
+	real := rentBuyReal(d)
+	if real > 0 {
+		return fmt.Sprintf("Against %s inflation, that's %s a year in real terms: as an inflation hedge, the home has to beat prices, not just keep up.", howPct(d.R.In.Inflation), howPct(real))
+	}
+	return fmt.Sprintf("That's below the %s inflation expected (%s a year in real terms): here, a home that only keeps up with prices is enough.", howPct(d.R.In.Inflation), howPct(real))
+}
+
+// rentBuyFreeLoanText tells an interest-free plan is much of buying's edge
+// while prices rise.
+func rentBuyFreeLoanText(d *RentBuyData) string {
+	p := d.R.In.Plan
+	if p == nil || d.R.In.Inflation <= 0 {
+		return ""
+	}
+	if s, err := p.Schedule(d.R.In.Price); err != nil || s.APR > 0.005 || s.Financed <= 0 {
+		return ""
+	} else {
+		return fmt.Sprintf("The plan charges no interest on %s while prices rise %s a year: the installments lose buying power as they're paid, and that free loan is much of buying's edge.", d.fmt(s.Financed), howPct(d.R.In.Inflation))
+	}
+}
