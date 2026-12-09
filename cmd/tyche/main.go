@@ -21,6 +21,7 @@ import (
 	"github.com/omareloui/tyche/internal/config"
 	"github.com/omareloui/tyche/internal/costofliving"
 	"github.com/omareloui/tyche/internal/fxrate"
+	"github.com/omareloui/tyche/internal/parceltrack"
 	"github.com/omareloui/tyche/internal/handler"
 	"github.com/omareloui/tyche/internal/logger"
 	"github.com/omareloui/tyche/internal/merchantguess"
@@ -99,6 +100,10 @@ func main() {
 	go badges.RunReposts(ctx)
 	h := handler.New(repo, valid, sani, fxJob, smsTemplates, badges)
 	h.SetCostOfLiving(startCostOfLiving(ctx, l, costofliving.NewJob(sharedDB, sharedQ, config.GetColFetchInterval())))
+	// Parcels are checked in the background, politely (parceltrack.Tracker).
+	parcels := parceltrack.NewService(sharedQ, parceltrack.NewTracker(parceltrack.NewA1Post()))
+	go parcels.Run(ctx)
+	h.SetParcels(parcels)
 	// A nil *Client in the interface would read as on.
 	if ocrCfg := config.GetReceiptOCR(); ocrCfg.APIKey != "" {
 		h.SetReceiptOCR(receiptocr.New(ocrCfg.APIKey, ocrCfg.Model, ocrCfg.ThinkingLevel), ocrCfg)

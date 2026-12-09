@@ -508,6 +508,12 @@ func (r *Repository) GetTransaction(ctx context.Context, id string) (*models.Tra
 	if err := loadTxWishes(ctx, q, one); err != nil {
 		return nil, err
 	}
+	if err := loadTxShipments(ctx, q, one); err != nil {
+		return nil, err
+	}
+	if err := r.attachParcels(ctx, one[0].Shipments); err != nil {
+		return nil, err
+	}
 	if err := loadTxTags(ctx, q, one); err != nil {
 		return nil, err
 	}

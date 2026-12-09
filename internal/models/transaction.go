@@ -87,6 +87,8 @@ type Transaction struct {
 	Receipt *Receipt
 	// Wishes are the wishlist items bought in it.
 	Wishes []WishlistItem
+	// Shipments are the parcels bought in it, read with the transaction alone.
+	Shipments []Shipment
 	// Tags are its tags, by name. Writing a transaction with nil Tags
 	// leaves its tags alone (e.g. a bulk edit), an empty list removes them.
 	Tags []Tag

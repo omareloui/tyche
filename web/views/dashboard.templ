@@ -61,6 +61,8 @@ templ Dashboard(d DashboardData) {
 				@dashHero(d, def)
 				@dashLazy("/dashboard/safe-to-spend", "h-32", "load")
 				@dashFxRates(d.Currencies, def, d.RatesAt)
+				// Hidden while loading: it shows nothing when no parcel is on its way.
+				@dashLazy("/dashboard/shipments", "hidden", "load")
 				@dashAlerts(d.NeedsReview, d.SMSAttention, d.Cards)
 				<div class="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
 					@dashFlowChart(d.Flow, def)

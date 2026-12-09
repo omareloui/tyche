@@ -1,0 +1,729 @@
+package views
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/omareloui/tyche/internal/jwt"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/internal/parceltrack"
+	"github.com/omareloui/tyche/internal/tzctx"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+	"github.com/omareloui/tyche/web/views/layouts"
+)
+
+// ShipmentDetailsParam is the shipments page's query param holding the
+// shipment whose details are open.
+const ShipmentDetailsParam = "sh"
+
+// ShipmentsChangedEvent re-renders the shipments list (HX-Trigger).
+const ShipmentsChangedEvent = "shipments-changed"
+
+// ShipmentTxListID is the transaction picker's list, re-fetched by its
+// search.
+const ShipmentTxListID = "shipment-tx-list"
+
+func shipmentDetailsURL(id string) string { return fmt.Sprintf("/shipments/%s/details", id) }
+
+func shipmentDetailsURLIf(id string) string {
+	if id == "" {
+		return ""
+	}
+	return shipmentDetailsURL(id)
+}
+
+func shipmentTxURL(id string) string { return fmt.Sprintf("/shipments/%s/transaction", id) }
+
+// ShipmentRowID is the id of the shipment's card in the list.
+func ShipmentRowID(id string) string { return "shipment-" + id }
+
+// ShipmentFD is a shipment's form.
+type ShipmentFD struct {
+	Number, Carrier, Label, TransactionID form.FDInput
+	// Error is what went wrong apart from a field.
+	Error string
+}
+
+// ShipmentsData is the shipments page's list.
+type ShipmentsData struct {
+	// Active are on their way, Done delivered or returned (not archived).
+	Active, Done, Archived []models.Shipment
+}
+
+func carrierOptions(cs []parceltrack.Carrier) []form.ComboOption {
+	opts := make([]form.ComboOption, len(cs))
+	for i, c := range cs {
+		opts[i] = form.ComboOption{Value: c.Key, Label: c.Name, Leading: carrierLogo(c, "size-4")}
+	}
+	return opts
+}
+
+// carrierLogo is the carrier's logo, its initial when it has none.
+templ carrierLogo(c parceltrack.Carrier, class string) {
+	@components.CounterpartyIcon(c.Name, c.Icon, c.Color, class)
+}
+
+// shipmentLook is a status' colors: its tile's and its chip's.
+func shipmentLook(st parceltrack.Status) (tile, chip string) {
+	switch st {
+	case parceltrack.StatusInfoReceived:
+		return "bg-sky-400/12 text-sky-300", "bg-sky-400/10 text-sky-300"
+	case parceltrack.StatusInTransit:
+		return "bg-indigo-400/12 text-indigo-300", "bg-indigo-400/10 text-indigo-300"
+	case parceltrack.StatusOutForDelivery:
+		return "bg-amber-400/12 text-amber-300", "bg-amber-400/10 text-amber-300"
+	case parceltrack.StatusPickup:
+		return "bg-violet-400/12 text-violet-300", "bg-violet-400/10 text-violet-300"
+	case parceltrack.StatusDelivered:
+		return "bg-emerald-400/12 text-emerald-300", "bg-emerald-400/10 text-emerald-300"
+	case parceltrack.StatusDeliveryFailure, parceltrack.StatusException:
+		return "bg-red-400/12 text-red-300", "bg-red-400/10 text-red-300"
+	default:
+		return "bg-zinc-700/40 text-zinc-400", "bg-zinc-700/40 text-zinc-400"
+	}
+}
+
+templ shipmentChip(st parceltrack.Status) {
+	{{ _, chip := shipmentLook(st) }}
+	<span class={ "chip shrink-0", chip }>{ st.Label() }</span>
+}
+
+// shipmentTile is the shipment's avatar: its merchant's logo, else a parcel
+// in its status' colors.
+templ shipmentTile(s *models.Shipment, class string) {
+	if s.Merchant != nil && s.Merchant.Icon != "" {
+		@components.CounterpartyIcon(s.Merchant.Name, s.Merchant.Icon, s.Merchant.Color, class)
+	} else {
+		{{ tile, _ := shipmentLook(s.Status()) }}
+		<div class={ "grid place-items-center shrink-0 rounded-xl", class, tile }>
+			if s.Status() == parceltrack.StatusDelivered {
+				@icons.Package("18")
+			} else {
+				@icons.Truck("18")
+			}
+		</div>
+	}
+}
+
+// shipmentWhen is when the time happened, in the user's zone.
+func shipmentWhen(ctx context.Context, t time.Time) string {
+	in := tzctx.In(ctx, t)
+	if in.Year() != time.Now().Year() {
+		return in.Format("Jan 2, 2006 15:04")
+	}
+	return in.Format("Mon, Jan 2 · 15:04")
+}
+
+// shipmentChecked tells when the parcel was last checked, and how it went.
+func shipmentChecked(s *models.Shipment) string {
+	p := s.Parcel
+	switch {
+	case p == nil || p.CheckedAt == nil:
+		return "Not checked yet"
+	case p.GaveUp(time.Now()):
+		return "No longer checked: the carrier never knew this number"
+	case p.Status.Final():
+		return "Checked " + timeAgo(*p.CheckedAt)
+	default:
+		return "Checked " + timeAgo(*p.CheckedAt) + ", again every few hours"
+	}
+}
+
+templ Shipments(claims *jwt.AccessClaims, balances []models.Balance, fd *ShipmentFD, carriers []parceltrack.Carrier, d *ShipmentsData, openID string) {
+	@layouts.WithCreateForm(claims, "Shipments", "Track a package", balances, CreateShipmentForm(fd, carriers)) {
+		<div { components.ListPageAttrs(shipmentsListPage)... }>
+			@ShipmentsList(d)
+			@components.SelectionBar(components.SelectionBarProps{Store: components.ListSelStore, Picks: []components.SelPick{
+				listSelAction("Archive", "a", "/shipments/bulk-edit", "{archived: '1'}", icons.Archive("14")),
+				listSelAction("Unarchive", "", "/shipments/bulk-edit", "{archived: '0'}", icons.Archive("14")),
+			}})
+			@components.UndoToast(components.ListDeletesStore, components.ListSelStore)
+			@components.ShortcutsDialog(components.ListShortcutsID, components.ListShortcuts("shipment", true, false, true, false,
+				[]components.Shortcut{{Keys: []string{"a"}, Desc: "Archive, unarchive"}},
+				[]components.Shortcut{{Keys: []string{"a"}, Desc: "Archive, unarchive them"}},
+			))
+		</div>
+		@components.DrawerOnLoad(shipmentDetailsURLIf(openID))
+	}
+}
+
+// shipmentsListPage is the shipments page's keys and selection (list-nav.js).
+var shipmentsListPage = components.ListPage{
+	Root:      "#shipments",
+	Noun:      [2]string{"shipment", "shipments"},
+	DeleteURL: "/shipments/delete",
+	Sections:  true,
+	Toggles:   []components.ListKeyToggle{{Key: "a", URL: "/shipments/bulk-edit", Name: "archived", Attr: "data-archived"}},
+}
+
+// ShipmentsList is every shipment's card, re-rendered on
+// ShipmentsChangedEvent.
+templ ShipmentsList(d *ShipmentsData) {
+	<div
+		id="shipments"
+		hx-get="/shipments/list"
+		hx-trigger={ ShipmentsChangedEvent + " from:body" }
+		hx-swap="outerHTML"
+		class="grid gap-8"
+	>
+		if len(d.Active) == 0 && len(d.Done) == 0 && len(d.Archived) == 0 {
+			<div class="grid place-items-center gap-3 py-16 text-center text-zinc-400">
+				@icons.Package("32", &templ.Attributes{"class": "text-zinc-600"})
+				<p>No packages tracked yet. Add a tracking number to follow it here and on the dashboard.</p>
+			</div>
+		}
+		if len(d.Active) > 0 {
+			<section { components.ListSectionAttrs()... } class="grid gap-3">
+				<h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500">On the way · { fmt.Sprint(len(d.Active)) }</h2>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					for i := range d.Active {
+						@shipmentCard(&d.Active[i])
+					}
+				</div>
+			</section>
+		}
+		if len(d.Done) > 0 {
+			<section { components.ListSectionAttrs()... } class="grid gap-3">
+				<h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500">Arrived · { fmt.Sprint(len(d.Done)) }</h2>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					for i := range d.Done {
+						@shipmentCard(&d.Done[i])
+					}
+				</div>
+			</section>
+		}
+		if len(d.Archived) > 0 {
+			<details { components.ListSectionAttrs()... } class="group">
+				<summary class="flex items-center gap-2 cursor-pointer text-sm font-semibold uppercase tracking-wider text-zinc-500 list-none">
+					@icons.ChevronDown("16", &templ.Attributes{"class": "-rotate-90 group-open:rotate-0 transition-transform"})
+					Archived · { fmt.Sprint(len(d.Archived)) }
+				</summary>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+					for i := range d.Archived {
+						@shipmentCard(&d.Archived[i])
+					}
+				</div>
+			</details>
+		}
+	</div>
+}
+
+templ shipmentCard(s *models.Shipment) {
+	<div
+		{ components.SelRowAttrs(components.SelRow{
+			ID: ShipmentRowID(s.ID), Entity: s.ID, Label: s.Title(), Deletable: true, Edit: fmt.Sprintf("/shipments/%s/edit", s.ID),
+		})... }
+		if s.IsArchived() {
+			data-archived
+		}
+		data-details={ shipmentDetailsURL(s.ID) }
+		class={ "relative", templ.KV("opacity-60 hover:opacity-100 transition-opacity", s.IsArchived()) }
+		x-data={ accountCardData }
+		:class="{ 'z-30': openMenu }"
+	>
+		@components.EntryMenuAt("openMenu", cardMenuPosition, shipmentMenuItems(s))
+		<div
+			tabindex="0"
+			data-list-row
+			data-details={ shipmentDetailsURL(s.ID) }
+			@click="openDetails($event, $el)"
+			@keydown.enter.self="openDetails($event, $el)"
+			aria-label={ s.Title() + " details" }
+			class={ "relative flex flex-col gap-4 h-full p-4 rounded-2xl bg-zinc-700/20 overflow-hidden cursor-pointer transition hover:bg-zinc-700/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--accent)/60", shipmentAccentClass(s.Status()) }
+		>
+			<div aria-hidden="true" class="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full bg-(--accent)/10 blur-2xl"></div>
+			<div class="relative flex items-center gap-3 min-w-0">
+				@components.SelTile(false) {
+					@shipmentTile(s, "w-10 h-10")
+				}
+				<div class="flex-1 min-w-0">
+					<p class="text-lg leading-tight truncate">{ s.Title() }</p>
+					<p class="flex items-center gap-1.5 text-sm text-zinc-500 min-w-0">
+						<span class="truncate font-mono">{ s.Number }</span>
+						<span class="shrink-0">·</span>
+						<span class="shrink-0">{ s.CarrierName() }</span>
+					</p>
+				</div>
+				@components.EntryMenuTrigger("openMenu", "Shipment actions")
+			</div>
+			<div class="relative flex items-end justify-between gap-3">
+				<span class="inline-flex shrink-0 items-center gap-1.5 h-7 px-2.5 rounded-full bg-(--accent)/12 text-sm text-(--accent)">
+					if s.Status().Final() {
+						@icons.Package("14")
+					} else {
+						@icons.Truck("14")
+					}
+					{ s.Status().Label() }
+				</span>
+				<span class="text-xs text-zinc-500 truncate">{ shipmentChecked(s) }</span>
+			</div>
+			<div class="relative mt-auto pt-3 border-t border-zinc-800/80">
+				if e := s.Parcel.Latest(); e != nil {
+					{{ at := tzctx.In(ctx, e.At) }}
+					<div class="flex items-center gap-3">
+						<div class="grid shrink-0 w-11 py-1 rounded-xl text-center leading-none bg-(--accent)/12 text-(--accent)">
+							<span class="text-[0.65rem] font-semibold uppercase tracking-wider">{ at.Format("Jan") }</span>
+							<span class="text-lg font-bold tabular-nums">{ at.Format("2") }</span>
+						</div>
+						<div class="flex-1 min-w-0">
+							<p class="text-xs text-zinc-500">Latest · { at.Format("15:04") }</p>
+							<p class="line-clamp-2 text-sm">{ e.Description }</p>
+						</div>
+					</div>
+				} else {
+					<p class="text-sm text-zinc-400">No events yet. New numbers can take a few days to show up.</p>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+// shipmentAccentClass is the card's accent, by its parcel's status.
+func shipmentAccentClass(st parceltrack.Status) string {
+	switch st {
+	case parceltrack.StatusInfoReceived:
+		return "[--accent:var(--color-sky-400)]"
+	case parceltrack.StatusInTransit:
+		return "[--accent:var(--color-indigo-400)]"
+	case parceltrack.StatusOutForDelivery:
+		return "[--accent:var(--color-amber-400)]"
+	case parceltrack.StatusPickup:
+		return "[--accent:var(--color-violet-400)]"
+	case parceltrack.StatusDelivered:
+		return "[--accent:var(--color-emerald-400)]"
+	case parceltrack.StatusDeliveryFailure, parceltrack.StatusException:
+		return "[--accent:var(--color-red-400)]"
+	}
+	return "[--accent:var(--color-zinc-400)]"
+}
+
+// shipmentMenuItems are the shipment card's actions.
+func shipmentMenuItems(s *models.Shipment) []templ.Component {
+	archive := "Archive"
+	if s.IsArchived() {
+		archive = "Unarchive"
+	}
+	return []templ.Component{
+		components.EntryMenuDrawerItem("Details", shipmentDetailsURL(s.ID),
+			components.WithEntryMenuItemIcon(icons.Eye("16")), components.WithEntryMenuItemShortcut("↵")),
+		listSelectMenuItem(),
+		components.EntryMenuSeparator(),
+		components.EntryMenuEditItem(fmt.Sprintf("/shipments/%s/edit", s.ID), components.WithEntryMenuItemShortcut("E")),
+		components.EntryMenuItem(archive, templ.Attributes{
+			"hx-put":  fmt.Sprintf("/shipments/%s/archive?archived=%t&from=card", s.ID, !s.IsArchived()),
+			"hx-swap": "none",
+		}, components.WithEntryMenuItemIcon(icons.Archive("16")), components.WithEntryMenuItemShortcut("A")),
+		components.EntryMenuSeparator(),
+		components.EntryMenuItem("Delete", templ.Attributes{
+			"hx-delete": fmt.Sprintf("/shipments/%s", s.ID),
+			"hx-swap":   "none",
+		},
+			components.WithEntryMenuItemConfirmMessage(fmt.Sprintf("Stop tracking %q?", s.Title())),
+			components.WithEntryMenuItemIcon(icons.Trash("16")),
+			components.WithEntryMenuItemDanger(),
+			components.WithEntryMenuItemShortcut("Del")),
+	}
+}
+
+// ShipmentDetails is the shipment in full, in a drawer: its status and every
+// event, newest first.
+templ ShipmentDetails(s *models.Shipment) {
+	{{ slot := "#" + components.DrawerSlot }}
+	@components.Drawer(components.DrawerProps{Label: s.Title() + " details", URLParam: ShipmentDetailsParam, URLValue: s.ID}) {
+		<div class="drawer-panel flex flex-col flex-1 min-h-0">
+			<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
+				@shipmentTile(s, "w-11 h-11")
+				<div class="flex-1 min-w-0">
+					<h2 class="text-lg font-bold leading-snug break-words">{ s.Title() }</h2>
+					<p class="flex items-center gap-1.5 min-w-0 text-sm text-zinc-400">
+						<span class="truncate font-mono">{ s.Number }</span>
+						<span class="shrink-0">·</span>
+						@carrierLogo(s.CarrierInfo, "size-3.5")
+						<span class="shrink-0">{ s.CarrierName() }</span>
+						if s.IsArchived() {
+							<span class="shrink-0">· Archived</span>
+						}
+					</p>
+				</div>
+				@components.DrawerClose()
+			</header>
+			<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-6 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain">
+				<div class="grid gap-2">
+					<div class="flex flex-wrap items-center gap-2">
+						@shipmentChip(s.Status())
+						<span class="text-sm text-zinc-500">{ shipmentChecked(s) }</span>
+					</div>
+					if s.Parcel != nil && s.Parcel.Error != "" {
+						<p role="status" class="rounded-xl bg-amber-400/10 px-4 py-3 text-sm text-amber-300">{ s.Parcel.Error }</p>
+					}
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<button
+						type="button"
+						hx-post={ fmt.Sprintf("/shipments/%s/refresh", s.ID) }
+						hx-target={ slot }
+						hx-swap="innerHTML"
+						hx-disabled-elt="this"
+						class="txd-action"
+					>
+						@icons.Retry("14")
+						Check now
+					</button>
+					<button type="button" hx-get={ fmt.Sprintf("/shipments/%s/edit", s.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action">
+						@icons.Pencil("14")
+						Edit
+					</button>
+					<button
+						type="button"
+						hx-put={ fmt.Sprintf("/shipments/%s/archive?archived=%t", s.ID, !s.IsArchived()) }
+						hx-target={ slot }
+						hx-swap="innerHTML"
+						class="txd-action"
+					>
+						@icons.Archive("14")
+						if s.IsArchived() {
+							Unarchive
+						} else {
+							Archive
+						}
+					</button>
+					<button
+						type="button"
+						hx-delete={ fmt.Sprintf("/shipments/%s", s.ID) }
+						hx-swap="none"
+						hx-confirm={ fmt.Sprintf("Stop tracking %q?", s.Title()) }
+						class="txd-action text-red-300"
+					>
+						@icons.Trash("14")
+						Delete
+					</button>
+				</div>
+				@shipmentTxSection(s)
+				<section class="grid gap-3">
+					<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">History</h3>
+					if s.Parcel == nil || len(s.Parcel.Events) == 0 {
+						<p class="text-sm text-zinc-500">
+							{ s.CarrierName() } has nothing on this number yet. New numbers can take a few days to show up; it's checked again on its own.
+						</p>
+					} else {
+						<ol class="grid">
+							for i, e := range s.Parcel.Events {
+								<li class="relative grid grid-cols-[auto_1fr] gap-3 pb-4 last:pb-0">
+									// The line runs from under its dot to the next one's,
+									// across the row's padding.
+									if i < len(s.Parcel.Events)-1 {
+										<span aria-hidden="true" class="absolute left-[4.5px] top-[18px] -bottom-1 w-px bg-zinc-700"></span>
+									}
+									<span class={ "relative mt-1.5 w-2.5 h-2.5 rounded-full shrink-0", templ.KV("bg-(--accent)", i == 0), templ.KV("bg-zinc-600", i > 0) }></span>
+									<div class="min-w-0">
+										<p class={ "text-sm [overflow-wrap:anywhere]", templ.KV("text-zinc-100 font-medium", i == 0), templ.KV("text-zinc-300", i > 0) }>{ e.Description }</p>
+										<p class="text-xs text-zinc-500">{ shipmentWhen(ctx, e.At) }</p>
+									</div>
+								</li>
+							}
+						</ol>
+					}
+				</section>
+			</div>
+		</div>
+	}
+}
+
+// shipmentTxSection is the transaction the shipment was bought in, or the
+// button picking it.
+templ shipmentTxSection(s *models.Shipment) {
+	{{ slot := "#" + components.DrawerSlot }}
+	<section class="grid gap-2">
+		<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Bought in</h3>
+		if s.TransactionID != "" {
+			<div class="flex items-center gap-3 min-w-0 px-3 py-2 rounded-xl bg-tx-row transition hover:ring-1 hover:ring-zinc-700">
+				<button type="button" hx-get={ txDetailsURL(s.TransactionID) } hx-target={ slot } hx-swap="innerHTML" class="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer">
+					@icons.Receipt("14", &templ.Attributes{"class": "shrink-0 text-zinc-500"})
+					<span class="truncate text-sm">
+						if s.Merchant != nil {
+							{ s.Merchant.Name }
+						} else if s.TxDescription != "" {
+							{ s.TxDescription }
+						} else {
+							Transaction
+						}
+					</span>
+					if s.TxDay != nil {
+						<span class="text-xs text-zinc-500 shrink-0">{ formatTxDay(*s.TxDay) }</span>
+					}
+				</button>
+				<button
+					type="button"
+					hx-delete={ shipmentTxURL(s.ID) }
+					hx-target={ slot }
+					hx-swap="innerHTML"
+					aria-label="Unlink the transaction"
+					title="Unlink the transaction"
+					class="grid place-items-center shrink-0 w-8 h-8 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white"
+				>
+					@icons.X("14")
+				</button>
+			</div>
+		} else {
+			<button type="button" hx-get={ shipmentTxURL(s.ID) } hx-target={ slot } hx-swap="innerHTML" class="txd-action justify-self-start">
+				@icons.Link("14")
+				Link the transaction
+			</button>
+		}
+	</section>
+}
+
+// ShipmentTxDrawer picks the transaction a shipment was bought in.
+templ ShipmentTxDrawer(s *models.Shipment, txs []models.Transaction, q string) {
+	@components.Drawer(components.DrawerProps{Label: "Link " + s.Title() + " to a transaction"}) {
+		<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
+			<div class="flex-1 min-w-0">
+				<h2 class="text-lg font-bold leading-snug">Bought in</h2>
+				<p class="text-sm text-zinc-400 truncate">Which transaction paid for { s.Title() }?</p>
+			</div>
+			@components.DrawerClose()
+		</header>
+		<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-3 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain">
+			<input
+				type="search"
+				name="q"
+				value={ q }
+				placeholder="Search the expenses"
+				aria-label="Search the expenses"
+				autocomplete="off"
+				class="input-field"
+				hx-get={ shipmentTxURL(s.ID) }
+				hx-trigger="input changed delay:300ms, search"
+				hx-target={ "#" + ShipmentTxListID }
+				hx-swap="outerHTML"
+			/>
+			@ShipmentTxCandidates(s, txs)
+		</div>
+	}
+}
+
+// ShipmentTxCandidates are the expenses to pick from, newest first.
+templ ShipmentTxCandidates(s *models.Shipment, txs []models.Transaction) {
+	<ul id={ ShipmentTxListID } class="grid gap-2">
+		if len(txs) == 0 {
+			<li class="text-sm text-zinc-500">No expense matches.</li>
+		}
+		for i := range txs {
+			<li>
+				<button
+					type="button"
+					hx-put={ shipmentTxURL(s.ID) }
+					hx-vals={ fmt.Sprintf(`{"tx_id": %q}`, txs[i].ID) }
+					hx-target={ "#" + components.DrawerSlot }
+					hx-swap="innerHTML"
+					class="cursor-pointer w-full flex items-start gap-3 px-3 py-2.5 rounded-xl bg-zinc-700/30 text-left transition-colors hover:bg-zinc-600/40"
+				>
+					@txCandidateBody(&txs[i], false)
+				</button>
+			</li>
+		}
+	</ul>
+}
+
+templ CreateShipmentForm(fd *ShipmentFD, carriers []parceltrack.Carrier) {
+	@form.SheetForm("Track a package", "/shipments", "Track it", "") {
+		@shipmentFormBody("0", fd, carriers, true)
+	}
+}
+
+// EditShipment is the shipment's edit form, in a drawer in place of its
+// details.
+templ EditShipment(id string, fd *ShipmentFD, carriers []parceltrack.Carrier) {
+	@components.Drawer(components.DrawerProps{Label: "Edit shipment"}) {
+		@EditShipmentForm(id, fd, carriers)
+	}
+}
+
+// EditShipmentForm is EditShipment's form alone, answered with its errors;
+// Cancel goes back to the details.
+templ EditShipmentForm(id string, fd *ShipmentFD, carriers []parceltrack.Carrier) {
+	@form.DrawerForm(form.DrawerFormProps{
+		Title: "Edit shipment", Method: "put", URL: fmt.Sprintf("/shipments/%s", id),
+		Submit: "Save changes",
+		CancelClick: fmt.Sprintf("confirmDiscard().then((ok) => ok && htmx.ajax('GET', '%s', {target: '#%s', swap: 'innerHTML'}))",
+			shipmentDetailsURL(id), components.DrawerSlot),
+	}) {
+		@shipmentFormBody(id, fd, carriers, false)
+	}
+}
+
+// shipmentFormBody is the shipment's fields: a new one's number and
+// carrier, its label.
+templ shipmentFormBody(id string, fd *ShipmentFD, carriers []parceltrack.Carrier, create bool) {
+	if create {
+		@form.Field("Tracking number", "number", id, icons.Hash("15"), fd.Number.Error) {
+			@form.Control("text", "number", "e.g. LX804102378DE", id, fd.Number, templ.Attributes{
+				"maxlength": "60", "autocomplete": "off", "autocapitalize": "characters", "spellcheck": "false", "required": true,
+			})
+		}
+		@form.Combobox(form.ComboboxProps{
+			Name: "carrier", ID: id, Label: "Carrier", Options: carrierOptions(carriers), Data: fd.Carrier,
+		})
+		if fd.Carrier.Error != "" {
+			<p class="-mt-2 text-sm text-red-400">{ fd.Carrier.Error }</p>
+		}
+	}
+	@form.Field("Label", "label", id, icons.Pencil("15"), fd.Label.Error) {
+		@form.Control("text", "label", "Optional, e.g. Headphones", id, fd.Label, templ.Attributes{"maxlength": "100"})
+	}
+	if fd.TransactionID.Value != "" {
+		<input type="hidden" name="transaction_id" value={ fd.TransactionID.Value }/>
+	}
+	if fd.Error != "" {
+		<p role="alert" class="rounded-xl bg-red-400/10 px-4 py-3 text-sm text-red-300">{ fd.Error }</p>
+	}
+}
+
+// txShipmentsURL is the transaction's shipments' url.
+func txShipmentsURL(txID string) string { return fmt.Sprintf("/transactions/%s/shipments", txID) }
+
+// TxShipmentPickerID is the transaction details' shipment picker's slot.
+func TxShipmentPickerID(txID string) string { return "txd-shipment-picker-" + txID }
+
+// txShipmentLines are the parcels bought in a transaction, in its details.
+templ txShipmentLines(tx *models.Transaction) {
+	<div class="grid gap-2 pt-3 border-t border-zinc-800">
+		<p class="text-xs font-medium uppercase tracking-wide text-zinc-500">Shipments</p>
+		<ul class="grid grid-cols-1 gap-1">
+			for i := range tx.Shipments {
+				{{ s := &tx.Shipments[i] }}
+				<li class="flex items-center gap-3 min-w-0 px-3 py-1.5 rounded-xl bg-tx-row transition hover:ring-1 hover:ring-zinc-700" data-tx-shipment>
+					<button
+						type="button"
+						hx-get={ shipmentDetailsURL(s.ID) }
+						hx-target={ "#" + components.DrawerSlot }
+						hx-swap="innerHTML"
+						aria-label={ s.Title() + " details" }
+						class="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
+					>
+						@icons.Truck("13", &templ.Attributes{"class": "shrink-0 text-zinc-500"})
+						<span class="min-w-0 truncate text-sm">
+							if s.Label != "" {
+								{ s.Label }
+							} else {
+								<span class="font-mono">{ s.Number }</span>
+							}
+						</span>
+					</button>
+					@shipmentChip(s.Status())
+					<button
+						type="button"
+						hx-delete={ txShipmentsURL(tx.ID) + "/" + s.ID }
+						hx-target="closest [data-tx-items-section]"
+						hx-swap="outerHTML"
+						aria-label="Unlink the shipment"
+						title="Not bought in it"
+						class="grid place-items-center shrink-0 w-8 h-8 rounded-lg text-zinc-500 cursor-pointer transition-colors hover:bg-zinc-700 hover:text-white"
+					>
+						@icons.X("14")
+					</button>
+				</li>
+			}
+		</ul>
+	</div>
+}
+
+// TxShipmentPicker links a tracked shipment to the transaction, or tracks a
+// new number bought in it.
+templ TxShipmentPicker(tx *models.Transaction, unlinked []models.Shipment, carriers []parceltrack.Carrier, fd *ShipmentFD) {
+	{{ id := "tx-" + tx.ID }}
+	<div class="grid gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900/40">
+		<div class="flex items-center justify-between gap-2">
+			<p class="text-sm text-zinc-300">Track a package bought in it</p>
+			<button type="button" @click="$el.closest('[id]').innerHTML = ''" class="text-sm text-zinc-400 cursor-pointer hover:text-zinc-200">Cancel</button>
+		</div>
+		<form
+			hx-post={ txShipmentsURL(tx.ID) }
+			hx-target="closest [data-tx-items-section]"
+			hx-swap="outerHTML"
+			hx-disabled-elt="find button[type=submit]"
+			class="grid gap-3"
+		>
+			@form.Field("Tracking number", "number", id, icons.Hash("15"), fd.Number.Error) {
+				@form.Control("text", "number", "e.g. LX804102378DE", id, fd.Number, templ.Attributes{
+					"maxlength": "60", "autocomplete": "off", "autocapitalize": "characters", "spellcheck": "false", "required": true,
+				})
+			}
+			@form.Combobox(form.ComboboxProps{
+				Name: "carrier", ID: id, Label: "Carrier", Options: carrierOptions(carriers), Data: fd.Carrier,
+			})
+			@form.Field("Label", "label", id, icons.Pencil("15"), fd.Label.Error) {
+				@form.Control("text", "label", "Optional, e.g. Headphones", id, fd.Label, templ.Attributes{"maxlength": "100"})
+			}
+			if fd.Error != "" {
+				<p role="alert" class="text-sm text-red-400">{ fd.Error }</p>
+			}
+			<button type="submit" class="txd-action justify-self-start">
+				@icons.Plus("14")
+				Track it
+			</button>
+		</form>
+		if len(unlinked) > 0 {
+			<p class="text-sm text-zinc-400">Or one you track already:</p>
+			<ul class="grid gap-1 max-h-60 overflow-y-auto">
+				for i := range unlinked {
+					{{ s := &unlinked[i] }}
+					<li>
+						<button
+							type="button"
+							hx-put={ txShipmentsURL(tx.ID) }
+							hx-vals={ fmt.Sprintf(`{"shipment_id": %q}`, s.ID) }
+							hx-target="closest [data-tx-items-section]"
+							hx-swap="outerHTML"
+							class="w-full flex items-center gap-3 px-3 py-2 rounded-lg bg-zinc-800/50 text-left cursor-pointer transition-colors hover:bg-zinc-700/60"
+						>
+							@icons.Truck("14", &templ.Attributes{"class": "shrink-0 text-zinc-500"})
+							<span class="flex-1 min-w-0 truncate text-sm">{ s.Title() }</span>
+							@shipmentChip(s.Status())
+						</button>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+// dashMaxShipments is how many shipments the dashboard lists.
+const dashMaxShipments = 5
+
+// DashShipments are the parcels on their way, full width under the
+// exchange rates, nothing when none.
+templ DashShipments(ss []models.Shipment) {
+	if len(ss) > 0 {
+		@components.GlassCard("grid grid-cols-1 content-start gap-4 p-5 min-w-0", "bg-indigo-400/10") {
+			@dashCardHeader("Shipments", "text-indigo-300", "/shipments", icons.Truck("14"))
+			<ul class="grid grid-cols-1 gap-x-6 gap-y-1 min-w-0 sm:grid-cols-2 lg:grid-cols-3">
+				for i := range ss[:min(len(ss), dashMaxShipments)] {
+					{{ s := &ss[i] }}
+					<li class="min-w-0">
+						<a href={ templ.SafeURL("/shipments?" + ShipmentDetailsParam + "=" + s.ID) } class="flex items-center gap-3 min-w-0 px-2 py-2 -mx-2 rounded-2xl transition-colors hover:bg-white/3">
+							@shipmentTile(s, "w-10 h-10")
+							<div class="flex-1 min-w-0">
+								<p class="truncate">{ s.Title() }</p>
+								<p class="text-sm text-zinc-500 truncate">
+									if e := s.Parcel.Latest(); e != nil {
+										{ e.Description }
+									} else {
+										Waiting for { s.CarrierName() }
+									}
+								</p>
+							</div>
+							@shipmentChip(s.Status())
+						</a>
+					</li>
+				}
+			</ul>
+			if len(ss) > dashMaxShipments {
+				<p class="text-sm text-zinc-500">{ fmt.Sprintf("%d more on the way", len(ss)-dashMaxShipments) }</p>
+			}
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/omareloui/tyche/internal/costofliving"
 	"github.com/omareloui/tyche/internal/fxrate"
 	"github.com/omareloui/tyche/internal/mapsgeo"
+	"github.com/omareloui/tyche/internal/parceltrack"
 	"github.com/omareloui/tyche/internal/merchantguess"
 	"github.com/omareloui/tyche/internal/receiptocr"
 	"github.com/omareloui/tyche/internal/repository"
@@ -74,6 +75,15 @@ type Handler struct {
 	// geo places the merchants' branches on a map from their maps links or
 	// addresses.
 	geo mapsgeo.Resolver
+
+	// parcels tracks the shipments' parcels, nil when off.
+	parcels *parceltrack.Service
+}
+
+// SetParcels turns tracking shipments on (tests pass one with a fake
+// scraper).
+func (h *Handler) SetParcels(s *parceltrack.Service) {
+	h.parcels = s
 }
 
 // SetMapsGeo replaces the branches' coordinates lookup (tests fake it).

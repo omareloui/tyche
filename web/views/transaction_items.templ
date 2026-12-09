@@ -946,22 +946,6 @@ templ TxDetailsItems(tx *models.Transaction, add *TxItemFD, rec *ReceiptFD) {
 						{ fmt.Sprintf("%s more in its separated items, below.", tx.Account.Currency.Format(tx.SubsTotal)) }
 					</p>
 				}
-				if len(tx.Wishes) > 0 {
-					@txWishChips(tx)
-				}
-			}
-			if rec != nil && (rec.Notice != "" || rec.Warning != "" || rec.Scanned) {
-				<div class="grid gap-1 text-sm">
-					if rec.Notice != "" {
-						<p class="text-emerald-400">{ rec.Notice }</p>
-					}
-					if rec.Warning != "" {
-						<p class="text-amber-400">{ rec.Warning }</p>
-					}
-					if rec.Scanned {
-						<p class="text-zinc-500">{ fmt.Sprintf("%d of %d scans left this month.", rec.Left, rec.Limit) }</p>
-					}
-				</div>
 			}
 			if tx.CanHaveSubs() && hasProductItems(tx.Items) && !tx.HasSubs() {
 				<button
@@ -988,30 +972,60 @@ templ TxDetailsItems(tx *models.Transaction, add *TxItemFD, rec *ReceiptFD) {
 					Split the bill
 				</button>
 			}
-			if !locked {
+			if !locked && !tx.IsSub() {
 				<div class="flex flex-wrap items-start gap-2">
-					if !tx.IsSub() {
-						@txItemAddForm(fmt.Sprintf("/transactions/%s/items", tx.ID), add, models.TxItemsSubtotal(tx.Items), txCounterpartyID(tx.Counterparty))
-					}
+					@txItemAddForm(fmt.Sprintf("/transactions/%s/items", tx.ID), add, models.TxItemsSubtotal(tx.Items), txCounterpartyID(tx.Counterparty))
 					// A new scan's lines would count the separated ones again.
-					if rec != nil && rec.Enabled && !tx.IsSub() && !tx.HasSubs() {
+					if rec != nil && rec.Enabled && !tx.HasSubs() {
 						@detailsScanButtons(tx)
 					}
-					if tx.CanHoldWishes() {
-						<button
-							type="button"
-							hx-get={ txWishesURL(tx.ID) }
-							hx-target={ "#" + txWishPickerID(tx.ID) }
-							hx-swap="innerHTML"
-							class="txd-action"
-						>
-							@icons.Gift("14")
-							Add wishlist item
-						</button>
+				</div>
+				<div id={ "txd-scan-error-" + tx.ID } class="text-sm text-red-400 empty:hidden" role="alert"></div>
+			}
+			if rec != nil && (rec.Notice != "" || rec.Warning != "" || rec.Scanned) {
+				<div class="grid gap-1 text-sm">
+					if rec.Notice != "" {
+						<p class="text-emerald-400">{ rec.Notice }</p>
+					}
+					if rec.Warning != "" {
+						<p class="text-amber-400">{ rec.Warning }</p>
+					}
+					if rec.Scanned {
+						<p class="text-zinc-500">{ fmt.Sprintf("%d of %d scans left this month.", rec.Left, rec.Limit) }</p>
 					}
 				</div>
+			}
+			if len(tx.Items) > 0 && len(tx.Wishes) > 0 {
+				@txWishChips(tx)
+			}
+			if len(tx.Shipments) > 0 {
+				@txShipmentLines(tx)
+			}
+			if !locked && tx.CanHoldWishes() {
+				<div class="flex flex-wrap items-start gap-2">
+					<button
+						type="button"
+						hx-get={ txWishesURL(tx.ID) }
+						hx-target={ "#" + txWishPickerID(tx.ID) }
+						hx-swap="innerHTML"
+						class="txd-action"
+					>
+						@icons.Gift("14")
+						Add wishlist item
+					</button>
+					<button
+						type="button"
+						hx-get={ txShipmentsURL(tx.ID) }
+						hx-target={ "#" + TxShipmentPickerID(tx.ID) }
+						hx-swap="innerHTML"
+						class="txd-action"
+					>
+						@icons.Truck("14")
+						Track a package
+					</button>
+				</div>
 				<div id={ txWishPickerID(tx.ID) } class="empty:hidden"></div>
-				<div id={ "txd-scan-error-" + tx.ID } class="text-sm text-red-400 empty:hidden" role="alert"></div>
+				<div id={ TxShipmentPickerID(tx.ID) } class="empty:hidden"></div>
 			}
 		}
 	</div>
@@ -1046,12 +1060,21 @@ templ txWishLines(tx *models.Transaction) {
 	<ul class="grid grid-cols-1 gap-1">
 		for i := range tx.Wishes {
 			{{ w := &tx.Wishes[i] }}
-			<li { components.UndoKeyAttrs("tx-wish:" + tx.ID + ":" + w.ID)... } class="flex items-center gap-3 min-w-0 px-3 py-1.5 rounded-xl bg-tx-row" data-tx-wish>
-				<span class="grid place-items-center shrink-0 w-6 h-6 rounded-md bg-pink-400/12 text-pink-300">
-					@icons.Gift("13")
-				</span>
-				<p class="flex-1 min-w-0 text-sm [overflow-wrap:anywhere]">{ w.Name }</p>
-				<span class="text-sm tabular-nums text-zinc-300 sensitive">{ w.Currency.Format(w.Price) }</span>
+			<li { components.UndoKeyAttrs("tx-wish:" + tx.ID + ":" + w.ID)... } class="flex items-center gap-3 min-w-0 px-3 py-1.5 rounded-xl bg-tx-row transition hover:ring-1 hover:ring-zinc-700" data-tx-wish>
+				<button
+					type="button"
+					hx-get={ wishDetailsURL(w.ID) }
+					hx-target={ "#" + components.DrawerSlot }
+					hx-swap="innerHTML"
+					aria-label={ w.Name + " details" }
+					class="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
+				>
+					<span class="grid place-items-center shrink-0 w-6 h-6 rounded-md bg-pink-400/12 text-pink-300">
+						@icons.Gift("13")
+					</span>
+					<p class="flex-1 min-w-0 text-sm [overflow-wrap:anywhere]">{ w.Name }</p>
+					<span class="text-sm tabular-nums text-zinc-300 sensitive">{ w.Currency.Format(w.Price) }</span>
+				</button>
 				@txWishUnlink(tx, w, "14")
 			</li>
 		}
