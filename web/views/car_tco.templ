@@ -1,0 +1,553 @@
+package views
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/url"
+	"strconv"
+
+	"github.com/omareloui/tyche/internal/formatters"
+	"github.com/omareloui/tyche/internal/jwt"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+	"github.com/omareloui/tyche/web/views/layouts"
+)
+
+// CarSides are the two cars' keys, their fields prefixed with it ("a_price").
+var CarSides = [2]string{"a", "b"}
+
+// CarFields are a car's fields (prefixed with its side).
+var CarFields = []string{"fuel", "name", "price", "per100", "energy", "maint", "ins", "lic", "dep", "upfront"}
+
+// CarShared are the fields weighing both cars.
+var CarShared = []string{"km", "years", "egrowth", "cgrowth", "opp", "financed", "fin_rate", "fin_months", "fin_down"}
+
+// CarURL is the car cost tool's page with the form's filled fields.
+func CarURL(v url.Values) string {
+	q := url.Values{}
+	keys := append([]string{}, CarShared...)
+	for _, s := range CarSides {
+		for _, f := range CarFields {
+			keys = append(keys, s+"_"+f)
+		}
+	}
+	for _, k := range keys {
+		if s := v.Get(k); s != "" {
+			q.Set(k, s)
+		}
+	}
+	if len(q) == 0 {
+		return "/tools/car"
+	}
+	return "/tools/car?" + q.Encode()
+}
+
+// CarData is the car cost tool: its form (as typed, with the values used
+// when left empty) and what it comes to.
+type CarData struct {
+	// Values are the form's fields as typed, by name.
+	Values url.Values
+	// Defaults are the shared fields' values when left empty, FuelDefaults
+	// a car's by its fuel.
+	Defaults     map[string]string
+	FuelDefaults map[string]map[string]string
+	Cur          models.Currency
+	Market       *MarketInfo
+
+	In models.CarCosts
+	// Cars are both cars worked out, nil until they can be; Names name them.
+	Cars  [2]*models.CarTCO
+	Names [2]string
+	// BreakEven is when the car pricier to buy becomes the cheaper to own.
+	BreakEven    float64
+	HasBreakEven bool
+	// Sensitivity says what would flip the verdict.
+	Sensitivity []string
+	Hint, Error string
+}
+
+// fmt formats an amount, whole from 100 on (the tool's numbers are
+// estimates: cents would be noise).
+func (d *CarData) fmt(v float64) string {
+	if math.Abs(v) >= 100 {
+		v = math.Round(v)
+	}
+	return d.Cur.Format(v)
+}
+
+func (d *CarData) val(name string) string { return d.Values.Get(name) }
+
+func (d *CarData) fuel(side string) string {
+	if f := d.Values.Get(side + "_fuel"); f != "" {
+		return f
+	}
+	if side == "a" {
+		return string(models.TripPetrol)
+	}
+	return string(models.TripElectric)
+}
+
+// carScope backs the cars' placeholders: each car's defaults by its fuel.
+func carScope(d *CarData) string {
+	defs, _ := json.Marshal(d.FuelDefaults)
+	return fmt.Sprintf("{ defs: %s }", defs)
+}
+
+func carSideScope(d *CarData, side string) string {
+	f, _ := json.Marshal(d.fuel(side))
+	return fmt.Sprintf("{ fuel: %s, ph(k) { return (defs[this.fuel] || {})[k] || '' } }", f)
+}
+
+func carFuelOptions() []form.RadioOption {
+	opts := make([]form.RadioOption, len(models.TripFuels))
+	for i, f := range models.TripFuels {
+		opts[i] = form.RadioOption{Value: string(f.Fuel), Label: f.Label}
+	}
+	return opts
+}
+
+// CarTool is the car cost tool.
+templ CarTool(claims *jwt.AccessClaims, balances []models.Balance, d *CarData) {
+	@layouts.Main(claims, "Car cost", balances) {
+		@components.Container() {
+			@toolCrumbs("car", false)
+			@components.MainHeader("Car cost")
+			<div class="grid gap-6 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-start">
+				<div class="grid gap-4">
+					@carForm(d)
+					@MarketCard(d.Market)
+				</div>
+				<div id="car-result" aria-live="polite">
+					@CarResult(d)
+				</div>
+			</div>
+		}
+	}
+}
+
+templ carForm(d *CarData) {
+	<form
+		id="car-form"
+		hx-get="/tools/car/result"
+		hx-trigger={ "input delay:500ms, change, " + MarketUpdatedEvent + " from:body" }
+		hx-target="#car-result"
+		hx-swap="innerHTML"
+		hx-sync="this:replace"
+		@submit.prevent
+		x-data={ fmt.Sprintf("moneyInputs({}, %q)", d.Cur.Symbol) }
+		@change="onChange($event)"
+		class="grid gap-4"
+	>
+		<div class="grid gap-4 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800">
+			<div class="grid grid-cols-2 gap-3">
+				@carNum("Km a year", "km", d.val("km"), d.Defaults["km"], icons.Car("15"), "999999", "")
+				@carNum("Years", "years", d.val("years"), d.Defaults["years"], icons.Calendar("15"), "99", "Kept for")
+			</div>
+			<div class="grid grid-cols-2 gap-3">
+				@carPct("Fuel prices rise", "egrowth", d.val("egrowth"), d.Defaults["egrowth"], "% a year")
+				@carPct("Other costs rise", "cgrowth", d.val("cgrowth"), d.Defaults["cgrowth"], "% a year")
+			</div>
+			@carPct("Your money earns", "opp", d.val("opp"), d.Defaults["opp"], "% a year, e.g. a deposit's: what a pricier car's money would have earned")
+			<div class="grid gap-3 rounded-2xl border border-zinc-800 bg-zinc-800/20 p-4">
+				@form.Toggle("Bought with a loan", "financed", "car", icons.Bank("15"), form.FDInput{Value: d.val("financed")}, nil)
+				<div class="grid grid-cols-3 gap-3">
+					@carPct("Flat rate", "fin_rate", d.val("fin_rate"), d.Defaults["fin_rate"], "% a year")
+					@carNum("Months", "fin_months", d.val("fin_months"), d.Defaults["fin_months"], icons.Calendar("15"), "999", "")
+					@carPct("Down", "fin_down", d.val("fin_down"), d.Defaults["fin_down"], "% of price")
+				</div>
+				<p class="text-xs text-zinc-500">The same bank offer for both cars. See the true rate on the <a href="/tools/loan" class="underline hover:text-zinc-300">loan tool</a>.</p>
+			</div>
+		</div>
+		<div x-data={ carScope(d) } class="grid gap-4">
+			for i, side := range CarSides {
+				@carSideInputs(d, side, i)
+			}
+		</div>
+	</form>
+}
+
+// Car colors, per car (validated together on the dark surface).
+var carColors = [2]string{vizTeal, vizRose}
+
+templ carSideInputs(d *CarData, side string, i int) {
+	{{ n := func(f string) string { return side + "_" + f } }}
+	<fieldset
+		x-data={ carSideScope(d, side) }
+		@change={ fmt.Sprintf("if ($event.target.name === '%s') fuel = $event.target.value", n("fuel")) }
+		class="grid gap-4 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800"
+	>
+		<legend class="sr-only">{ "Car " + string(rune('A'+i)) }</legend>
+		<div class="flex items-center gap-2">
+			<span class="size-2.5 rounded-full" style={ templ.SafeCSS("background:" + carColors[i] + ";") }></span>
+			<span class="text-sm font-medium text-zinc-200">{ "Car " + string(rune('A'+i)) }</span>
+		</div>
+		@form.SegmentedRadio("Fuel", n("fuel"), "car", carFuelOptions(), form.FDInput{Value: d.fuel(side)}, nil)
+		<div class="grid grid-cols-2 gap-3">
+			@carMoney("Price", n("price"), d.val(n("price")), icons.Tag("15"), "")
+			<div>
+				@form.Field("Consumption", n("per100"), "car", icons.Zap("15"), "") {
+					@form.Control("text", n("per100"), "", "car", form.FDInput{Value: d.val(n("per100"))}, templ.Attributes{
+						"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": pctMask, ":placeholder": "ph('per100')",
+					})
+					<p class="mt-1 text-xs text-zinc-500" x-text="fuel === 'electric' ? 'kWh / 100 km' : 'L / 100 km'"></p>
+				}
+			</div>
+			@carMoney("Energy price", n("energy"), d.val(n("energy")), icons.Coins("15"), "")
+			@carMoney("Maintenance", n("maint"), d.val(n("maint")), icons.Key("15"), "A year")
+		</div>
+		<details class="group rounded-2xl border border-zinc-800 bg-zinc-800/20">
+			<summary class="flex items-center justify-between gap-2 px-4 py-3 list-none cursor-pointer select-none text-zinc-300 [&::-webkit-details-marker]:hidden">
+				<span>Value, insurance and more</span>
+				@icons.ChevronDown("16", &templ.Attributes{"class": "text-zinc-500 transition-transform group-open:rotate-180"})
+			</summary>
+			<div class="grid grid-cols-2 gap-3 px-4 pb-4">
+				@carPctPh("Loses a year", n("dep"), d.val(n("dep")), "% of its value")
+				@carPctPh("Insurance", n("ins"), d.val(n("ins")), "% of its value a year")
+				@carMoney("License fees", n("lic"), d.val(n("lic")), icons.Receipt("15"), "A year")
+				@carMoney("Upfront extras", n("upfront"), d.val(n("upfront")), icons.Sparkles("15"), "E.g. a home charger")
+				<div class="col-span-2">
+					@form.Field("Name", n("name"), "car", icons.Car("15"), "") {
+						@form.Control("text", n("name"), "e.g. the model", "car", form.FDInput{Value: d.val(n("name"))}, templ.Attributes{"autocomplete": "off", "maxlength": "40"})
+					}
+				</div>
+			</div>
+		</details>
+	</fieldset>
+}
+
+// carMoney is a car's amount, its placeholder the car's fuel's default.
+templ carMoney(label, name, value string, icon templ.Component, hint string) {
+	@form.Field(label, name, "car", icon, "") {
+		@form.Control("text", name, "", "car", form.FDInput{Value: value}, templ.Attributes{
+			"inputmode": "decimal", "autocomplete": "off", "data-money": true, "x-mask:dynamic": moneyMask,
+			":placeholder": fmt.Sprintf("ph('%s')", carFieldOf(name)),
+		})
+		if hint != "" {
+			<p class="mt-1 text-xs text-zinc-500">{ hint }</p>
+		}
+		if carFieldOf(name) == "energy" {
+			<p class="mt-1 text-xs text-zinc-500" x-text="fuel === 'electric' ? 'A kWh' : 'A liter'"></p>
+		}
+	}
+}
+
+// carPctPh is a car's percentage, its placeholder the car's fuel's default.
+templ carPctPh(label, name, value, hint string) {
+	@form.Field(label, name, "car", icons.Hash("15"), "") {
+		@form.Control("text", name, "", "car", form.FDInput{Value: value}, templ.Attributes{
+			"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": pctMask,
+			":placeholder": fmt.Sprintf("ph('%s')", carFieldOf(name)),
+		})
+		<p class="mt-1 text-xs text-zinc-500">{ hint }</p>
+	}
+}
+
+// carPct is a shared percentage, its default as placeholder.
+templ carPct(label, name, value, def, hint string) {
+	@form.Field(label, name, "car", icons.Hash("15"), "") {
+		@form.Control("text", name, def, "car", form.FDInput{Value: value}, templ.Attributes{
+			"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": pctMask,
+		})
+		if hint != "" {
+			<p class="mt-1 text-xs text-zinc-500">{ hint }</p>
+		}
+	}
+}
+
+// carNum is a shared whole number, its default as placeholder.
+templ carNum(label, name, value, def string, icon templ.Component, mask, hint string) {
+	@form.Field(label, name, "car", icon, "") {
+		@form.Control("text", name, def, "car", form.FDInput{Value: value}, templ.Attributes{
+			"inputmode": "numeric", "autocomplete": "off", "x-mask": mask,
+		})
+		if hint != "" {
+			<p class="mt-1 text-xs text-zinc-500">{ hint }</p>
+		}
+	}
+}
+
+// carFieldOf is a car field's name without its side.
+func carFieldOf(name string) string {
+	if len(name) > 2 && name[1] == '_' {
+		return name[2:]
+	}
+	return name
+}
+
+// CarResult is what the form comes to.
+templ CarResult(d *CarData) {
+	switch {
+		case d.Error != "":
+			<p class="flex gap-2 p-4 rounded-2xl bg-red-500/10 ring-1 ring-red-500/30 text-sm text-red-200">
+				@icons.Warning("16", &templ.Attributes{"class": "shrink-0 mt-0.5"})
+				{ d.Error }
+			</p>
+		case d.Cars[0] == nil || d.Cars[1] == nil:
+			<div class="grid place-items-center gap-3 p-10 rounded-3xl ring-1 ring-dashed ring-zinc-800 text-center text-zinc-500">
+				@icons.Car("32")
+				<p class="max-w-xs text-sm">{ d.Hint }</p>
+			</div>
+		default:
+			<div class="grid gap-4">
+				@carVerdict(d)
+				@carMix(d)
+				@carSoldChart(d)
+				@carNotes(d)
+			</div>
+	}
+}
+
+// carWinner is the cheaper car to own in today's money, and by how much.
+func carWinner(d *CarData) (int, float64) {
+	a, b := d.Cars[0].PV, d.Cars[1].PV
+	if a <= b {
+		return 0, b - a
+	}
+	return 1, a - b
+}
+
+templ carVerdict(d *CarData) {
+	{{ w, by := carWinner(d) }}
+	{{ years := d.In.Years }}
+	@components.GlassCard("grid gap-5 p-5 sm:p-6", "bg-teal-400/10", "bg-rose-400/10") {
+		<div class="grid gap-1">
+			<p class="text-sm text-zinc-400">{ fmt.Sprintf("Over %d %s, %s km a year", years, plural(years, "year", "years"), carKm(d.In.KmPerYear)) }</p>
+			if by < 0.005*math.Max(d.Cars[0].PV, 1) {
+				<p class="text-2xl sm:text-3xl font-bold text-zinc-50">Both cost about the same</p>
+			} else {
+				<p class="text-2xl sm:text-3xl font-bold text-zinc-50">
+					<span aria-hidden="true" class="inline-block size-3 mr-1 rounded-full align-middle" style={ templ.SafeCSS("background:" + carColors[w] + ";") }></span>
+					{ d.Names[w] } costs { d.fmt(by) } less
+				</p>
+			}
+			<p class="text-xs text-zinc-500">In today's money: the resale taken off, and what each car's money could have earned counted.</p>
+		</div>
+		<div class="grid sm:grid-cols-2 gap-3">
+			for i, c := range d.Cars {
+				<div class="grid gap-2 p-3 rounded-2xl bg-zinc-900/60 ring-1 ring-zinc-800">
+					<p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
+						<span class="size-2.5 rounded-full" style={ templ.SafeCSS("background:" + carColors[i] + ";") }></span>
+						{ d.Names[i] }
+					</p>
+					<dl class="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+						@carStat("Today's money", d.fmt(c.PV))
+						@carStat("All costs", d.fmt(c.Total))
+						@carStat("A km", d.fmt(c.PerKm))
+						@carStat("Resale", d.fmt(c.Resale))
+					</dl>
+				</div>
+			}
+		</div>
+		if d.HasBreakEven {
+			<p class="flex gap-2 text-sm text-zinc-300">
+				@icons.Scale("15", &templ.Attributes{"class": "shrink-0 mt-0.5 text-zinc-500"})
+				{ carBreakEvenText(d) }
+			</p>
+		}
+		@carHowButton()
+	}
+}
+
+templ carStat(label, value string) {
+	<div class="grid min-w-0">
+		<dt class="text-xs text-zinc-500 truncate">{ label }</dt>
+		<dd class="tabular-nums text-zinc-100 truncate">{ value }</dd>
+	</div>
+}
+
+func carKm(v float64) string {
+	return formatters.FormatNum(math.Round(v))
+}
+
+// carBreakEvenText is when the pricier car becomes the cheaper one to own.
+func carBreakEvenText(d *CarData) string {
+	pricier := 0
+	if d.Cars[1].Car.Price+d.Cars[1].Car.Upfront > d.Cars[0].Car.Price+d.Cars[0].Car.Upfront {
+		pricier = 1
+	}
+	y := d.BreakEven
+	months := int(math.Round(y * 12))
+	when := fmt.Sprintf("%d %s", months, plural(months, "month", "months"))
+	if months >= 24 {
+		when = fmt.Sprintf("%s years", strconv.FormatFloat(math.Round(y*10)/10, 'f', -1, 64))
+	}
+	return fmt.Sprintf("Kept and sold after about %s, %s becomes the cheaper one to have owned.", when, d.Names[pricier])
+}
+
+// Cost kinds' colors (validated together on the dark surface, in order).
+var carMixColors = [4]string{vizOrange, vizAqua, vizBlue, vizMagenta}
+
+var carMixLabels = [4]string{"Energy", "Running", "Financing", "Value lost"}
+
+func carMixValues(c *models.CarTCO) [4]float64 {
+	return [4]float64{c.Energy, c.Running + c.Car.Upfront, c.Financing, c.Depreciation}
+}
+
+func carMixMax(d *CarData) float64 {
+	return math.Max(d.Cars[0].Total, d.Cars[1].Total)
+}
+
+// carMix is where each car's money goes, a bar per car.
+templ carMix(d *CarData) {
+	{{ top := carMixMax(d) }}
+	@adminChartCard("Where the money goes") {
+		<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+			for k, l := range carMixLabels {
+				if k != 2 || d.In.Plan != nil {
+					@loanLegend(carMixColors[k], l)
+				}
+			}
+		</div>
+		<div class="grid gap-4">
+			for i, c := range d.Cars {
+				{{ vs := carMixValues(c) }}
+				<div class="grid gap-1.5">
+					<div class="flex justify-between gap-3 text-sm">
+						<span class="text-zinc-300">{ d.Names[i] }</span>
+						<span class="tabular-nums text-zinc-400">{ d.fmt(c.Total) }</span>
+					</div>
+					<div class="flex h-4 gap-[2px]" style={ templ.SafeCSS(fmt.Sprintf("width:%.2f%%;", math.Max(c.Total/top*100, 1))) }>
+						for k, v := range vs {
+							if v > 0 {
+								<div
+									tabindex="0"
+									class="group relative h-full first:rounded-l-[4px] last:rounded-r-[4px] outline-none"
+									style={ templ.SafeCSS(fmt.Sprintf("flex:%.6f 1 0;background:%s;", v, carMixColors[k])) }
+								>
+									<div class="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 hidden group-hover:block group-focus:block z-10 pointer-events-none">
+										<div class="glass-tooltip whitespace-nowrap">
+											<p class="text-zinc-400">{ carMixLabels[k] }</p>
+											<p class="tabular-nums text-zinc-200">{ d.fmt(v) } · { strconv.Itoa(int(math.Round(v / c.Total * 100))) }%</p>
+										</div>
+									</div>
+								</div>
+							}
+						}
+					</div>
+				</div>
+			}
+		</div>
+		<table class="w-full text-sm tabular-nums">
+			<thead class="text-xs text-zinc-500">
+				<tr>
+					<th class="py-1 text-left font-normal"></th>
+					for i := range d.Cars {
+						<th class="py-1 text-right font-normal">{ d.Names[i] }</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				for k, l := range carMixLabels {
+					if k != 2 || d.In.Plan != nil {
+						<tr class="border-t border-zinc-800/60">
+							<td class="py-1.5 text-zinc-400">
+								<span class="inline-flex items-center gap-1.5">
+									<span class="size-2 rounded-sm" style={ templ.SafeCSS("background:" + carMixColors[k] + ";") }></span>
+									{ l }
+								</span>
+							</td>
+							for _, c := range d.Cars {
+								<td class="py-1.5 text-right text-zinc-200">{ d.fmt(carMixValues(c)[k]) }</td>
+							}
+						</tr>
+					}
+				}
+			</tbody>
+		</table>
+		<p class="text-xs text-zinc-500">Running is maintenance, insurance, license fees and upfront extras. Value lost is the price less the resale.</p>
+	}
+}
+
+func carSoldRange(d *CarData) (lo, hi float64) {
+	for _, c := range d.Cars {
+		for _, v := range c.Sold {
+			hi = math.Max(hi, v)
+		}
+	}
+	return 0, hi
+}
+
+func carSoldPoints(vs []float64, lo, hi float64) string {
+	var b []byte
+	for i, v := range vs {
+		b = fmt.Appendf(b, "%.2f,%.2f ", itemChartX(i, len(vs)), itemChartY(v, lo, hi))
+	}
+	return string(b)
+}
+
+// carSoldChart is what each car has cost by each year's end if sold then.
+templ carSoldChart(d *CarData) {
+	{{ lo, hi := carSoldRange(d) }}
+	{{ n := len(d.Cars[0].Sold) }}
+	@adminChartCard("What it has cost if sold") {
+		<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+			for i := range d.Cars {
+				@loanLegend(carColors[i], d.Names[i])
+			}
+		</div>
+		<div class="flex justify-between gap-3 text-xs text-zinc-500 tabular-nums">
+			<span>{ d.fmt(hi) }</span>
+		</div>
+		<div class="relative h-44">
+			<svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 size-full overflow-visible" aria-hidden="true">
+				for i, c := range d.Cars {
+					<polyline points={ carSoldPoints(c.Sold, lo, hi) } fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" style={ templ.SafeCSS("stroke:" + carColors[i] + ";") }></polyline>
+				}
+				if d.HasBreakEven {
+					{{ x := d.BreakEven / float64(n-1) * 100 }}
+					<line x1={ fmt.Sprintf("%.2f", x) } x2={ fmt.Sprintf("%.2f", x) } y1="0" y2="100" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" class="stroke-zinc-500"></line>
+				}
+			</svg>
+			for i, c := range d.Cars {
+				<span
+					aria-hidden="true"
+					class="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-zinc-900"
+					style={ templ.SafeCSS(fmt.Sprintf("left:%.2f%%;top:%.2f%%;background:%s;", itemChartX(n-1, n), itemChartY(c.Sold[n-1], lo, hi), carColors[i])) }
+				></span>
+			}
+			<div x-data="chartScrub" x-bind="scrub" class="absolute inset-0 flex touch-pan-y">
+				for y := 0; y < n; y++ {
+					<div class="group relative flex-1 h-full">
+						<div class="absolute inset-y-0 left-1/2 border-l border-zinc-500/60 hidden group-hover:block group-[.is-active]:block"></div>
+						<div class={ "absolute bottom-full mb-1 hidden group-hover:block group-[.is-active]:block z-10 pointer-events-none", tooltipSide(y, n) }>
+							<div class="glass-tooltip whitespace-nowrap">
+								<p class="text-zinc-400">
+									if y == 0 {
+										The day it's bought
+									} else {
+										{ fmt.Sprintf("Sold after year %d", y) }
+									}
+								</p>
+								for i, c := range d.Cars {
+									<p class="tabular-nums">{ d.Names[i] }: { d.fmt(c.Sold[y]) }</p>
+								}
+							</div>
+						</div>
+					</div>
+				}
+			</div>
+		</div>
+		<div class="flex justify-between gap-3 text-xs text-zinc-500 tabular-nums">
+			<span>Bought</span>
+			<span>{ fmt.Sprintf("Year %d", n-1) }</span>
+		</div>
+		<p class="text-xs text-zinc-500">The costs so far plus the value lost by then; the dashed line is where the lines cross.</p>
+	}
+}
+
+templ carNotes(d *CarData) {
+	<div class="grid gap-2 p-4 rounded-2xl bg-zinc-800/30 ring-1 ring-zinc-800 text-sm">
+		for _, s := range d.Sensitivity {
+			<p class="flex gap-2 text-zinc-300">
+				@icons.Info("15", &templ.Attributes{"class": "shrink-0 mt-0.5 text-zinc-500"})
+				{ s }
+			</p>
+		}
+		<p class="text-xs text-zinc-500">
+			Running costs rise every year by the rates above; insurance follows the car's value. An EV's resale is the most uncertain number here: a battery's health and new models move it.
+		</p>
+	</div>
+}

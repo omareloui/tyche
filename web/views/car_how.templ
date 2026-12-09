@@ -1,0 +1,332 @@
+package views
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/omareloui/tyche/internal/formatters"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/icons"
+)
+
+// carHowButton opens how the result is worked out, with the form's numbers.
+templ carHowButton() {
+	<button
+		type="button"
+		hx-get="/tools/car/how"
+		hx-include="#car-form"
+		hx-target={ "#" + components.DrawerSlot }
+		hx-swap="innerHTML"
+		class="inline-flex items-center gap-1.5 justify-self-start text-sm text-sky-300 hover:underline cursor-pointer"
+	>
+		@icons.Calculator("15")
+		How it's calculated
+	</button>
+}
+
+func howPct(v float64) string {
+	return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) + "%"
+}
+
+func howNum(v float64) string {
+	return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
+}
+
+func howUnit(c models.Car) string {
+	if c.Electric() {
+		return "kWh"
+	}
+	return "L"
+}
+
+// howTyped tells a car's field was typed, not its default.
+func howTyped(d *CarData, side int, field string) bool {
+	return strings.TrimSpace(d.Values.Get(CarSides[side]+"_"+field)) != ""
+}
+
+func howSource(d *CarData, side int, field string) string {
+	if howTyped(d, side, field) {
+		return "typed"
+	}
+	switch {
+	case d.Market == nil || d.Market.M == nil:
+		return "default"
+	case d.Market.M.BuiltIn:
+		return "built-in guess"
+	default:
+		return "looked up " + d.Market.M.AsOf.Format("Jan 2006")
+	}
+}
+
+func howInflationYears(m *MarketInfo) string {
+	if m == nil || len(m.InflationYears) == 0 {
+		return ""
+	}
+	parts := make([]string, len(m.InflationYears))
+	for i, y := range m.InflationYears {
+		parts[i] = fmt.Sprintf("%d: %s", y.Year, howPct(y.Pct))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// CarHow is how the car cost tool's result is worked out, with its numbers.
+templ CarHow(d *CarData) {
+	@components.Drawer(components.DrawerProps{Label: "How it's calculated"}) {
+		<div class="drawer-panel flex flex-col flex-1 min-h-0">
+			<header class="flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
+				<div class="grid place-items-center shrink-0 w-11 h-11 rounded-xl bg-teal-400/15 text-teal-300">
+					@icons.Calculator("22")
+				</div>
+				<div class="flex-1 min-w-0">
+					<h2 class="text-lg font-bold leading-snug">How it's calculated</h2>
+					<p class="text-sm text-zinc-400">With the numbers in the form now</p>
+				</div>
+				@components.DrawerClose()
+			</header>
+			<div class="flex-1 grid grid-cols-1 auto-rows-max content-start gap-6 px-5 sm:px-6 pb-6 overflow-y-auto overscroll-contain text-sm">
+				if d.Cars[0] == nil || d.Cars[1] == nil {
+					<p class="text-zinc-400">
+						if d.Error != "" {
+							{ d.Error }
+						} else {
+							{ d.Hint }
+						}
+					</p>
+				} else {
+					@carHowToday(d)
+					@carHowValue(d)
+					@carHowEnergy(d)
+					@carHowRunning(d)
+					if d.In.Plan != nil {
+						@carHowLoan(d)
+					}
+					@carHowSold(d)
+					@carHowDefaults(d)
+				}
+			</div>
+		</div>
+	}
+}
+
+templ carHowSection(title string) {
+	<section class="grid gap-2.5">
+		<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">{ title }</h3>
+		{ children... }
+	</section>
+}
+
+// carHowTable is rows of a figure per car, the last one bold when total.
+templ carHowTable(d *CarData, rows [][3]string, total bool) {
+	<table class="w-full tabular-nums">
+		<thead class="text-xs text-zinc-500">
+			<tr>
+				<th class="py-1 text-left font-normal"></th>
+				for i := range d.Cars {
+					<th class="py-1 text-right font-normal">
+						<span class="inline-flex items-center gap-1.5">
+							<span class="size-2 rounded-full" style={ templ.SafeCSS("background:" + carColors[i] + ";") }></span>
+							{ d.Names[i] }
+						</span>
+					</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			for r, row := range rows {
+				{{ last := total && r == len(rows)-1 }}
+				<tr class={ "border-t", templ.KV("border-zinc-800/60", !last), templ.KV("border-zinc-600 font-semibold text-zinc-50", last) }>
+					<td class={ "py-1.5 pr-2", templ.KV("text-zinc-400", !last) }>{ row[0] }</td>
+					<td class={ "py-1.5 text-right", templ.KV("text-zinc-200", !last) }>{ row[1] }</td>
+					<td class={ "py-1.5 text-right", templ.KV("text-zinc-200", !last) }>{ row[2] }</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+func carHowTodayRows(d *CarData) [][3]string {
+	a, b := d.Cars[0], d.Cars[1]
+	rows := [][3]string{
+		{"Paid the day it's bought", d.fmt(a.PVDay), d.fmt(b.PVDay)},
+		{"Energy and running costs", d.fmt(a.PVRunning), d.fmt(b.PVRunning)},
+	}
+	if d.In.Plan != nil {
+		rows = append(rows, [3]string{"Loan payments", d.fmt(a.PVLoan), d.fmt(b.PVLoan)})
+	}
+	return append(rows,
+		[3]string{"Less the resale", "−" + d.fmt(a.PVResale), "−" + d.fmt(b.PVResale)},
+		[3]string{"In today's money", d.fmt(a.PV), d.fmt(b.PV)},
+	)
+}
+
+templ carHowToday(d *CarData) {
+	{{ r := d.In.Discount }}
+	@carHowSection("The verdict: today's money") {
+		<p class="text-zinc-300">
+			The cars are compared by what owning each costs in money of today: what's paid out, less what it sells for at the end. A pound paid later is worth less than one paid now, because until then it could earn what your money earns.
+		</p>
+		if r > 0 {
+			<p class="text-zinc-400">
+				{ fmt.Sprintf("So every later amount is divided by (1 + %s) for each year until it's paid: %s a year from now is worth %s today, the resale in %d years %s of it.",
+					howPct(r), d.fmt(100), d.fmt(100/(1+r/100)), d.In.Years, howPct(100/math.Pow(1+r/100, float64(d.In.Years)))) }
+				That's what counts a pricier car's extra money: it could have been earning instead.
+			</p>
+		} else {
+			<p class="text-zinc-400">With your money earning 0%, today's money is simply all the costs added up.</p>
+		}
+		@carHowTable(d, carHowTodayRows(d), true)
+		<p class="text-xs text-zinc-500">Running costs are counted in the middle of their year, as they're paid through it.</p>
+	}
+}
+
+func carHowValueRows(d *CarData) [][3]string {
+	a, b := d.Cars[0], d.Cars[1]
+	rows := [][3]string{{"Bought for", d.fmt(a.Car.Price), d.fmt(b.Car.Price)}}
+	for i := range a.Years {
+		ya, yb := a.Years[i], b.Years[i]
+		rows = append(rows, [3]string{
+			fmt.Sprintf("After year %d", ya.Year),
+			fmt.Sprintf("%s (−%s)", d.fmt(ya.Value), d.fmt(ya.Depreciation)),
+			fmt.Sprintf("%s (−%s)", d.fmt(yb.Value), d.fmt(yb.Depreciation)),
+		})
+	}
+	return append(rows, [3]string{"Value lost", d.fmt(a.Depreciation), d.fmt(b.Depreciation)})
+}
+
+templ carHowValue(d *CarData) {
+	@carHowSection("Value lost") {
+		<p class="text-zinc-300">
+			What the car is worth less when you sell it than you paid: the price less the resale. It's the cost of owning the car itself, before fuel and upkeep, and often the biggest one.
+		</p>
+		<p class="px-3 py-2 rounded-xl bg-zinc-800/50 ring-1 ring-zinc-800 text-center text-zinc-200">
+			resale = price × (1 − loses a year)<sup>years</sup>
+		</p>
+		<p class="text-zinc-400">
+			It loses a fixed share of what it's worth <em>then</em> each year, so a little less money every year.
+		</p>
+		<ul class="grid gap-1.5">
+			for i, c := range d.Cars {
+				<li class="flex gap-2 text-zinc-300">
+					<span class="size-2 mt-1.5 shrink-0 rounded-full" style={ templ.SafeCSS("background:" + carColors[i] + ";") }></span>
+					<span class="tabular-nums">
+						{ fmt.Sprintf("%s: %s × (1 − %s)", d.Names[i], d.fmt(c.Car.Price), howPct(c.Car.DepreciationPct)) }<sup>{ strconv.Itoa(d.In.Years) }</sup>
+						{ fmt.Sprintf(" = %s, so %s lost", d.fmt(c.Resale), d.fmt(c.Depreciation)) }
+						<span class="text-zinc-500">{ " · " + howPct(c.Car.DepreciationPct) + " a year: " + howSource(d, i, "dep") }</span>
+					</span>
+				</li>
+			}
+		</ul>
+		@carHowTable(d, carHowValueRows(d), true)
+		<ul class="grid gap-1.5 text-zinc-400 list-disc pl-5">
+			<li>It's in the money the price is in. Where the currency drops, a used car's price can barely fall, or even rise, as new cars get pricier: try a lower %.</li>
+			<li>An EV's resale is the most uncertain number here: its battery's health, new models and price cuts on new EVs all move it. Try a few.</li>
+			<li>Insurance follows the value: as a % of it, it costs less every year.</li>
+			<li>Change it under "Value, insurance and more" → "Loses a year".</li>
+		</ul>
+	}
+}
+
+templ carHowEnergy(d *CarData) {
+	@carHowSection("Energy") {
+		<p class="text-zinc-300">km a year ÷ 100 × consumption × the energy price, rising every year by how much fuel prices rise.</p>
+		<ul class="grid gap-1.5">
+			for i, c := range d.Cars {
+				<li class="flex gap-2 text-zinc-300">
+					<span class="size-2 mt-1.5 shrink-0 rounded-full" style={ templ.SafeCSS("background:" + carColors[i] + ";") }></span>
+					<span class="tabular-nums">
+						{ fmt.Sprintf("%s: %s ÷ 100 × %s %s × %s = %s the first year, %s in all",
+							d.Names[i], carKm(d.In.KmPerYear), howNum(c.Car.Per100), howUnit(c.Car), d.Cur.Format(c.Car.EnergyPrice),
+							d.fmt(c.Years[0].Energy), d.fmt(c.Energy)) }
+					</span>
+				</li>
+			}
+		</ul>
+		<p class="text-zinc-400">{ fmt.Sprintf("Prices rise %s a year.", howPct(d.In.EnergyGrowth)) }</p>
+	}
+}
+
+func carHowRunningRows(d *CarData) [][3]string {
+	a, b := d.Cars[0], d.Cars[1]
+	ins := func(c *models.CarTCO) string {
+		return fmt.Sprintf("%s (%s)", d.fmt(c.Car.Price*c.Car.InsurancePct/100), howPct(c.Car.InsurancePct))
+	}
+	return [][3]string{
+		{"Maintenance", d.fmt(a.Car.Maintenance), d.fmt(b.Car.Maintenance)},
+		{"License fees", d.fmt(a.Car.Licensing), d.fmt(b.Car.Licensing)},
+		{"Insurance, of its value", ins(a), ins(b)},
+		{"The first year", d.fmt(a.Years[0].Running), d.fmt(b.Years[0].Running)},
+		{"Upfront extras, once", d.fmt(a.Car.Upfront), d.fmt(b.Car.Upfront)},
+		{"Running, in all", d.fmt(a.Running + a.Car.Upfront), d.fmt(b.Running + b.Car.Upfront)},
+	}
+}
+
+templ carHowRunning(d *CarData) {
+	@carHowSection("Running costs") {
+		<p class="text-zinc-300">
+			{ fmt.Sprintf("Maintenance and license fees rise %s a year; insurance is a share of what the car is worth at the start of each year.", howPct(d.In.CostGrowth)) }
+		</p>
+		@carHowTable(d, carHowRunningRows(d), true)
+	}
+}
+
+templ carHowLoan(d *CarData) {
+	{{ p := d.In.Plan }}
+	@carHowSection("The loan") {
+		<p class="text-zinc-300">
+			{ fmt.Sprintf("%s down, the rest over %d months at %s flat a year, the same offer for both. Financing is the interest and fees paid in the years the car is kept; sold with the loan still running, what's owed is settled then (the interest not run yet waived).",
+				howPct(p.DownPayment), p.Months, howPct(p.Rate)) }
+		</p>
+		@carHowTable(d, [][3]string{{"Financing", d.fmt(d.Cars[0].Financing), d.fmt(d.Cars[1].Financing)}}, false)
+	}
+}
+
+templ carHowSold(d *CarData) {
+	@carHowSection("What it has cost if sold") {
+		<p class="text-zinc-300">
+			The chart adds, year by year, everything paid so far and the value lost by then. Where the lines cross, the car pricier to buy has caught up with the other through lower costs. These are plain amounts, not today's money: the verdict can differ.
+		</p>
+	}
+}
+
+templ carHowDefaults(d *CarData) {
+	@carHowSection("Where the numbers come from") {
+		<ul class="grid gap-1.5 text-zinc-400 list-disc pl-5">
+			<li>Every field you leave empty uses the grey number in it.</li>
+			if d.Market != nil && d.Market.M != nil {
+				if d.Market.M.BuiltIn {
+					<li>{ fmt.Sprintf("Prices, rates and the cars' figures: the app's rough guesses for %s of %s. \"Look up today's\" on the market card has them looked up on the web.", d.Market.Country.Name, d.Market.M.AsOf.Format("Jan 2006")) }</li>
+				} else {
+					<li>{ fmt.Sprintf("Prices, rates and the cars' figures: looked up on the web for %s on %s.", d.Market.Country.Name, d.Market.M.AsOf.Format("2 Jan 2006")) }</li>
+				}
+			}
+			if d.Market != nil && d.Market.HasInflation {
+				<li>{ carHowInflationText(d.Market) }</li>
+			}
+			<li>Your money earns: a 1 year bank deposit's rate, the safe thing the money could do instead.</li>
+			<li>{ "The usual consumption by fuel: " + carHowConsumptions() + " per 100 km." }</li>
+		</ul>
+	}
+}
+
+func carHowConsumptions() string {
+	parts := make([]string, len(models.TripFuels))
+	for i, f := range models.TripFuels {
+		unit := "L"
+		if f.Fuel == models.TripElectric {
+			unit = "kWh"
+		}
+		parts[i] = fmt.Sprintf("%s %s %s", strings.ToLower(f.Label), formatters.FormatNum(f.Per100), unit)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func carHowInflationText(m *MarketInfo) string {
+	text := fmt.Sprintf("Prices rising %s a year: the IMF's inflation for %s, averaged over this year and the next ones", howPct(models.RoundCents(m.Inflation)), m.Country.Name)
+	if s := howInflationYears(m); s != "" {
+		text += " (" + s + ")"
+	}
+	return text + ". The later years are its projections."
+}

@@ -26,6 +26,7 @@ const (
 	vizRose     = "#d85a7f"
 	vizSlate    = "#6b7f99"
 	vizOrchid   = "#d07ce0"
+	vizBrown    = "#b06e24"
 	vizCritical = "#d03b3b"
 )
 
@@ -52,6 +53,8 @@ func aiKindColor(k models.ScanKind) string {
 		return vizSlate
 	case models.ScanTripEstimate:
 		return vizOrchid
+	case models.ScanMarket:
+		return vizBrown
 	default:
 		return vizBlue
 	}

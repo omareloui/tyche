@@ -190,6 +190,7 @@ func (h Handler) aiLimits() map[models.ScanKind]int {
 		models.ScanAsk:          h.ocrCfg.AskQuestionsPerMonth,
 		models.ScanStatement:    h.ocrCfg.StatementImportsPerMonth,
 		models.ScanTripEstimate: h.ocrCfg.TripEstimatesPerMonth,
+		models.ScanMarket:       h.ocrCfg.MarketLookupsPerMonth,
 	}
 }
 
@@ -257,6 +258,7 @@ func (h Handler) adminAIData(r *http.Request) (views.AdminAIData, error) {
 			models.ScanAsk:          h.sqlGuess != nil,
 			models.ScanStatement:    h.statements != nil,
 			models.ScanTripEstimate: h.tripGuess != nil,
+			models.ScanMarket:       h.marketGuess != nil,
 		},
 		Model:         h.ocrCfg.Model,
 		Prices:        h.ocrCfg.Prices(),

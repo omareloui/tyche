@@ -311,6 +311,10 @@ templ PlanPreview(s *models.InstallmentSchedule, sym, problem string) {
 					· { formatters.FormatAmount(s.Extra(), sym) } over the price · { models.ViewRate(s.APR) } a year in effect
 				}
 			</p>
+			<a href={ templ.SafeURL(LoanURLOf(s.Price, s.Plan)) } target="_blank" rel="noopener" class="inline-flex items-center gap-1 justify-self-start text-xs text-sky-300 hover:underline">
+				Look closer: paying early, cash or installments
+				@icons.ExternalLink("12")
+			</a>
 		</div>
 	}
 }

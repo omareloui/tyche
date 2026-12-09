@@ -113,6 +113,9 @@ type ReceiptOCR struct {
 	// TripEstimatesPerMonth is how many trip estimates (trip planner) a
 	// tenant may ask for a calendar month.
 	TripEstimatesPerMonth int
+	// MarketLookupsPerMonth is how many market numbers lookups (the big
+	// purchase tools) a tenant may ask for a calendar month.
+	MarketLookupsPerMonth int
 	// MerchantModel matches the sms' unknown merchants (a call per ingested
 	// batch with some), Model when empty: a cheap model fits.
 	MerchantModel string
@@ -162,6 +165,7 @@ func GetReceiptOCR() ReceiptOCR {
 		TaxRulesPerMonth:         max(getEnvironmentIntWithDefault("TAX_RULES_PER_MONTH", 10), 0),
 		VisaRulesPerMonth:        max(getEnvironmentIntWithDefault("VISA_RULES_PER_MONTH", 10), 0),
 		TripEstimatesPerMonth:    max(getEnvironmentIntWithDefault("TRIP_ESTIMATES_PER_MONTH", 20), 0),
+		MarketLookupsPerMonth:    max(getEnvironmentIntWithDefault("MARKET_LOOKUPS_PER_MONTH", 5), 0),
 		MerchantModel:            getEnvironmentValueWithDefault("GEMINI_MERCHANT_MODEL", ""),
 		MerchantThinkingLevel:    getEnvironmentValueWithDefault("GEMINI_MERCHANT_THINKING_LEVEL", ""),
 		MerchantGuessesPerMonth:  max(getEnvironmentIntWithDefault("MERCHANT_GUESSES_PER_MONTH", 100), 0),

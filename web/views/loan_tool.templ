@@ -1,0 +1,445 @@
+package views
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/omareloui/tyche/internal/jwt"
+	"github.com/omareloui/tyche/internal/models"
+	"github.com/omareloui/tyche/web/views/components"
+	"github.com/omareloui/tyche/web/views/form"
+	"github.com/omareloui/tyche/web/views/icons"
+	"github.com/omareloui/tyche/web/views/layouts"
+)
+
+// loanParams are the loan tool's query string fields: the plan's (as in
+// installmentPlanInputs) and the tool's own.
+var loanParams = []string{
+	"amount", "strategy", "installments", "installment_amount", "term_by", "installments_total", "rate", "rate_period",
+	"down_payment", "down_payment_unit", "admin_fee", "admin_fee_unit", "admin_fee_financed", "monthly_fee",
+	"insurance_rate", "balloon_pct", "grace_months", "extra", "lump", "lump_month", "penalty", "opp", "infl",
+}
+
+// LoanURL is the loan tool's page with the form's filled fields.
+func LoanURL(v url.Values) string {
+	q := url.Values{}
+	for _, k := range loanParams {
+		if s := v.Get(k); s != "" {
+			q.Set(k, s)
+		}
+	}
+	if len(q) == 0 {
+		return "/tools/loan"
+	}
+	return "/tools/loan?" + q.Encode()
+}
+
+// LoanURLOf is the loan tool's page filled with a price and its plan, to
+// look closer at a plan made elsewhere (a wish's, the "Plan it" drawer's).
+func LoanURLOf(price float64, p models.InstallmentPlan) string {
+	f := func(v float64) string {
+		if v == 0 {
+			return ""
+		}
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	unit := func(pct bool) string {
+		if pct {
+			return UnitPct
+		}
+		return ""
+	}
+	v := url.Values{}
+	v.Set("amount", f(price))
+	v.Set("strategy", p.Strategy.String())
+	if p.Months > 0 {
+		v.Set("installments", strconv.Itoa(p.Months))
+		if p.Amount > 0 {
+			v.Set("installments_total", f(models.RoundCents(p.Amount*float64(p.Months))))
+		}
+	} else if p.Amount > 0 {
+		v.Set("term_by", TermByAmount)
+		v.Set("installment_amount", f(p.Amount))
+	}
+	v.Set("rate", f(p.Rate))
+	if p.RatePeriod == models.RatePerMonth {
+		v.Set("rate_period", p.RatePeriod.String())
+	}
+	v.Set("down_payment", f(p.DownPayment))
+	v.Set("down_payment_unit", unit(p.DownPaymentPct))
+	v.Set("admin_fee", f(p.AdminFee))
+	v.Set("admin_fee_unit", unit(p.AdminFeePct))
+	if p.AdminFeeFinanced {
+		v.Set("admin_fee_financed", "on")
+	}
+	v.Set("monthly_fee", f(p.MonthlyFee))
+	v.Set("insurance_rate", f(p.InsuranceRate))
+	v.Set("balloon_pct", f(p.BalloonPct))
+	if p.GraceMonths > 0 {
+		v.Set("grace_months", strconv.Itoa(p.GraceMonths))
+	}
+	return LoanURL(v)
+}
+
+// LoanForm is the loan tool's own fields, as typed.
+type LoanForm struct {
+	Price                                string
+	Extra, Lump, LumpMonth, Penalty      string
+	Opp, Infl                            string
+}
+
+// LoanData is the loan tool: its form and what it comes to.
+type LoanData struct {
+	Form   LoanForm
+	Plan   InstallmentPlanFD
+	Cur    models.Currency
+	Market *MarketInfo
+
+	// S is the plan worked out, nil until it can be.
+	S     *models.InstallmentSchedule
+	Years []models.LoanYear
+	// Base is the plan run month by month, Prepaid paid off early (nil when
+	// nothing is).
+	Base, Prepaid *models.PrepayResult
+	// Opp is what the money could earn instead (% a year), Infl the
+	// inflation to expect, each when Has.
+	Opp, Infl       float64
+	HasOpp, HasInfl bool
+	Today           time.Time
+	Hint, Error     string
+}
+
+func (d *LoanData) sym() string { return d.Cur.Symbol }
+
+func (d *LoanData) fmt(v float64) string { return d.Cur.Format(v) }
+
+// LoanTool is the loan tool.
+templ LoanTool(claims *jwt.AccessClaims, balances []models.Balance, d *LoanData) {
+	@layouts.Main(claims, "Loan", balances) {
+		@components.Container() {
+			@toolCrumbs("loan", false)
+			@components.MainHeader("Loan")
+			<div class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-start">
+				<div class="grid gap-4">
+					@loanForm(d)
+					@MarketCard(d.Market)
+				</div>
+				<div id="loan-result" aria-live="polite">
+					@LoanResult(d)
+				</div>
+			</div>
+		}
+	}
+}
+
+func loanScope(d *LoanData) string {
+	symJSON, _ := json.Marshal(d.sym())
+	strategyJSON, _ := json.Marshal(d.Plan.strategy())
+	return fmt.Sprintf("moneyInputs({}, %s, %q, %s)", symJSON, PayInstallments, strategyJSON)
+}
+
+templ loanForm(d *LoanData) {
+	<form
+		id="loan-form"
+		hx-get="/tools/loan/result"
+		hx-trigger={ "input delay:500ms, change, " + MarketUpdatedEvent + " from:body" }
+		hx-target="#loan-result"
+		hx-swap="innerHTML"
+		hx-sync="this:replace"
+		@submit.prevent
+		x-data={ loanScope(d) }
+		@change="onChange($event)"
+		class="grid gap-4 p-5 rounded-3xl bg-zinc-700/20 ring-1 ring-zinc-800"
+	>
+		@form.Field("Price", "amount", "loan", icons.Tag("15"), "") {
+			@form.Control("text", "amount", "", "loan", form.FDInput{Value: d.Form.Price}, templ.Attributes{
+				"inputmode": "decimal", "autocomplete": "off", "data-money": true, "x-mask:dynamic": moneyMask, ":placeholder": "money(1000000)",
+			})
+			<p class="mt-1 text-xs text-zinc-500">What it costs paid in cash, in { d.Cur.String }</p>
+		}
+		@installmentPlanInputs(&d.Plan, "loan", false, false)
+		<details
+			class="group rounded-2xl border border-zinc-800 bg-zinc-800/20"
+			if d.Form.Extra != "" || d.Form.Lump != "" {
+				open
+			}
+		>
+			<summary class="flex items-center justify-between gap-2 px-4 py-3 list-none cursor-pointer select-none text-zinc-300 [&::-webkit-details-marker]:hidden">
+				<span>Paying it off early</span>
+				@icons.ChevronDown("16", &templ.Attributes{"class": "text-zinc-500 transition-transform group-open:rotate-180"})
+			</summary>
+			<div class="grid sm:grid-cols-2 gap-4 px-4 pb-4">
+				@form.Field("Extra a month", "extra", "loan", icons.Coins("15"), "") {
+					@form.Control("text", "extra", "", "loan", form.FDInput{Value: d.Form.Extra}, templ.Attributes{
+						"inputmode": "decimal", "autocomplete": "off", "data-money": true, "x-mask:dynamic": moneyMask, ":placeholder": "money(0)",
+					})
+				}
+				@form.Field("Penalty, % of what's paid early", "penalty", "loan", icons.Hash("15"), "") {
+					@form.Control("text", "penalty", "0", "loan", form.FDInput{Value: d.Form.Penalty}, templ.Attributes{
+						"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": pctMask,
+					})
+				}
+				@form.Field("A lump sum", "lump", "loan", icons.Banknote("15"), "") {
+					@form.Control("text", "lump", "", "loan", form.FDInput{Value: d.Form.Lump}, templ.Attributes{
+						"inputmode": "decimal", "autocomplete": "off", "data-money": true, "x-mask:dynamic": moneyMask, ":placeholder": "money(0)",
+					})
+				}
+				@form.Field("On month", "lump_month", "loan", icons.Calendar("15"), "") {
+					@form.Control("text", "lump_month", "e.g. 12", "loan", form.FDInput{Value: d.Form.LumpMonth}, templ.Attributes{
+						"inputmode": "numeric", "autocomplete": "off", "x-mask": "999",
+					})
+				}
+			</div>
+		</details>
+		<div class="grid grid-cols-2 gap-3">
+			@form.Field("Your money earns", "opp", "loan", icons.Bank("15"), "") {
+				@form.Control("text", "opp", loanDefaultPct(d.Market.CD1y()), "loan", form.FDInput{Value: d.Form.Opp}, templ.Attributes{
+					"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": pctMask,
+				})
+				<p class="mt-1 text-xs text-zinc-500">% a year, e.g. a deposit's</p>
+			}
+			@form.Field("Inflation", "infl", "loan", icons.TrendingUp("15"), "") {
+				@form.Control("text", "infl", loanDefaultPct(d.Market.Inflation, d.Market.HasInflation), "loan", form.FDInput{Value: d.Form.Infl}, templ.Attributes{
+					"inputmode": "decimal", "autocomplete": "off", "x-mask:dynamic": pctMask,
+				})
+				<p class="mt-1 text-xs text-zinc-500">% a year to expect</p>
+			}
+		</div>
+	</form>
+}
+
+// loanDefaultPct is a rate field's placeholder: the value used when left
+// empty.
+func loanDefaultPct(v float64, ok bool) string {
+	if !ok {
+		return "%"
+	}
+	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64) + "%"
+}
+
+// LoanResult is what the form comes to.
+templ LoanResult(d *LoanData) {
+	switch {
+		case d.Error != "":
+			<p class="flex gap-2 p-4 rounded-2xl bg-red-500/10 ring-1 ring-red-500/30 text-sm text-red-200">
+				@icons.Warning("16", &templ.Attributes{"class": "shrink-0 mt-0.5"})
+				{ d.Error }
+			</p>
+		case d.S == nil:
+			<div class="grid place-items-center gap-3 p-10 rounded-3xl ring-1 ring-dashed ring-zinc-800 text-center text-zinc-500">
+				@icons.Bank("32")
+				<p class="max-w-xs text-sm">{ d.Hint }</p>
+			</div>
+		default:
+			<div class="grid gap-4">
+				@loanHeadline(d)
+				@loanVerdicts(d)
+				if d.Prepaid != nil {
+					@loanPrepaid(d)
+				}
+				if len(d.Years) > 1 {
+					@loanYearsChart(d)
+				}
+				@components.GlassCard("grid gap-3 p-5 sm:p-6") {
+					<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Payments</h3>
+					@planBreakdown(d.S, d.sym(), d.Today, false)
+				}
+			</div>
+	}
+}
+
+// loanRateText is what the plan's rate is quoted as, and what it is.
+func loanRateText(s *models.InstallmentSchedule) (quoted, truly string) {
+	p := s.Plan
+	period := "a year"
+	if p.RatePeriod == models.RatePerMonth {
+		period = "a month"
+	}
+	rate := strconv.FormatFloat(p.Rate, 'f', -1, 64) + "%"
+	switch p.Strategy {
+	case models.StrategyFlat:
+		quoted = "Quoted " + rate + " flat " + period
+	case models.StrategyReducing, models.StrategyDecreasing:
+		quoted = rate + " " + period + " on what's left"
+	default:
+		quoted = "A fixed amount a month"
+	}
+	return quoted, models.ViewRate(s.APR) + " a year"
+}
+
+templ loanHeadline(d *LoanData) {
+	{{ s := d.S }}
+	{{ quoted, truly := loanRateText(s) }}
+	@components.GlassCard("grid gap-5 p-5 sm:p-6", "bg-sky-400/10", "bg-orange-400/10") {
+		<div class="grid gap-1">
+			<p class="text-sm text-zinc-400">{ quoted }, it really costs</p>
+			<p class={ "text-3xl sm:text-4xl font-bold tabular-nums", templ.KV("text-zinc-50", aprClass(s.APR) == ""), aprClass(s.APR) }>{ truly }</p>
+			<p class="text-xs text-zinc-500">
+				The effective yearly rate, fees included: what a bank's deposit would have to pay to match it.
+				if (s.Plan.Strategy == models.StrategyReducing || s.Plan.Strategy == models.StrategyDecreasing) && s.APR > 0 {
+					{ fmt.Sprintf("Quoted flat, it would be %s.", models.ViewRate(models.EquivalentFlat(s.APR, len(s.Rows)))) }
+				}
+			</p>
+		</div>
+		<dl class="grid grid-cols-2 gap-2">
+			@affordStat("Monthly", planMonthly(s, d.sym()), "")
+			@affordStat("Months", strconv.Itoa(len(s.Rows)), "")
+			@affordStat("Total paid", d.fmt(s.TotalPaid), "")
+			@affordStat("Over the price", d.fmt(s.Extra()), "")
+		</dl>
+	}
+}
+
+// loanVerdicts weigh the loan against inflation and against paying cash.
+templ loanVerdicts(d *LoanData) {
+	{{ s := d.S }}
+	if d.HasInfl || d.HasOpp {
+		<div class="grid gap-3 sm:grid-cols-2">
+			if d.HasInfl {
+				{{ real := models.RealRate(s.APR, d.Infl) }}
+				{{ worth := s.PresentValue(d.Infl) }}
+				<div class="grid gap-1.5 p-4 rounded-2xl bg-zinc-800/30 ring-1 ring-zinc-800 text-sm">
+					<p class="flex items-center gap-1.5 text-xs text-zinc-500">
+						@icons.TrendingUp("13")
+						{ "After " + loanDefaultPct(d.Infl, true) + " inflation a year" }
+					</p>
+					<p class="text-lg font-semibold tabular-nums text-zinc-100">{ models.ViewRate(real) } a year in buying power</p>
+					<p class="text-zinc-400">
+						if real < 0 {
+							Prices rise faster than the loan costs: inflation pays part of it.
+						}
+						{ fmt.Sprintf("All the payments are worth %s in today's money, against a price of %s.", d.fmt(worth), d.fmt(s.Price)) }
+					</p>
+				</div>
+			}
+			if d.HasOpp {
+				{{ worth := s.PresentValue(d.Opp) }}
+				{{ ahead := s.Price - worth }}
+				<div class={ "grid gap-1.5 p-4 rounded-2xl ring-1 text-sm", templ.KV("bg-emerald-500/10 ring-emerald-500/30", ahead > 0), templ.KV("bg-zinc-800/30 ring-zinc-800", ahead <= 0) }>
+					<p class="flex items-center gap-1.5 text-xs text-zinc-500">
+						@icons.Scale("13")
+						Cash or installments
+					</p>
+					if ahead > 0 {
+						<p class="text-lg font-semibold text-zinc-100">Installments win by { d.fmt(ahead) }</p>
+						<p class="text-zinc-400">
+							{ fmt.Sprintf("Your money earns %s, more than the loan's %s: keeping the cash where it earns and paying from it leaves you ahead, in today's money.", loanDefaultPct(d.Opp, true), models.ViewRate(s.APR)) }
+						</p>
+					} else {
+						<p class="text-lg font-semibold text-zinc-100">Cash wins by { d.fmt(-ahead) }</p>
+						<p class="text-zinc-400">
+							{ fmt.Sprintf("The loan costs %s, more than your money earns (%s): paying cash saves that, in today's money.", models.ViewRate(s.APR), loanDefaultPct(d.Opp, true)) }
+						</p>
+					}
+				</div>
+			}
+		</div>
+	}
+}
+
+templ loanPrepaid(d *LoanData) {
+	{{ p, b := d.Prepaid, d.Base }}
+	@components.GlassCard("grid gap-4 p-5 sm:p-6") {
+		<h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Paying it off early</h3>
+		<p class="text-lg font-semibold text-zinc-100">
+			if p.Saved > 0.005 {
+				You save { d.fmt(p.Saved) }
+			} else {
+				It costs { d.fmt(-p.Saved) } more
+			}
+			if p.MonthsSaved > 0 {
+				<span class="-ml-1 text-zinc-400 font-normal">{ fmt.Sprintf(", done %d %s sooner", p.MonthsSaved, plural(p.MonthsSaved, "month", "months")) }</span>
+			}
+		</p>
+		<dl class="grid grid-cols-2 gap-2">
+			@affordStat("Last payment", fmt.Sprintf("Month %d", p.Months), "")
+			@affordStat("Interest", d.fmt(p.TotalInterest), "")
+			@affordStat("Instead of", d.fmt(b.TotalInterest), "text-zinc-400")
+			@affordStat("Penalties", d.fmt(p.Penalties), "")
+		</dl>
+		<p class="text-sm text-zinc-400">
+			{ fmt.Sprintf("Money paid early earns the loan's %s", models.ViewRate(d.S.APR)) }
+			if d.HasOpp {
+				{ fmt.Sprintf(", against %s where it is now.", loanDefaultPct(d.Opp, true)) }
+			} else {
+				.
+			}
+		</p>
+		<p class="flex gap-1.5 text-xs text-zinc-500">
+			@icons.Info("13", &templ.Attributes{"class": "shrink-0 mt-px"})
+			<span>Worked out the way most banks settle a loan early: the interest not run yet is waived (flat loans included, at their true rate) and the penalty charged on what's paid early; the monthly payment stays, the loan ends sooner. Ask your bank how it settles.</span>
+		</p>
+	}
+}
+
+// Loan chart colors (validated together on the dark surface).
+const (
+	loanPrincipalColor = vizBlue
+	loanInterestColor  = vizOrange
+	loanFeesColor      = vizViolet
+)
+
+func loanYearsMax(ys []models.LoanYear) float64 {
+	top := 0.0
+	for _, y := range ys {
+		top = max(top, y.Total())
+	}
+	return axisOf(top)
+}
+
+func loanYearLabels(ys []models.LoanYear) []string {
+	ls := make([]string, len(ys))
+	for i, y := range ys {
+		ls[i] = "Y" + strconv.Itoa(y.Year)
+	}
+	return ls
+}
+
+func loanYearTooltip(d *LoanData, y models.LoanYear) []string {
+	t := []string{fmt.Sprintf("Year %d", y.Year), "Principal " + d.fmt(y.Principal), "Interest " + d.fmt(y.Interest)}
+	if y.Fees > 0 {
+		t = append(t, "Fees "+d.fmt(y.Fees))
+	}
+	return append(t, "Owed after "+d.fmt(y.Left))
+}
+
+func loanHasFees(ys []models.LoanYear) bool {
+	for _, y := range ys {
+		if y.Fees > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+templ loanLegend(color, label string) {
+	<span class="inline-flex items-center gap-1.5">
+		<span class="size-2.5 rounded-sm" style={ templ.SafeCSS("background:" + color + ";") }></span>
+		{ label }
+	</span>
+}
+
+// loanYearsChart is what each year's payments go to, stacked.
+templ loanYearsChart(d *LoanData) {
+	{{ ys := d.Years }}
+	{{ top := loanYearsMax(ys) }}
+	@adminChartCard("Each year's payments") {
+		<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+			@loanLegend(loanPrincipalColor, "Principal")
+			@loanLegend(loanInterestColor, "Interest")
+			if loanHasFees(ys) {
+				@loanLegend(loanFeesColor, "Fees")
+			}
+		</div>
+		@adminBarPlot(top, loanYearLabels(ys), max(1, len(ys)/12)) {
+			for _, y := range ys {
+				@adminBar([]adminSegment{{y.Principal, loanPrincipalColor}, {y.Interest, loanInterestColor}, {y.Fees, loanFeesColor}}, top, loanYearTooltip(d, y))
+			}
+		}
+		<p class="text-xs text-zinc-500">{ fmt.Sprintf("In %s. The interest comes first on a reducing loan, evenly on a flat one.", d.Cur.String) }</p>
+	}
+}

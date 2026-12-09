@@ -17,6 +17,7 @@ import (
 	"github.com/omareloui/tyche/internal/sqlguess"
 	"github.com/omareloui/tyche/internal/statementocr"
 	"github.com/omareloui/tyche/internal/taxguess"
+	"github.com/omareloui/tyche/internal/marketguess"
 	"github.com/omareloui/tyche/internal/tripguess"
 	"github.com/omareloui/tyche/internal/txguess"
 	"github.com/omareloui/tyche/internal/valid"
@@ -67,6 +68,9 @@ type Handler struct {
 	// tripGuess estimates the trip planner's prices, nil when off (its
 	// prices and limit in ocrCfg).
 	tripGuess tripguess.Estimator
+	// marketGuess looks a country's market numbers up for the big purchase
+	// tools, nil when off.
+	marketGuess marketguess.Estimator
 	// geo places the merchants' branches on a map from their maps links or
 	// addresses.
 	geo mapsgeo.Resolver

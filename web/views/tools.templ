@@ -41,6 +41,7 @@ var toolGroups = []toolGroup{
 	{Key: "pay", Title: "Pay & taxes", Text: "What a salary comes to after tax.", Icon: icons.Wallet("16")},
 	{Key: "abroad", Title: "Moving abroad", Text: "What another country costs, and whether you can go.", Icon: icons.Globe("16")},
 	{Key: "plan", Title: "Planning ahead", Text: "Your money over the years.", Icon: icons.Clock("16")},
+	{Key: "big", Title: "Big purchases", Text: "Loans, cars and homes over the years.", Icon: icons.Home("16")},
 }
 
 var toolCatalog = []tool{
@@ -115,6 +116,26 @@ var toolCatalog = []tool{
 		Keywords: "prices cpi buying power value money past year",
 		Icon:     icons.TrendingUp("22"),
 		Tint:     "bg-amber-400/15 text-amber-300",
+	},
+	{
+		Key:      "loan",
+		Group:    "big",
+		Href:     "/tools/loan",
+		Title:    "Loan: the true rate",
+		Text:     "What a loan quoted flat really costs a year, its payments, paying it off early, and whether cash or installments win.",
+		Keywords: "apr flat rate reducing interest amortization schedule installments mortgage car loan early payoff prepayment penalty bank",
+		Icon:     icons.Bank("22"),
+		Tint:     "bg-sky-400/15 text-sky-300",
+	},
+	{
+		Key:      "car",
+		Group:    "big",
+		Href:     "/tools/car",
+		Title:    "Car: what it really costs",
+		Text:     "Two cars side by side (an EV against petrol by default) over the years: fuel or charging, upkeep, insurance, the value lost and a loan.",
+		Keywords: "ev electric petrol gasoline diesel hybrid total cost of ownership tco fuel charging depreciation resale insurance maintenance compare",
+		Icon:     icons.Car("22"),
+		Tint:     "bg-teal-400/15 text-teal-300",
 	},
 }
 
