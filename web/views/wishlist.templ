@@ -123,7 +123,7 @@ templ Wishlist(items []models.WishlistItem, ws *models.WorkSettings, defaultCur 
 			@wishlistGroup("Cooling off", icons.Hourglass("16"), cooling, ws, defaultCur)
 		}
 		if len(onHold) > 0 {
-			@wishlistGroup("On hold", icons.Pause("16"), onHold, ws, defaultCur)
+			@wishlistFoldedGroup("On hold", icons.Pause("16"), onHold, ws, defaultCur)
 		}
 		if len(ready)+len(cooling)+len(onHold) == 0 {
 			<div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-dashed border-zinc-800">
@@ -137,18 +137,7 @@ templ Wishlist(items []models.WishlistItem, ws *models.WorkSettings, defaultCur 
 			</div>
 		}
 		if len(decided) > 0 {
-			<details class="group">
-				<summary class="flex items-center gap-2 mb-3 list-none cursor-pointer select-none text-zinc-500 hover:text-zinc-300 [&::-webkit-details-marker]:hidden">
-					@icons.Check("16")
-					<h3 class="text-sm font-semibold uppercase tracking-wider">Decided</h3>
-					@icons.ChevronDown("16", &templ.Attributes{"class": "transition-transform group-open:rotate-180"})
-				</summary>
-				<div class="grid sm:grid-cols-2 gap-4">
-					for _, item := range decided {
-						@WishlistItem(&item, ws, defaultCur)
-					}
-				</div>
-			</details>
+			@wishlistFoldedGroup("Decided", icons.Check("16"), decided, ws, defaultCur)
 		}
 	</section>
 }
@@ -210,6 +199,23 @@ templ wishlistGroup(title string, icon templ.Component, items []models.WishlistI
 			}
 		</div>
 	</div>
+}
+
+// wishlistFoldedGroup is a group that starts collapsed, for the wishes not
+// waiting on a decision now (on hold, decided).
+templ wishlistFoldedGroup(title string, icon templ.Component, items []models.WishlistItem, ws *models.WorkSettings, defaultCur *models.Currency) {
+	<details class="group">
+		<summary class="flex items-center gap-2 mb-3 list-none cursor-pointer select-none text-zinc-500 hover:text-zinc-300 [&::-webkit-details-marker]:hidden">
+			@icon
+			<h3 class="text-sm font-semibold uppercase tracking-wider">{ title }</h3>
+			@icons.ChevronDown("16", &templ.Attributes{"class": "transition-transform group-open:rotate-180"})
+		</summary>
+		<div class="grid sm:grid-cols-2 gap-4">
+			for _, item := range items {
+				@WishlistItem(&item, ws, defaultCur)
+			}
+		</div>
+	</details>
 }
 
 templ WishlistItem(item *models.WishlistItem, ws *models.WorkSettings, defaultCur *models.Currency) {
