@@ -101,7 +101,7 @@ func main() {
 	h := handler.New(repo, valid, sani, fxJob, smsTemplates, badges)
 	h.SetCostOfLiving(startCostOfLiving(ctx, l, costofliving.NewJob(sharedDB, sharedQ, config.GetColFetchInterval())))
 	// Parcels are checked in the background, politely (parceltrack.Tracker).
-	parcels := parceltrack.NewService(sharedQ, parceltrack.NewTracker(parceltrack.NewA1Post()))
+	parcels := parceltrack.NewService(sharedQ, parceltrack.NewTracker(parceltrack.NewA1Post(), parceltrack.NewFourPX()))
 	go parcels.Run(ctx)
 	h.SetParcels(parcels)
 	// A nil *Client in the interface would read as on.

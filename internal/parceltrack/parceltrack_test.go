@@ -2,7 +2,9 @@ package parceltrack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -363,7 +365,124 @@ func TestCarrierURL(t *testing.T) {
 	if got := CarrierOf("a1post").URL("A/B C"); got != "https://a1post.bg/en/track/A%2FB%20C" {
 		t.Errorf("escaped url = %q", got)
 	}
+	if got := CarrierOf("4px").URL("4PX3003513234358CN"); got != "https://track.4px.com/#/result/0/4PX3003513234358CN" {
+		t.Errorf("4px url = %q", got)
+	}
 	if got := CarrierOf("nope").URL("X"); got != "" {
 		t.Errorf("unknown carrier url = %q", got)
+	}
+}
+
+func fourPXServer(t *testing.T, status int, page string) *FourPX {
+	t.Helper()
+	body := []byte("<html>not json</html>")
+	if page != "" {
+		var err error
+		if body, err = os.ReadFile(filepath.Join("testdata", page)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.Header.Get("User-Agent") != UserAgent {
+			t.Errorf("user agent = %q", r.Header.Get("User-Agent"))
+		}
+		var req struct {
+			QueryCodes []string `json:"queryCodes"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.QueryCodes) != 1 || req.QueryCodes[0] != "4PX3003513234358CN" {
+			t.Errorf("query codes = %v (%v)", req.QueryCodes, err)
+		}
+		w.WriteHeader(status)
+		w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	f := NewFourPX()
+	f.Endpoint = srv.URL
+	return f
+}
+
+func TestFourPXTrack(t *testing.T) {
+	f := fourPXServer(t, http.StatusOK, "4px_found.json")
+	info, err := f.Track(t.Context(), "4PX3003513234358CN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Events) != 1 {
+		t.Fatalf("events = %d, want 1", len(info.Events))
+	}
+	if want := time.Date(2026, 12, 9, 6, 58, 56, 0, time.UTC); !info.Events[0].At.Equal(want) {
+		t.Errorf("event at %v, want %v", info.Events[0].At, want)
+	}
+	if info.Events[0].Description != "Parcel information received" {
+		t.Errorf("event = %q", info.Events[0].Description)
+	}
+	if info.Status != StatusInfoReceived {
+		t.Errorf("status = %s, want info received", info.Status)
+	}
+}
+
+func TestFourPXErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		page   string
+		want   error
+	}{
+		{"not found", http.StatusOK, "4px_not_found.json", ErrNotFound},
+		{"forbidden", http.StatusForbidden, "", ErrBlocked},
+		{"too many", http.StatusTooManyRequests, "", ErrBlocked},
+		{"down", http.StatusBadGateway, "", ErrBlocked},
+		{"other page", http.StatusOK, "", ErrLayout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := fourPXServer(t, tt.status, tt.page)
+			if _, err := f.Track(t.Context(), "4PX3003513234358CN"); !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseFourPX(t *testing.T) {
+	parse := func(t *testing.T, status int, tracks string) *Info {
+		t.Helper()
+		var r fourPXResponse
+		raw := fmt.Sprintf(`{"result":1,"data":[{"status":%d,"tracks":%s}]}`, status, tracks)
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			t.Fatal(err)
+		}
+		info, err := parseFourPX(&r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+
+	// oldest first in, newest first out, the location kept
+	info := parse(t, 1, `[
+		{"tkDesc":"Parcel information received","tkLocation":"","tkDate":"2026-12-09T06:58:56.000+0000"},
+		{"tkDesc":"Departed  facility","tkLocation":" SHENZHEN ","tkDate":"2026-12-10T01:00:00.000+0000"}]`)
+	if got := info.Events[0].Description; got != "Departed facility — SHENZHEN" {
+		t.Errorf("newest event = %q", got)
+	}
+	if info.Status != StatusInTransit {
+		t.Errorf("status = %s, want in transit", info.Status)
+	}
+
+	one := `[{"tkDesc":"Arrived at destination","tkLocation":"","tkDate":"2026-12-12T01:00:00.000+0000"},{"tkDesc":"Parcel information received","tkLocation":"","tkDate":"2026-12-09T06:58:56.000+0000"}]`
+	for code, want := range map[int]Status{0: StatusException, 1: StatusInTransit, 2: StatusDelivered, 4: StatusPickup, 5: StatusException, 6: StatusInTransit, 99: StatusInTransit} {
+		if got := parse(t, code, one).Status; got != want {
+			t.Errorf("4px status %d = %s, want %s", code, got, want)
+		}
+	}
+
+	// the events' words win over 4PX's in transit
+	failed := `[{"tkDesc":"Delivery attempt failed","tkLocation":"CAIRO","tkDate":"2026-12-12T01:00:00.000+0000"}]`
+	if got := parse(t, 1, failed).Status; got != StatusDeliveryFailure {
+		t.Errorf("failed delivery = %s", got)
 	}
 }

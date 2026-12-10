@@ -101,6 +101,7 @@ var (
 // carriers are the carriers with a scraper, by key: their name, logo (a
 // brand icon's slug, web/brand-icons, and its color) and tracking page.
 var carriers = map[string]Carrier{
+	"4px":    {Key: "4px", Name: "4PX", Icon: "4px", Color: "FF6400", TrackURL: "https://track.4px.com/#/result/0/%s"},
 	"a1post": {Key: "a1post", Name: "A1 Post", Icon: "a1post", Color: "FBA511", TrackURL: a1Endpoint + "/%s"},
 }
 
