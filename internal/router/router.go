@@ -475,6 +475,7 @@ func New(h *handler.Handler) Router {
 	mux.Handle("PUT /settings/month", handle(h.SetMonthStart, middleware.HTMXOnly))
 	mux.Handle("PUT /settings/work", handle(h.SetWorkSettings, middleware.HTMXOnly))
 	mux.Handle("PUT /settings/account", handle(h.SetDefaultAccountSettings, middleware.HTMXOnly))
+	mux.Handle("PUT /settings/sms", handle(h.SetSMSSettings, middleware.HTMXOnly))
 	mux.Handle("PUT /settings/ai", handle(h.SetAISettings, middleware.HTMXOnly))
 	mux.Handle("GET /security", handle(h.Security))
 	mux.Handle("POST /security/encryption", handle(h.EnableEncryption, middleware.HTMXOnly))

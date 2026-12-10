@@ -290,26 +290,12 @@ func (r *Repository) FixBalances(ctx context.Context, fixes []models.BalanceFix,
 	changed := 0
 	err := r.transact(ctx, func(qtx *queries.Queries) error {
 		for _, f := range fixes {
-			diff, err := balanceFixDiff(ctx, qtx, f)
+			fixed, err := r.fixBalanceWithTxn(ctx, qtx, f, at)
 			if err != nil {
 				return err
 			}
-			if diff == 0 {
-				continue
-			}
-			changed++
-
-			tx := &models.Transaction{
-				ID:          idgen.New(),
-				Account:     models.Account{ID: f.AccountID},
-				Amount:      diff,
-				Kind:        models.AdjustmentTxKind,
-				Description: models.BalanceFixDescription,
-				ScheduledTo: at,
-				FulfilledAt: at,
-			}
-			if err := r.createTransactionAndApplyToAccountIfNeededWithTxn(ctx, qtx, tx); err != nil {
-				return err
+			if fixed {
+				changed++
 			}
 		}
 		return nil
@@ -319,6 +305,28 @@ func (r *Repository) FixBalances(ctx context.Context, fixes []models.BalanceFix,
 	}
 	l.Debug("fixed balances", zap.Int("changed", changed))
 	return changed, nil
+}
+
+// fixBalanceWithTxn sets f's account balance to f, recording the difference
+// as an adjustment transaction fulfilled at `at`. It tells if it changed.
+func (r *Repository) fixBalanceWithTxn(ctx context.Context, qtx *queries.Queries, f models.BalanceFix, at time.Time) (bool, error) {
+	diff, err := balanceFixDiff(ctx, qtx, f)
+	if err != nil || diff == 0 {
+		return false, err
+	}
+	tx := &models.Transaction{
+		ID:          idgen.New(),
+		Account:     models.Account{ID: f.AccountID},
+		Amount:      diff,
+		Kind:        models.AdjustmentTxKind,
+		Description: models.BalanceFixDescription,
+		ScheduledTo: at,
+		FulfilledAt: at,
+	}
+	if err := r.createTransactionAndApplyToAccountIfNeededWithTxn(ctx, qtx, tx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // SetBalances overwrites each account's balance with its fix, leaving no

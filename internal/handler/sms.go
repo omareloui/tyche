@@ -72,6 +72,9 @@ type smsContext struct {
 	aiMerchants bool
 	guesses     map[string]models.MerchantGuess
 	rejected    map[string]bool
+	// balanceSync tells the user has the accounts' balances set to the
+	// available balance their sms state.
+	balanceSync bool
 }
 
 func (h *Handler) IngestSMS(w http.ResponseWriter, r *http.Request) ([]byte, error) {
@@ -165,7 +168,7 @@ func (h *Handler) processSMS(ctx context.Context, sctx *smsContext, msg *models.
 	l := logger.FromCtx(ctx)
 
 	m, err := sctx.registry.Parse(msg.Sender, msg.Body)
-	msg.TemplateID = ""
+	msg.TemplateID, msg.BalanceFix = "", nil
 	if m != nil {
 		msg.TemplateID = m.Template.ID
 	}
@@ -219,6 +222,10 @@ func (h *Handler) processSMS(ctx context.Context, sctx *smsContext, msg *models.
 		l.Info("created counterparty from sms", zap.String("id", newCp.ID))
 		// later messages in the same batch match it instead of creating it again
 		sctx.counterparties = append(sctx.counterparties, *newCp)
+	}
+
+	if sctx.balanceSync {
+		msg.BalanceFix = smsingest.BalanceFix(m.SMS, tx, sctx.accounts)
 	}
 
 	msg.Status, msg.Error = models.SMSStatusParsed, ""
@@ -472,6 +479,9 @@ func (h *Handler) loadSMSContext(ctx context.Context) (*smsContext, error) {
 		guesses: map[string]models.MerchantGuess{}, rejected: map[string]bool{},
 	}
 	if sctx.aiMerchants, err = h.repo.GetAIMerchants(ctx); err != nil {
+		return nil, err
+	}
+	if sctx.balanceSync, err = h.repo.GetSMSBalanceSync(ctx); err != nil {
 		return nil, err
 	}
 	guesses, err := h.repo.GetMerchantGuesses(ctx)

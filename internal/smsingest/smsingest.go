@@ -133,6 +133,39 @@ func BuildTransaction(
 	return tx, nil
 }
 
+// BalanceFix is the balance of tx's account the sms states after tx (its
+// available balance, a credit card's available limit), nil when it states
+// none or it can't be trusted for that account: the balance is of another
+// account (a transfer matched on its receiving side), in another currency, or
+// a credit card with no limit set to turn its available limit into a debt.
+func BalanceFix(sms *smsparser.SMS, tx *models.Transaction, accounts []models.Account) *models.BalanceFix {
+	if sms == nil || tx == nil || sms.AvailableBalance == 0 {
+		return nil
+	}
+	if from := matchAccount(sms.AccountID, sms.Currency, accounts); from == nil || from.ID != tx.Account.ID {
+		return nil
+	}
+	acc := &tx.Account
+	if cur := sms.AvailableBalanceCurrency; cur != "" && !strings.EqualFold(cur, acc.Currency.String) {
+		return nil
+	}
+
+	entry := sms.AvailableBalance
+	switch acc.Kind.Enum {
+	case models.AccKindBankAcc, models.AccKindCash:
+	case models.AccKindCreditCard:
+		if acc.CardLimit <= 0 {
+			return nil
+		}
+		// what's owed, negative: the limit not available
+		entry -= acc.CardLimit
+	default:
+		return nil
+	}
+	fix := acc.FixOfBankEntry(acc.Currency.Round(entry))
+	return &fix
+}
+
 // maxClockSkew is how far after receiving it an sms date can be, more is
 // taken as a misread date.
 const maxClockSkew = time.Hour

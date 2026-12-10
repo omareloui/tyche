@@ -36,4 +36,7 @@ type SMSMessage struct {
 	// asked for.
 	TemplateGuess *SMSTemplateGuess
 	CreatedAt     time.Time
+	// BalanceFix is the balance the sms says its transaction's account has
+	// after it, set when the user syncs balances from sms (not stored).
+	BalanceFix *BalanceFix
 }

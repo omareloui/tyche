@@ -339,3 +339,82 @@ func TestHash(t *testing.T) {
 		t.Error("hash should depend on received time")
 	}
 }
+
+func TestBalanceFix(t *testing.T) {
+	limited := cibCard
+	limited.CardLimit = 50000
+	saving := hsbcEGP
+	saving.SetAside = 1000
+	accs := []models.Account{saving, hsbcUSD, limited, cash}
+
+	tests := []struct {
+		name string
+		sms  smsparser.SMS
+		accs []models.Account
+		// wantAcc is the fixed account, empty for no fix
+		wantAcc    string
+		wantAmount float64
+	}{
+		{
+			name:       "bank account, set aside kept out",
+			sms:        smsparser.SMS{TxKind: models.ExpenseTxKind, AccountID: "123-456***-789", Currency: "EGP", Amount: 100, AvailableBalance: 49647.85, AvailableBalanceCurrency: "EGP"},
+			wantAcc:    "hsbc-egp",
+			wantAmount: 48647.85,
+		},
+		{
+			name:       "no balance currency is the account's",
+			sms:        smsparser.SMS{TxKind: models.IncomeTxKind, AccountID: "123-456***-789", Currency: "EGP", Amount: 100, AvailableBalance: 5000},
+			wantAcc:    "hsbc-egp",
+			wantAmount: 4000,
+		},
+		{
+			name:       "credit card: available limit to debt",
+			sms:        smsparser.SMS{TxKind: models.ExpenseTxKind, AccountID: "1234", Currency: "USD", Amount: 30, AvailableBalance: 47500, AvailableBalanceCurrency: "egp"},
+			wantAcc:    "cib-card",
+			wantAmount: -2500,
+		},
+		{
+			name: "credit card without a limit",
+			sms:  smsparser.SMS{TxKind: models.ExpenseTxKind, AccountID: "1234", Currency: "EGP", Amount: 1, AvailableBalance: 10},
+			accs: []models.Account{cibCard},
+		},
+		{
+			name: "no available balance",
+			sms:  smsparser.SMS{TxKind: models.ExpenseTxKind, AccountID: "123-456***-789", Currency: "EGP", Amount: 100},
+		},
+		{
+			name: "balance in another currency",
+			sms:  smsparser.SMS{TxKind: models.ExpenseTxKind, AccountID: "123-456***-789", Currency: "EGP", Amount: 100, AvailableBalance: 500, AvailableBalanceCurrency: "USD"},
+		},
+		{
+			name: "transfer matched on its receiving side",
+			sms:  smsparser.SMS{TxKind: models.TransferTxKind, AccountID: "999-999***-999", ToAccountID: "123-456***-789", Currency: "EGP", Amount: 100, AvailableBalance: 500},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := accs
+			if tt.accs != nil {
+				in = tt.accs
+			}
+			tx, err := smsingest.BuildTransaction(&tt.sms, in, nil, receivedAt, time.UTC, fx)
+			if err != nil {
+				t.Fatalf("building the transaction: %v", err)
+			}
+			got := smsingest.BalanceFix(&tt.sms, tx, in)
+			if tt.wantAcc == "" {
+				if got != nil {
+					t.Fatalf("got a fix %+v, want none", *got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("got no fix")
+			}
+			if got.AccountID != tt.wantAcc || math.Abs(got.Amount-tt.wantAmount) > 1e-9 {
+				t.Errorf("got %+v, want %s at %v", *got, tt.wantAcc, tt.wantAmount)
+			}
+		})
+	}
+}

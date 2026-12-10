@@ -72,6 +72,10 @@ func (h *Handler) settingsData(ctx context.Context) (*views.SettingsData, error)
 	if err != nil {
 		return nil, err
 	}
+	balanceSync, err := h.repo.GetSMSBalanceSync(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var aiUsed, aiLimit, quickUsed, quickLimit int
 	if h.merchantGuess != nil || h.txGuess != nil {
 		tenantID, err := repository.TenantIDFromCtx(ctx)
@@ -107,6 +111,7 @@ func (h *Handler) settingsData(ctx context.Context) (*views.SettingsData, error)
 			MerchantsAvailable: h.merchantGuess != nil,
 			QuickAvailable:     h.txGuess != nil,
 		},
+		SMS: views.SettingsSMSFD{BalanceSync: form.FDInput{Value: formatBooleanIfNonZero(balanceSync)}},
 		Profile: views.SettingsProfileFD{
 			FirstName: form.FDInput{Value: usr.FirstName},
 			LastName:  form.FDInput{Value: usr.LastName},
@@ -366,6 +371,16 @@ func parseBirthYear(s string, now time.Time) (int, bool) {
 		return 0, false
 	}
 	return y, true
+}
+
+// SetSMSSettings saves how the bank sms change the accounts.
+func (h *Handler) SetSMSSettings(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	on := r.FormValue("sms_balance_sync") == "on"
+	if err := h.repo.SetSMSBalanceSync(r.Context(), on); err != nil {
+		return nil, err
+	}
+	logger.FromCtx(r.Context()).Info("set sms balance sync", zap.Bool("on", on))
+	return h.settingsSaved(w, r, views.SettingsSMS, views.SettingsSMSCard)
 }
 
 // SetAISettings turns the AI features the user opts in to on or off.

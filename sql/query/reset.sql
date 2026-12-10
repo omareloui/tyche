@@ -76,6 +76,7 @@ SET
     birth_year = NULL,
     ai_merchants = FALSE,
     ai_quick_add = FALSE,
+    sms_balance_sync = FALSE,
     timezone = 'Africa/Cairo',
     default_account_id = NULL,
     default_currency_id = COALESCE(

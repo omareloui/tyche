@@ -84,3 +84,36 @@ WHERE status IN (sqlc.slice(statuses));
 UPDATE sms_messages
 SET template_guess = sqlc.arg(template_guess)
 WHERE id = sqlc.arg(id);
+
+-- name: GetSMSBalanceSync :one
+SELECT sms_balance_sync FROM user LIMIT 1;
+
+-- name: SetSMSBalanceSync :exec
+UPDATE user SET sms_balance_sync = sqlc.arg(sms_balance_sync);
+
+-- HasAccountTxAfter tells an account has money moved after `at`, other than
+-- the transaction exclude_id: an sms' balance from before it is stale.
+-- name: HasAccountTxAfter :one
+SELECT EXISTS (
+    SELECT 1 FROM transactions AS t
+    WHERE (t.account_id = sqlc.arg(account_id) OR t.to_account_id = sqlc.arg(account_id))
+        AND t.id != sqlc.arg(exclude_id)
+        AND t.parent_id IS NULL
+        AND NOT t.historical
+        AND t.fulfilled_at IS NOT NULL
+        AND JULIANDAY(t.fulfilled_at) > JULIANDAY(sqlc.arg(at))
+);
+
+-- GetBalanceCorrectionAfter is an account's first balance correction after
+-- `at`: the bank's balance it set already holds what happened before it.
+-- name: GetBalanceCorrectionAfter :one
+SELECT t.id, t.amount FROM transactions AS t
+WHERE t.account_id = sqlc.arg(account_id)
+    AND t.kind = sqlc.arg(kind)
+    AND t.description = sqlc.arg(description)
+    AND t.parent_id IS NULL
+    AND NOT t.historical
+    AND t.fulfilled_at IS NOT NULL
+    AND JULIANDAY(t.fulfilled_at) > JULIANDAY(sqlc.arg(at))
+ORDER BY JULIANDAY(t.fulfilled_at)
+LIMIT 1;
