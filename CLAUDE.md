@@ -46,7 +46,7 @@ make test PKG=./internal/handler RUN='TestQuickAdd|TestBulkEdit'  # matching tes
 - Whole suite only when asked, or for cross-cutting changes (migrations, widely used `models` types, middleware, `internal/sqlite`).
 
 ### Deployment
-Pushing to `main` deploys to AWS (`.github/workflows/deploy.yml` → ECR → ECS, one `t4g.micro` host, 1 GB: watch memory use). Changes to `aws/infra/task-definition.json` need `aws/infra/up.sh <image>`. See `aws/README.md`.
+Pushing to `main` deploys to AWS (`.github/workflows/deploy.yml` → ECR → ECS service `tyche-service` on the shared **pantheon** host, a `t4g.small` (2 GB) also running Takt: watch memory use on `pantheon.omareloui.com`). The host, the data volume, Caddy and the snapshots live in the `omareloui/pantheon` repo; this repo owns only the app task (`aws/infra/`). Changes to `aws/infra/task-definition.json` need `aws/infra/up.sh <image>`. See `aws/README.md`.
 
 ## Architecture
 

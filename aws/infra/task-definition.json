@@ -48,39 +48,10 @@
           "awslogs-stream-prefix": "ecs"
         }
       }
-    },
-    {
-      "name": "caddy",
-      "image": "public.ecr.aws/docker/library/caddy:2-alpine",
-      "essential": true,
-      "memoryReservation": 64,
-      "environment": [
-        { "name": "DOMAIN", "value": "__DOMAIN__" },
-        { "name": "REDIRECT_FROM", "value": "__REDIRECT_FROM__" }
-      ],
-      "entryPoint": ["sh", "-c"],
-      "command": [
-        "set -e; { printf '%s {\\n\\treverse_proxy localhost:3333\\n}\\n' \"$DOMAIN\"; [ -z \"$REDIRECT_FROM\" ] || printf '%s {\\n\\tredir https://%s{uri} permanent\\n}\\n' \"$REDIRECT_FROM\" \"$DOMAIN\"; } >/etc/caddy/Caddyfile; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"
-      ],
-      "dependsOn": [{ "containerName": "tyche-container", "condition": "START" }],
-      "mountPoints": [
-        { "sourceVolume": "caddy-data", "containerPath": "/data" },
-        { "sourceVolume": "caddy-config", "containerPath": "/config" }
-      ],
-      "logConfiguration": {
-        "logDriver": "awslogs",
-        "options": {
-          "awslogs-group": "/ecs/tyche",
-          "awslogs-region": "__REGION__",
-          "awslogs-stream-prefix": "caddy"
-        }
-      }
     }
   ],
   "volumes": [
-    { "name": "data", "host": { "sourcePath": "/srv/tyche/data" } },
-    { "name": "logs", "host": { "sourcePath": "/srv/tyche/logs" } },
-    { "name": "caddy-data", "host": { "sourcePath": "/srv/tyche/caddy/data" } },
-    { "name": "caddy-config", "host": { "sourcePath": "/srv/tyche/caddy/config" } }
+    { "name": "data", "host": { "sourcePath": "/srv/pantheon/tyche/data" } },
+    { "name": "logs", "host": { "sourcePath": "/srv/pantheon/tyche/logs" } }
   ]
 }
