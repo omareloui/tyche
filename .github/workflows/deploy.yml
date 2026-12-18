@@ -37,12 +37,6 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # The runner image ships Docker Hub credentials that Docker Hub
-      # rejects ("incorrect username or password", ubuntu-24.04-arm
-      # 20261207): pull the public images anonymously.
-      - name: Drop the runner's Docker Hub login
-        run: docker logout
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
