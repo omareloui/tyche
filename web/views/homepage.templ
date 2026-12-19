@@ -31,17 +31,25 @@ type landingFeature struct {
 }
 
 var landingFeatures = []landingFeature{
-	{icons.Bank, "Accounts & cards", "Banks, cash, wallets and credit cards with their limits, all in one balance sheet.", "bg-violet-400/15 text-violet-300", "bg-violet-400/10"},
-	{icons.ArrowUpDown, "Every kind of money move", "Expenses, income, transfers, debts and refunds. Split bills and track who paid you back.", "bg-emerald-400/15 text-emerald-300", "bg-emerald-400/10"},
-	{icons.Repeat, "Recurring transactions", "Rent, salary, subscriptions: set them once and Tyche schedules every one ahead.", "bg-sky-400/15 text-sky-300", "bg-sky-400/10"},
+	{icons.Bank, "Accounts & cards", "Banks, cash, wallets and credit cards with their limits, in one balance sheet, and your net worth over time in your currency, dollars or gold.", "bg-violet-400/15 text-violet-300", "bg-violet-400/10"},
+	{icons.ArrowUpDown, "Every kind of money move", "Expenses, income, transfers, debts and refunds. Split a bill item by item, buy for others and see paybacks matched as they arrive.", "bg-emerald-400/15 text-emerald-300", "bg-emerald-400/10"},
+	{icons.Repeat, "Recurring transactions", "Rent, salary, subscriptions: set them once and Tyche schedules every one ahead, and spots the charges that look recurring.", "bg-sky-400/15 text-sky-300", "bg-sky-400/10"},
 	{icons.Tag, "Budgets that keep pace", "Give categories a budget and see how fast you're spending before the month runs out.", "bg-amber-400/15 text-amber-300", "bg-amber-400/10"},
 	{icons.Target, "Savings goals", "Put money aside for what matters and watch the progress bar fill up.", "bg-rose-400/15 text-rose-300", "bg-rose-400/10"},
-	{icons.Coins, "Multi-currency", "Hold any currency. Exchange rates refresh on their own, totals show in yours.", "bg-yellow-400/15 text-yellow-300", "bg-yellow-400/10"},
-	{icons.Users, "Merchants, recognized", "Brand icons, aliases and default categories, so a coffee is filed as coffee.", "bg-fuchsia-400/15 text-fuchsia-300", "bg-fuchsia-400/10"},
+	{icons.Coins, "Currencies, gold & crypto", "Hold any currency or metal. Rates refresh on their own, totals show in yours, with the cost basis and gains of what you hold.", "bg-yellow-400/15 text-yellow-300", "bg-yellow-400/10"},
+	{icons.Users, "Merchants, recognized", "Brand logos, aliases, price levels and default categories, and every branch on a map, so a coffee is filed as coffee.", "bg-fuchsia-400/15 text-fuchsia-300", "bg-fuchsia-400/10"},
 	{icons.PiggyBank, "Gam'yaas", "Join a rotating savings group and get every installment and payout scheduled for you.", "bg-teal-400/15 text-teal-300", "bg-teal-400/10"},
 	{icons.Scale, "Plan a purchase", "When can you get it, saving or with a loan? Weighed against your balance, budgets and goals, its cost in work hours, and the true APR of installment plans.", "bg-indigo-400/15 text-indigo-300", "bg-indigo-400/10"},
+	{icons.Basket, "Items & warranties", "Every line of a receipt becomes an item: compare its price across merchants, rate it, and get reminded before its return window or warranty runs out.", "bg-orange-400/15 text-orange-300", "bg-orange-400/10"},
+	{icons.Luggage, "Tags & trips", "Tag what belongs together. Plan a trip's costs ahead and it becomes a budgeted tag to spend against.", "bg-cyan-400/15 text-cyan-300", "bg-cyan-400/10"},
+	{icons.Gift, "Wishlist", "Keep what you want with its price in your currency, put wishes on hold, and mark them bought when the day comes.", "bg-pink-400/15 text-pink-300", "bg-pink-400/10"},
+	{icons.Moon, "Zakat", "Your zakatable wealth against the nisab, the Hijri day it's due, and the payments you've made toward it.", "bg-lime-400/15 text-lime-300", "bg-lime-400/10"},
+	{icons.Truck, "Shipments", "Follow your parcels from the carriers' own sites, A1 Post and 4PX included, next to what you paid for them.", "bg-blue-400/15 text-blue-300", "bg-blue-400/10"},
+	{icons.Upload, "Import your history", "Bring in bank CSV exports and PDF statements, merged with the transactions already there instead of duplicated.", "bg-green-400/15 text-green-300", "bg-green-400/10"},
+	{icons.Calculator, "Money tools", "FIRE, salary gross to net across countries, cost of living, visa readiness, inflation, rent or buy, and a loan's true rate.", "bg-purple-400/15 text-purple-300", "bg-purple-400/10"},
+	{icons.Keyboard, "Keyboard first", "Vim-like keys to jump, select, filter and edit your transactions without touching the mouse.", "bg-slate-400/15 text-slate-300", "bg-slate-400/10"},
+	{icons.Database, "Your data, queryable", "A SQL console on your own database, with a diagram of its tables, for the questions no chart answers.", "bg-red-400/15 text-red-300", "bg-red-400/10"},
 }
-
 // landingTx is a sample transaction of the landing page's mock dashboard.
 type landingTx struct {
 	Icon   landingIcon
@@ -67,6 +75,7 @@ templ HomePage(claims *jwt.AccessClaims, balances []models.Balance) {
 			@landingFeatureGrid()
 			@landingSMS()
 			@landingReceipts()
+			@landingAI()
 			@landingPrivacy()
 			@landingInsights()
 			@landingCTA()
@@ -129,7 +138,7 @@ templ landingHero() {
 						Build your <span class="landing-gradient-text">fortune</span>, one transaction at a time
 					</h1>
 					<p class="mx-auto lg:mx-0 mt-6 max-w-xl text-xl text-zinc-400">
-						Tyche brings your accounts, budgets, goals, bank messages and receipts together, so you always know where your money is and where it's going.
+						Tyche brings your accounts, budgets, goals, bank messages and receipts together, with AI to do the typing, so you always know where your money is and where it's going.
 					</p>
 					<div class="mt-9 flex flex-wrap items-center justify-center lg:justify-start gap-3">
 						@landingSignIn("Get started with Google")
@@ -286,7 +295,7 @@ templ landingSMS() {
 						@icons.Message("13")
 						BANK · now
 					</p>
-					<p class="mt-2 text-base text-zinc-200">Your card ending 4821 was charged EGP 186.50 at STARBUCKS ZAMALEK on 01/11 09:42.</p>
+					<p class="mt-2 text-base text-zinc-200">Your card ending 4821 was charged EGP 186.50 at CILANTRO ZAMALEK on 01/11 09:42.</p>
 				</div>
 				<div class="flex justify-center text-sky-300">
 					<span class="grid size-10 place-items-center rounded-full bg-sky-400/15 ring-1 ring-sky-400/30 rotate-90">
@@ -296,9 +305,9 @@ templ landingSMS() {
 				<div class="ml-10">
 					@components.GlassCard("p-4", "bg-sky-400/15") {
 						<div class="flex items-center gap-3">
-							@components.CounterpartyIcon("Starbucks", "starbucks", "006241", "size-11")
+							@components.CounterpartyIcon("Cilantro", "cilantro", "000000", "size-11")
 							<div class="min-w-0 flex-1">
-								<p class="truncate leading-tight">Starbucks</p>
+								<p class="truncate leading-tight">Cilantro</p>
 								<p class="mt-1 flex flex-wrap gap-1.5 text-xs">
 									<span class="rounded-full bg-amber-400/15 px-2 py-0.5 text-amber-300">Coffee</span>
 									<span class="rounded-full bg-violet-400/15 px-2 py-0.5 text-violet-300">Needs review</span>
@@ -340,7 +349,7 @@ templ landingReceipts() {
 			<div class="pointer-events-none absolute inset-0 -z-10 m-auto size-72 rounded-full bg-amber-400/10 blur-3xl"></div>
 			<div class="mx-auto max-w-sm space-y-4">
 				<div class="mr-10 -rotate-2 rounded-2xl bg-zinc-100 p-5 font-mono text-sm text-zinc-700 shadow-2xl shadow-black/40">
-					<p class="text-center font-bold tracking-widest text-zinc-900">STARBUCKS</p>
+					<p class="text-center font-bold tracking-widest text-zinc-900">CILANTRO</p>
 					<p class="text-center text-xs text-zinc-500">Zamalek · 01/11 09:42</p>
 					<div class="my-3 border-t border-dashed border-zinc-400"></div>
 					<ul class="space-y-1">
@@ -361,9 +370,9 @@ templ landingReceipts() {
 				<div class="ml-10">
 					@components.GlassCard("p-4", "bg-amber-400/15") {
 						<div class="flex items-center gap-3">
-							@components.CounterpartyIcon("Starbucks", "starbucks", "006241", "size-11")
+							@components.CounterpartyIcon("Cilantro", "cilantro", "000000", "size-11")
 							<div class="min-w-0 flex-1">
-								<p class="truncate leading-tight">Starbucks</p>
+								<p class="truncate leading-tight">Cilantro</p>
 								<p class="mt-1 flex flex-wrap gap-1.5 text-xs">
 									<span class="rounded-full bg-amber-400/15 px-2 py-0.5 text-amber-300">Coffee</span>
 									<span class="inline-flex items-center gap-1 rounded-full bg-zinc-700/50 px-2 py-0.5 text-zinc-300">
@@ -381,14 +390,72 @@ templ landingReceipts() {
 	}
 }
 
-templ landingPrivacy() {
+// landingAIResult is a transaction read from the landing page's mock quick
+// add.
+type landingAIResult struct {
+	Name, Icon, Color, Category, Sub, Amount string
+}
+
+var landingAIResults = []landingAIResult{
+	{"Cilantro", "cilantro", "000000", "Coffee", "CIB card · Today", "−85.00"},
+	{"Groceries", "", "8B5CF6", "Groceries", "Cash · Yesterday", "−1,240.00"},
+}
+
+templ landingAI() {
 	@landingSpotlight(false) {
+		@landingSpotlightCopy(icons.Bot, "bg-fuchsia-400/15 text-fuchsia-300", "AI where it helps", "Say it in a sentence. Tyche does the rest.",
+			"Some of Tyche's features use AI, Google Gemini, to save you the typing and the research. Each has a monthly limit, and Gemini gets only what that task needs, never your whole database.",
+			[]string{
+				"Quick add: write what you spent, get the transactions",
+				"Split a bill by telling who had what",
+				"Ask about your money in plain words, answered from your own data",
+				"PDF bank statements, receipts and unknown bank SMS read for you",
+				"Trip costs, cost of living, salary taxes and visa rules looked up",
+			})
+		<div aria-hidden="true" class="relative">
+			<div class="pointer-events-none absolute inset-0 -z-10 m-auto size-72 rounded-full bg-fuchsia-400/10 blur-3xl"></div>
+			<div class="mx-auto max-w-sm space-y-4">
+				<div class="mr-10 rounded-2xl bg-zinc-900/80 p-4 ring-1 ring-zinc-700/70">
+					<p class="flex items-center gap-2 text-xs font-semibold text-zinc-400">
+						@icons.Sparkles("13", &templ.Attributes{"class": "text-fuchsia-300"})
+						Quick add
+					</p>
+					<p class="mt-2 text-base text-zinc-200">85 coffee at Cilantro on my CIB card, and 1,240 on groceries yesterday in cash<span class="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-fuchsia-300 animate-pulse"></span></p>
+				</div>
+				<div class="flex justify-center">
+					<span class="inline-flex items-center gap-2 rounded-full bg-fuchsia-400/15 px-3.5 py-1.5 text-sm font-semibold text-fuchsia-300 ring-1 ring-fuchsia-400/30">
+						@icons.Sparkles("15")
+						2 transactions
+					</span>
+				</div>
+				<div class="ml-10">
+					@components.GlassCard("p-4 space-y-3", "bg-fuchsia-400/15") {
+						for _, r := range landingAIResults {
+							<div class="flex items-center gap-3">
+								@components.CounterpartyIcon(r.Name, r.Icon, r.Color, "size-10")
+								<div class="min-w-0 flex-1">
+									<p class="truncate leading-tight">{ r.Name }</p>
+									<p class="mt-0.5 text-xs text-zinc-500">{ r.Category } · { r.Sub }</p>
+								</div>
+								<span class="font-semibold tabular-nums">{ r.Amount }</span>
+							</div>
+						}
+					}
+				</div>
+			</div>
+		</div>
+	}
+}
+
+templ landingPrivacy() {
+	@landingSpotlight(true) {
 		@landingSpotlightCopy(icons.Lock, "bg-emerald-400/15 text-emerald-300", "Private", "Your finances stay yours",
 			"Every user gets a database of their own, never shared with anyone else's. Lock it with a password and not even the server can read it.",
 			[]string{
 				"Optional encryption with a password only you know",
 				"A recovery code in case you forget it",
 				"Sign in with Google, no extra password to leak",
+				"AI features send Gemini only what they read, nothing more",
 			})
 		<div aria-hidden="true" class="relative mx-auto w-full max-w-sm">
 			<div class="pointer-events-none absolute inset-0 -z-10 m-auto size-72 rounded-full bg-emerald-400/10 blur-3xl"></div>
@@ -428,7 +495,7 @@ var landingBars = []landingBar{
 }
 
 templ landingInsights() {
-	@landingSpotlight(true) {
+	@landingSpotlight(false) {
 		@landingSpotlightCopy(icons.Sparkles, "bg-violet-400/15 text-violet-300", "Insights", "See where it all goes",
 			"A dashboard that answers the questions you actually ask: am I spending more than I earn, where does my money go, and will I make it to the end of the month?",
 			[]string{
