@@ -438,6 +438,7 @@ const counterpartiesFilterData = `{
 	},
 	// shownCount is how many cards pass, the archived aside.
 	shownCount() {
+		this.filtersOpen
 		this.q
 		this.stars
 		this.price
@@ -677,7 +678,7 @@ templ counterpartiesToolbar(cps []models.Counterparty) {
 							>{ f[1] }</button>
 						}
 					</div>
-						<span aria-hidden="true" class="max-sm:hidden shrink-0 w-px h-5 bg-zinc-800"></span>
+					<span aria-hidden="true" class="max-sm:hidden shrink-0 w-px h-5 bg-zinc-800"></span>
 					<div role="group" aria-label="Filter by rating" class="filter-group sm:shrink-0">
 						@components.FilterGroupTitle("Rating")
 						for _, f := range counterpartiesRatingFilters {
@@ -699,7 +700,7 @@ templ counterpartiesToolbar(cps []models.Counterparty) {
 							</button>
 						}
 					</div>
-						<span aria-hidden="true" class="max-sm:hidden shrink-0 w-px h-5 bg-zinc-800"></span>
+					<span aria-hidden="true" class="max-sm:hidden shrink-0 w-px h-5 bg-zinc-800"></span>
 					<div role="group" aria-label="Filter by price" class="filter-group sm:shrink-0">
 						@components.FilterGroupTitle("Price")
 						for _, f := range counterpartiesPriceFilters() {
