@@ -127,6 +127,14 @@ const itemsFilterData = `{
 	category: '',
 	// bumped when rows got swapped in out of band, re-checking any()
 	swaps: 0,
+	// filtersOpen is the filters' sheet (phones).
+	filtersOpen: false,
+	shownCount() {
+		this.q
+		this.category
+		this.swaps
+		return [...this.$root.querySelectorAll('[data-item]')].filter(c => this.matches(c)).length
+	},
 	init() {
 		try {
 			const saved = JSON.parse(localStorage.getItem('itemsView') || '{}')
@@ -204,14 +212,20 @@ templ ItemsList(d *ItemsData) {
 			<p class="py-10 text-center text-zinc-500">Nothing bought { strings.ToLower(itemsRangeIn(d.Range)) }.</p>
 		}
 		if len(d.Items) > 0 {
-			<div class="grid grid-cols-[minmax(0,1fr)] gap-3">
-				<div class="flex min-w-0 items-center gap-2">
-					// one row scrolling sideways, like the counterparties' filters;
-					// the categories button stays out of it
-					<div class="filter-scroll flex items-center gap-2 flex-1" role="group" aria-label="Sort">
-						@components.ExpandingSearch(components.SearchProps{
-							Placeholder: "Name or alias", Label: "Search items",
-						})
+			// Phones keep the sort and the category filters in a sheet; wider,
+			// the sorts scroll in the search's row, the categories below.
+			<div class="flex min-w-0 flex-wrap items-center gap-2">
+				<div class="shrink-0 min-w-0 sm:order-1">
+					@components.ExpandingSearch(components.SearchProps{
+						Placeholder: "Name or alias", Label: "Search items",
+					})
+				</div>
+				@components.FilterButton("Number(!!category)")
+				@components.FilterSheet(components.FilterSheetProps{
+					Count: "Number(!!category)", Clear: "category = ''", Shown: "shownCount()",
+				}) {
+					<div class="filter-group filter-scroll-wide sm:order-2 sm:flex-1" role="group" aria-label="Sort">
+						@components.FilterGroupTitle("Sort by")
 						for _, s := range itemsSorts {
 							<button
 								type="button"
@@ -222,18 +236,20 @@ templ ItemsList(d *ItemsData) {
 							>{ s[1] }</button>
 						}
 					</div>
-					<button
-						type="button"
-						hx-get="/items/categories"
-						hx-target={ "#" + components.DrawerSlot }
-						hx-swap="innerHTML"
-						class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full ring-1 ring-zinc-700 text-sm text-zinc-300 transition-colors cursor-pointer hover:text-white hover:ring-zinc-500"
-					>
-						@icons.Tag("14")
-						Categories
-					</button>
-				</div>
-				@itemsCategoryFilters(d.Items, false)
+					<div class="min-w-0 sm:order-4 sm:basis-full sm:mt-1">
+						@itemsCategoryFilters(d.Items, false)
+					</div>
+				}
+				<button
+					type="button"
+					hx-get="/items/categories"
+					hx-target={ "#" + components.DrawerSlot }
+					hx-swap="innerHTML"
+					class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full ring-1 ring-zinc-700 text-sm text-zinc-300 transition-colors cursor-pointer max-sm:ml-auto sm:order-3 hover:text-white hover:ring-zinc-500"
+				>
+					@icons.Tag("14")
+					Categories
+				</button>
 			</div>
 			<ul class="grid gap-2">
 				for _, it := range d.Items {
@@ -253,8 +269,9 @@ const itemsCategoryFiltersID = "items-category-filters"
 templ itemsCategoryFilters(items []models.ItemSummary, oob bool) {
 	<div id={ itemsCategoryFiltersID } class="contents" { oobAttrs(oob)... }>
 		if cats := itemsCategories(items); len(cats) > 0 {
-			<div role="group" aria-label="Filter by category" class="filter-scroll flex items-center gap-1.5">
-				@icons.Tag("14", &templ.Attributes{"class": "shrink-0 text-zinc-500 mr-0.5"})
+			<div role="group" aria-label="Filter by category" class="filter-group filter-scroll-wide">
+				@components.FilterGroupTitle("Category")
+				@icons.Tag("14", &templ.Attributes{"class": "max-sm:hidden shrink-0 text-zinc-500 mr-0.5"})
 				if slices.ContainsFunc(items, func(it models.ItemSummary) bool { return it.Item.Category == nil }) {
 					<button
 						type="button"

@@ -1,0 +1,81 @@
+package components
+
+import "github.com/omareloui/tyche/web/views/icons"
+
+// FilterSheetProps configures a FilterSheet with Alpine expressions of the
+// enclosing scope, which also declares filtersOpen.
+type FilterSheetProps struct {
+	// Count is how many filters are set.
+	Count string
+	// Clear unsets them all.
+	Clear string
+	// Shown is how many entries pass them.
+	Shown string
+}
+
+// FilterButton opens the page's FilterSheet on phones, showing how many
+// filters are set (count, an Alpine expression).
+templ FilterButton(count string) {
+	<button
+		type="button"
+		@click="filtersOpen = true"
+		aria-haspopup="dialog"
+		:aria-expanded="filtersOpen"
+		:class={ "(" + count + ") ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50' : 'bg-zinc-800 text-zinc-300'" }
+		class="sm:hidden shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm cursor-pointer transition-colors"
+	>
+		@icons.Filter("14")
+		Filters
+		<span x-show={ count } x-cloak x-text={ count } class="grid place-items-center min-w-5 h-5 px-1 rounded-full bg-violet-400 text-xs font-semibold text-zinc-950"></span>
+	</button>
+}
+
+// FilterSheet holds a list's filters: a bottom sheet on phones, opened by
+// FilterButton, and on wider screens just its children, laid out in the
+// toolbar around it (main.css). Escape, clicking outside and the browser's
+// Back close it.
+templ FilterSheet(p FilterSheetProps) {
+	<div
+		class="filter-sheet"
+		:data-open="filtersOpen"
+		x-init="$watch('filtersOpen', (v) => drawerHistory.overlay($el, v, () => filtersOpen = false))"
+		@keyup.escape.window="filtersOpen = false"
+	>
+		<div aria-hidden="true" class="filter-sheet-backdrop" @click="filtersOpen = false"></div>
+		<div class="filter-sheet-panel" :role="filtersOpen && 'dialog'" aria-label="Filters">
+			<div class="filter-sheet-head">
+				<h2 class="text-lg font-bold mr-auto">Filters</h2>
+				<button
+					type="button"
+					x-show={ p.Count }
+					x-cloak
+					@click={ p.Clear }
+					class="h-9 px-3 rounded-full text-sm text-zinc-400 cursor-pointer hover:text-white"
+				>Clear all</button>
+				<button
+					type="button"
+					@click="filtersOpen = false"
+					aria-label="Close"
+					class="grid place-items-center shrink-0 w-9 h-9 -mr-2 rounded-full text-zinc-400 cursor-pointer hover:bg-zinc-800 hover:text-white"
+				>
+					@icons.X("20")
+				</button>
+			</div>
+			<div class="filter-sheet-body">
+				{ children... }
+			</div>
+			<button
+				type="button"
+				@click="filtersOpen = false"
+				x-text={ "'Show results (' + " + p.Shown + " + ')'" }
+				class="filter-sheet-done"
+			></button>
+		</div>
+	</div>
+}
+
+// FilterGroupTitle names a group of filters inside a FilterSheet; wider
+// screens go without.
+templ FilterGroupTitle(title string) {
+	<p aria-hidden="true" class="sm:hidden basis-full text-xs font-semibold uppercase tracking-wider text-zinc-500">{ title }</p>
+}

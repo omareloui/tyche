@@ -423,6 +423,30 @@ const counterpartiesFilterData = `{
 	// category is '' (any), 'none' (merchants without a default category)
 	// or a merchant's default category id.
 	category: '',
+	// filtersOpen is the filters' sheet (phones).
+	filtersOpen: false,
+	filterCount() {
+		return [this.kind, this.stars, this.price, this.category].filter(Boolean).length + this.labels.length + Number(this.unlabeled)
+	},
+	clearFilters() {
+		this.kind = this.stars = this.price = this.labelQ = ''
+		this.labels = []
+		this.unlabeled = false
+		// The category's combobox shows its pick: pick "Any category" in it.
+		this.$root.querySelector('[data-category-filter] [data-option][data-value=""]')?.click()
+		this.category = ''
+	},
+	// shownCount is how many cards pass, the archived aside.
+	shownCount() {
+		this.q
+		this.stars
+		this.price
+		this.labels
+		this.unlabeled
+		this.kind
+		this.category
+		return [...this.$root.querySelectorAll('[data-counterparty]')].filter(c => !c.closest('details') && this.matches(c)).length
+	},
 	init() {
 		try {
 			const saved = JSON.parse(localStorage.getItem('counterpartiesView') || '{}')
@@ -526,14 +550,7 @@ templ counterpartiesList(counterparties []models.Counterparty) {
 			if slices.ContainsFunc(counterparties, func(cp models.Counterparty) bool { return cp.IsMerchant }) {
 				@counterpartiesSummaryLazy()
 			}
-			<div class="grid grid-cols-[minmax(0,1fr)] gap-3">
-				if slices.ContainsFunc(counterparties, func(cp models.Counterparty) bool { return cp.IsMerchant }) {
-					@counterpartiesRatingBar(counterparties)
-				} else {
-					@counterpartiesSearch()
-				}
-				@counterpartiesLabelBar(models.CounterpartyLabels(counterparties))
-			</div>
+			@counterpartiesToolbar(counterparties)
 		}
 		@counterpartiesSection(counterpartiesMerchants, "Merchants", icons.Tag("16"), counterparties)
 		@counterpartiesSection(counterpartiesOthers, "People & others", icons.Users("16"), counterparties)
@@ -629,91 +646,114 @@ func priceFilterTitle(value string) string {
 	return models.PriceLevelName(n)
 }
 
-// counterpartiesRatingBar sorts the cards by name or rating and filters them
-// by stars; picking a least number of stars sorts by rating.
-templ counterpartiesRatingBar(cps []models.Counterparty) {
-	<div class="flex min-w-0 items-center gap-2">
-		// one row scrolling sideways; the sort stays out of it, its menu not
-		// clipped by the scroll
-		<div class="filter-scroll flex items-center gap-2 flex-1">
+// counterpartiesToolbar is the search, the filters and the sort above the
+// cards. Phones keep the filters in a sheet; wider, the kind, stars and price
+// chips scroll in the search's row and the labels take a row of their own.
+// Picking a least number of stars sorts by rating.
+templ counterpartiesToolbar(cps []models.Counterparty) {
+	{{ merchants := slices.ContainsFunc(cps, func(cp models.Counterparty) bool { return cp.IsMerchant }) }}
+	{{ labels := models.CounterpartyLabels(cps) }}
+	<div class="flex min-w-0 flex-wrap items-center gap-2">
+		<div class="shrink-0 min-w-0 sm:order-1">
 			@counterpartiesSearch()
-			<div role="group" aria-label="Filter by kind" class="flex shrink-0 items-center gap-1.5">
-				for _, f := range counterpartiesKindFilters {
-					<button
-						type="button"
-						@click={ fmt.Sprintf("kind = %q", f[0]) }
-						:aria-pressed={ fmt.Sprintf("kind === %q", f[0]) }
-						:class={ fmt.Sprintf("kind === %q ? 'bg-zinc-200 text-zinc-900' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", f[0]) }
-						class="inline-flex items-center h-8 px-3 rounded-full text-sm whitespace-nowrap cursor-pointer transition-colors"
-					>{ f[1] }</button>
-				}
-			</div>
-			<span aria-hidden="true" class="shrink-0 w-px h-5 bg-zinc-800"></span>
-			<div role="group" aria-label="Filter by rating" class="flex shrink-0 items-center gap-1.5">
-				for _, f := range counterpartiesRatingFilters {
-					<button
-						type="button"
-						if f[0] != "" && f[0] != "unrated" {
-							@click={ fmt.Sprintf("stars = %q; sort = 'rating'", f[0]) }
-						} else {
-							@click={ fmt.Sprintf("stars = %q", f[0]) }
+		</div>
+		if merchants || len(labels) > 0 {
+			@components.FilterButton("filterCount()")
+		}
+		@components.FilterSheet(components.FilterSheetProps{
+			Count: "filterCount()", Clear: "clearFilters()", Shown: "shownCount()",
+		}) {
+			if merchants {
+				<div class="filter-chips sm:order-2 sm:flex-1">
+					<div role="group" aria-label="Filter by kind" class="filter-group sm:shrink-0">
+						@components.FilterGroupTitle("Show")
+						for _, f := range counterpartiesKindFilters {
+							<button
+								type="button"
+								@click={ fmt.Sprintf("kind = %q", f[0]) }
+								:aria-pressed={ fmt.Sprintf("kind === %q", f[0]) }
+								:class={ fmt.Sprintf("kind === %q ? 'bg-zinc-200 text-zinc-900' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", f[0]) }
+								class="inline-flex items-center h-8 px-3 rounded-full text-sm whitespace-nowrap cursor-pointer transition-colors"
+							>{ f[1] }</button>
 						}
-						:aria-pressed={ fmt.Sprintf("stars === %q", f[0]) }
-						:class={ fmt.Sprintf("stars === %q ? 'bg-zinc-200 text-zinc-900' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", f[0]) }
-						class="inline-flex items-center gap-1 h-8 px-3 rounded-full text-sm cursor-pointer transition-colors"
-					>
-						if f[0] != "" && f[0] != "unrated" {
-							@icons.Star("13", &templ.Attributes{"class": "fill-current"})
+					</div>
+						<span aria-hidden="true" class="max-sm:hidden shrink-0 w-px h-5 bg-zinc-800"></span>
+					<div role="group" aria-label="Filter by rating" class="filter-group sm:shrink-0">
+						@components.FilterGroupTitle("Rating")
+						for _, f := range counterpartiesRatingFilters {
+							<button
+								type="button"
+								if f[0] != "" && f[0] != "unrated" {
+									@click={ fmt.Sprintf("stars = %q; sort = 'rating'", f[0]) }
+								} else {
+									@click={ fmt.Sprintf("stars = %q", f[0]) }
+								}
+								:aria-pressed={ fmt.Sprintf("stars === %q", f[0]) }
+								:class={ fmt.Sprintf("stars === %q ? 'bg-zinc-200 text-zinc-900' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", f[0]) }
+								class="inline-flex items-center gap-1 h-8 px-3 rounded-full text-sm cursor-pointer transition-colors"
+							>
+								if f[0] != "" && f[0] != "unrated" {
+									@icons.Star("13", &templ.Attributes{"class": "fill-current"})
+								}
+								{ f[1] }
+							</button>
 						}
-						{ f[1] }
-					</button>
-				}
+					</div>
+						<span aria-hidden="true" class="max-sm:hidden shrink-0 w-px h-5 bg-zinc-800"></span>
+					<div role="group" aria-label="Filter by price" class="filter-group sm:shrink-0">
+						@components.FilterGroupTitle("Price")
+						for _, f := range counterpartiesPriceFilters() {
+							<button
+								type="button"
+								@click={ fmt.Sprintf("price = %q", f[0]) }
+								:aria-pressed={ fmt.Sprintf("price === %q", f[0]) }
+								:class={ fmt.Sprintf("price === %q ? 'bg-zinc-200 text-zinc-900' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", f[0]) }
+								title={ priceFilterTitle(f[0]) }
+								class="inline-flex items-center h-8 px-3 rounded-full text-sm cursor-pointer transition-colors"
+							>
+								{ f[1] }
+							</button>
+						}
+					</div>
+				</div>
+				<div data-category-filter class="min-w-0 sm:shrink-0 sm:max-w-40 sm:order-3">
+					<div class="max-sm:mb-2">
+						@components.FilterGroupTitle("Category")
+					</div>
+					@form.Combobox(form.ComboboxProps{
+						Name: "category_filter", ID: "counterparties", Label: "Filter by category",
+						Options: counterpartiesCategoryOptions(cps), Nullable: true, NullLabel: "Any category",
+						Searchable: true, Chip: true,
+						InputAttrs: templ.Attributes{"@change": "category = $event.target.value"},
+					})
+				</div>
+			}
+			<div class="min-w-0 sm:order-5 sm:basis-full sm:mt-1">
+				@counterpartiesLabelBar(labels)
 			</div>
-			<span aria-hidden="true" class="shrink-0 w-px h-5 bg-zinc-800"></span>
-			<div role="group" aria-label="Filter by price" class="flex shrink-0 items-center gap-1.5">
-				for _, f := range counterpartiesPriceFilters() {
-					<button
-						type="button"
-						@click={ fmt.Sprintf("price = %q", f[0]) }
-						:aria-pressed={ fmt.Sprintf("price === %q", f[0]) }
-						:class={ fmt.Sprintf("price === %q ? 'bg-zinc-200 text-zinc-900' : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'", f[0]) }
-						title={ priceFilterTitle(f[0]) }
-						class="inline-flex items-center h-8 px-3 rounded-full text-sm cursor-pointer transition-colors"
-					>
-						{ f[1] }
-					</button>
-				}
+		}
+		if merchants {
+			<div x-data="{openSort: false}" class="relative shrink-0 max-sm:ml-auto sm:order-4">
+				<button
+					type="button"
+					@click="openSort = !openSort"
+					aria-haspopup="menu"
+					:aria-expanded="openSort"
+					:class="openSort ? 'bg-zinc-700 text-white' : 'bg-zinc-800 text-zinc-300 hover:text-white'"
+					class="inline-flex items-center gap-1.5 h-8 pl-3 pr-2 rounded-full text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+				>
+					@icons.ArrowUpDown("14", &templ.Attributes{"class": "text-zinc-500"})
+					<span class="text-zinc-500">Sort:</span>
+					<span x-text="({rating: 'Rating', price: 'Price'})[sort] || 'Name'">Name</span>
+					@icons.ChevronDown("14", &templ.Attributes{"class": "text-zinc-500 transition-transform", ":class": "openSort && 'rotate-180'"})
+				</button>
+				@components.EntryMenuAt("openSort", "top-full mt-1 right-0 origin-top-right", []templ.Component{
+					counterpartiesSortItem("name", "Name"),
+					counterpartiesSortItem("rating", "Rating, best first"),
+					counterpartiesSortItem("price", "Price, cheapest first"),
+				})
 			</div>
-		</div>
-		// the category's menu, like the sort's, stays out of the scroll
-		<div class="shrink-0 max-w-40">
-			@form.Combobox(form.ComboboxProps{
-				Name: "category_filter", ID: "counterparties", Label: "Filter by category",
-				Options: counterpartiesCategoryOptions(cps), Nullable: true, NullLabel: "Any category",
-				Searchable: true, Chip: true,
-				InputAttrs: templ.Attributes{"@change": "category = $event.target.value"},
-			})
-		</div>
-		<div x-data="{openSort: false}" class="relative shrink-0">
-			<button
-				type="button"
-				@click="openSort = !openSort"
-				aria-haspopup="menu"
-				:aria-expanded="openSort"
-				:class="openSort ? 'bg-zinc-700 text-white' : 'bg-zinc-800 text-zinc-300 hover:text-white'"
-				class="inline-flex items-center gap-1.5 h-8 pl-3 pr-2 rounded-full text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
-			>
-				@icons.ArrowUpDown("14", &templ.Attributes{"class": "text-zinc-500"})
-				<span class="text-zinc-500">Sort:</span>
-				<span x-text="({rating: 'Rating', price: 'Price'})[sort] || 'Name'">Name</span>
-				@icons.ChevronDown("14", &templ.Attributes{"class": "text-zinc-500 transition-transform", ":class": "openSort && 'rotate-180'"})
-			</button>
-			@components.EntryMenuAt("openSort", "top-full mt-1 right-0 origin-top-right", []templ.Component{
-				counterpartiesSortItem("name", "Name"),
-				counterpartiesSortItem("rating", "Rating, best first"),
-				counterpartiesSortItem("price", "Price, cheapest first"),
-			})
-		</div>
+		}
 	</div>
 }
 
@@ -765,9 +805,10 @@ templ counterpartiesLabelBar(labels []string) {
 		aria-label="Filter by label"
 		x-show={ fmt.Sprintf("%t || labels.length || unlabeled", len(labels) > 0) }
 		x-cloak?={ len(labels) == 0 }
-		class="filter-scroll flex items-center gap-1.5"
+		class="filter-group filter-scroll-wide"
 	>
-		@icons.Tag("14", &templ.Attributes{"class": "shrink-0 text-zinc-500 mr-0.5"})
+		@components.FilterGroupTitle("Labels")
+		@icons.Tag("14", &templ.Attributes{"class": "max-sm:hidden shrink-0 text-zinc-500 mr-0.5"})
 		if len(labels) > counterpartiesLabelSearchMin {
 			<div class="shrink-0">
 				@components.ExpandingSearch(components.SearchProps{
