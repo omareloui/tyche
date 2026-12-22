@@ -104,6 +104,14 @@ const categoriesFilterData = `{
 	sort: 'name',
 	kind: '',
 	budget: '',
+	// filtersOpen is the filters' sheet (phones).
+	filtersOpen: false,
+	shownCount() {
+		this.q
+		this.kind
+		this.budget
+		return [...this.$root.querySelectorAll('[data-category]')].filter(c => this.matches(c)).length
+	},
 	init() {
 		try {
 			const saved = JSON.parse(localStorage.getItem('categoriesView') || '{}')
@@ -218,50 +226,60 @@ templ categoriesList(categories []models.Category) {
 // categoriesTools are the search, sorts and filters above the cards, hidden
 // once no card is left (main.css).
 templ categoriesTools(categories []models.Category) {
-	<div class="categories-tools grid grid-cols-[minmax(0,1fr)] gap-3">
-		<div class="filter-scroll flex items-center gap-2" role="group" aria-label="Sort">
+	<div class="categories-tools flex min-w-0 flex-wrap items-center gap-2">
+		<div class="shrink-0 min-w-0">
 			@components.ExpandingSearch(components.SearchProps{Placeholder: "Name", Label: "Search categories"})
-			for _, s := range categoriesSorts {
-				<button
-					type="button"
-					@click={ fmt.Sprintf("sort = '%s'", s[0]) }
-					:class={ fmt.Sprintf("sort === '%s' ? 'bg-zinc-100 text-zinc-900' : 'bg-zinc-800/60 text-zinc-400 hover:text-white'", s[0]) }
-					:aria-pressed={ fmt.Sprintf("sort === '%s'", s[0]) }
-					class="h-8 px-3 rounded-full text-sm font-medium whitespace-nowrap transition-colors cursor-pointer"
-				>{ s[1] }</button>
-			}
 		</div>
-		<div role="group" aria-label="Filter categories" class="filter-scroll flex items-center gap-1.5">
-			@icons.Filter("14", &templ.Attributes{"class": "shrink-0 text-zinc-500 mr-0.5"})
-			if kinds := categoriesKinds(categories); len(kinds) > 1 {
-				for _, k := range kinds {
+		@components.FilterButton("Number(!!kind) + Number(!!budget)")
+		@components.FilterSheet(components.FilterSheetProps{
+			Count: "Number(!!kind) + Number(!!budget)", Clear: "kind = ''; budget = ''", Shown: "shownCount()",
+		}) {
+			<div class="filter-group filter-scroll-wide sm:flex-1" role="group" aria-label="Sort">
+				@components.FilterGroupTitle("Sort by")
+				for _, s := range categoriesSorts {
 					<button
 						type="button"
-						@click={ fmt.Sprintf("kind = kind === '%s' ? '' : '%s'", k, k) }
-						:aria-pressed={ fmt.Sprintf("kind === '%s'", k) }
-						:class={ categoryChipBind(fmt.Sprintf("kind === '%s'", k)) }
-						class={ categoryChipClass }
-					>{ k.String() }</button>
+						@click={ fmt.Sprintf("sort = '%s'", s[0]) }
+						:class={ fmt.Sprintf("sort === '%s' ? 'bg-zinc-100 text-zinc-900' : 'bg-zinc-800/60 text-zinc-400 hover:text-white'", s[0]) }
+						:aria-pressed={ fmt.Sprintf("sort === '%s'", s[0]) }
+						class="h-8 px-3 rounded-full text-sm font-medium whitespace-nowrap transition-colors cursor-pointer"
+					>{ s[1] }</button>
 				}
-				<span aria-hidden="true" class="shrink-0 w-px h-4 bg-zinc-700 mx-1"></span>
-			}
-			for _, b := range categoriesBudgetFilters {
+			</div>
+			<div role="group" aria-label="Filter categories" class="filter-group filter-scroll-wide sm:basis-full sm:mt-1">
+				@icons.Filter("14", &templ.Attributes{"class": "max-sm:hidden shrink-0 text-zinc-500 mr-0.5"})
+				if kinds := categoriesKinds(categories); len(kinds) > 1 {
+					@components.FilterGroupTitle("Type")
+					for _, k := range kinds {
+						<button
+							type="button"
+							@click={ fmt.Sprintf("kind = kind === '%s' ? '' : '%s'", k, k) }
+							:aria-pressed={ fmt.Sprintf("kind === '%s'", k) }
+							:class={ categoryChipBind(fmt.Sprintf("kind === '%s'", k)) }
+							class={ categoryChipClass }
+						>{ k.String() }</button>
+					}
+					<span aria-hidden="true" class="max-sm:hidden shrink-0 w-px h-4 bg-zinc-700 mx-1"></span>
+				}
+				@components.FilterGroupTitle("Budget")
+				for _, b := range categoriesBudgetFilters {
+					<button
+						type="button"
+						@click={ fmt.Sprintf("budget = budget === '%s' ? '' : '%s'", b[0], b[0]) }
+						:aria-pressed={ fmt.Sprintf("budget === '%s'", b[0]) }
+						:class={ categoryChipBind(fmt.Sprintf("budget === '%s'", b[0])) }
+						class={ categoryChipClass }
+					>{ b[1] }</button>
+				}
 				<button
 					type="button"
-					@click={ fmt.Sprintf("budget = budget === '%s' ? '' : '%s'", b[0], b[0]) }
-					:aria-pressed={ fmt.Sprintf("budget === '%s'", b[0]) }
-					:class={ categoryChipBind(fmt.Sprintf("budget === '%s'", b[0])) }
-					class={ categoryChipClass }
-				>{ b[1] }</button>
-			}
-			<button
-				type="button"
-				x-show="kind || budget"
-				x-cloak
-				@click="kind = ''; budget = ''"
-				class="h-7 px-2 rounded-full text-xs text-zinc-500 cursor-pointer hover:text-zinc-300"
-			>Clear</button>
-		</div>
+					x-show="kind || budget"
+					x-cloak
+					@click="kind = ''; budget = ''"
+					class="max-sm:hidden h-7 px-2 rounded-full text-xs text-zinc-500 cursor-pointer hover:text-zinc-300"
+				>Clear</button>
+			</div>
+		}
 	</div>
 }
 

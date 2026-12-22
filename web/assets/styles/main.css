@@ -220,6 +220,96 @@ input[type="number"] {
   flex-shrink: 0;
 }
 
+/* A list's filters (components.FilterSheet): a bottom sheet on phones, opened
+   by components.FilterButton; wider, its boxes drop out and the filters lay
+   out in the toolbar around it. */
+.filter-sheet,
+.filter-sheet-panel,
+.filter-sheet-body {
+  display: contents;
+}
+
+.filter-sheet-backdrop,
+.filter-sheet-head,
+.filter-sheet-done {
+  display: none;
+}
+
+/* A toolbar row's groups of chips: scrolling sideways there, stacked in the
+   sheet. */
+.filter-chips {
+  @apply flex min-w-0 items-center gap-2;
+}
+
+@media (width >= 40rem) {
+  .filter-chips,
+  .filter-scroll-wide {
+    @apply min-w-0 overflow-x-auto overscroll-x-contain py-1 -my-1 pl-1 -ml-1 pr-5;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent);
+  }
+  .filter-chips::-webkit-scrollbar,
+  .filter-scroll-wide::-webkit-scrollbar {
+    display: none;
+  }
+  .filter-chips > *,
+  .filter-scroll-wide > * {
+    flex-shrink: 0;
+  }
+}
+
+/* A group of chips: a row on wider screens, wrapping in the sheet. */
+.filter-group {
+  @apply flex items-center gap-1.5;
+}
+
+@media (width < 40rem) {
+  .filter-sheet {
+    display: none;
+  }
+  .filter-sheet[data-open] {
+    @apply fixed inset-0 z-55 flex flex-col justify-end;
+  }
+  body:has(.filter-sheet[data-open]) {
+    overflow: hidden;
+  }
+  .filter-sheet-backdrop {
+    @apply block absolute inset-0 bg-zinc-950/60 backdrop-blur-sm;
+    animation: drawer-fade-in 200ms ease-out;
+  }
+  .filter-sheet-panel {
+    @apply relative flex flex-col max-h-[85dvh] rounded-t-3xl bg-zinc-900 ring-1 ring-zinc-800 shadow-2xl shadow-black/50;
+    animation: drawer-up-in 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .filter-sheet-head {
+    @apply flex items-center gap-2 px-5 pt-4 pb-3;
+  }
+  .filter-sheet-body {
+    @apply flex flex-col gap-5 min-h-0 overflow-y-auto overscroll-contain px-5 py-1;
+  }
+  .filter-sheet-done {
+    @apply block shrink-0 h-12 mx-5 mt-4 rounded-full bg-zinc-100 text-base font-semibold text-zinc-900 cursor-pointer;
+    margin-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+  .filter-chips {
+    @apply flex-col items-stretch gap-5;
+  }
+  .filter-group {
+    @apply flex-wrap gap-2;
+  }
+  /* Chips big enough to tap. */
+  .filter-sheet [aria-pressed] {
+    @apply h-9 px-3.5 text-sm;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-sheet-backdrop,
+  .filter-sheet-panel {
+    animation-duration: 1ms !important;
+  }
+}
+
 /* The list dims while it loads for the search / filters (transactions.js). */
 #tx-list {
   transition: opacity 150ms;
