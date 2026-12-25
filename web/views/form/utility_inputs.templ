@@ -164,6 +164,35 @@ templ SelectCategoryColor(name, id string, data FDInput) {
 	</fieldset>
 }
 
+// SelectCategoryIcon picks a category's icon (models.CategoryIcons), tinted
+// with the form's --accent. auto (new categories) adds an "Auto" choice, the
+// default, guessing the icon from the name on save; "" is no icon (the tag).
+templ SelectCategoryIcon(name, id string, data FDInput, auto bool) {
+	<fieldset>
+		<legend class="input-label">Icon</legend>
+		<div class="flex flex-wrap gap-2">
+			if auto {
+				<label title="Auto, from the name" class="icon-pick w-auto px-3 gap-1.5 grid-flow-col text-sm">
+					<input type="radio" name={ name } value="auto" aria-label="Auto, from the name" class="sr-only" checked?={ data.Value == "" || data.Value == "auto" }/>
+					@icons.Sparkles("16")
+					Auto
+				</label>
+			}
+			<label title="None" class="icon-pick">
+				<input type="radio" name={ name } value="" aria-label="None" class="sr-only" checked?={ !auto && data.Value == "" }/>
+				@icons.Tag("18")
+			</label>
+			for _, slug := range models.CategoryIcons {
+				<label title={ slug } class="icon-pick">
+					<input type="radio" name={ name } value={ slug } aria-label={ slug } class="sr-only" checked?={ data.Value == slug }/>
+					@icons.Category(slug, "18")
+				</label>
+			}
+		</div>
+		@ErrorMessage(data.Error)
+	</fieldset>
+}
+
 func getId(id string) string {
 	if id == "" {
 		return "0"

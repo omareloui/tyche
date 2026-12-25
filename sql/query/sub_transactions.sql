@@ -33,6 +33,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,

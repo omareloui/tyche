@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/omareloui/tyche/internal/errs"
 	"github.com/omareloui/tyche/internal/formatters"
 	"github.com/omareloui/tyche/internal/valid"
 )
@@ -47,9 +48,11 @@ func CategoryColorToHex(color string) string {
 }
 
 type Category struct {
-	ID             string
-	Name           string    `validate:"required" conform:"trim,titlecase"`
-	Color          string    `validate:"required"`
+	ID    string
+	Name  string `validate:"required" conform:"trim,titlecase"`
+	Color string `validate:"required"`
+	// Icon is a slug of CategoryIcons, "" for none (the tag).
+	Icon           string
 	BudgetAmount   float64   `validate:"required_with=BudgetCurrency"`
 	BudgetCurrency *Currency `validate:"required_with=BudgetAmount"`
 	Kinds          []TxKind  `validate:"required,min=1,dive,required"`
@@ -100,7 +103,14 @@ func (cat *Category) toValidate() *createCategory {
 
 func (cat *Category) Validate(valid *valid.Validator) error {
 	catToValidate := cat.toValidate()
-	if valerr := valid.Validate(catToValidate); valerr != nil {
+	valerr := valid.Validate(catToValidate)
+	if cat.Icon != "" && !slices.Contains(CategoryIcons, cat.Icon) {
+		if valerr == nil {
+			valerr = &errs.ValidationError{Errors: errs.ValidationErrors{}}
+		}
+		valerr.Errors["Icon"] = errs.ValidationField{Tag: "category_icon"}
+	}
+	if valerr != nil {
 		return *valerr
 	}
 	return nil

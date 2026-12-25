@@ -138,9 +138,9 @@ func (s *Seeder) categories(ctx context.Context, q *queries.Queries) {
 	}
 
 	seed := []queries.CreateCategoryParams{
-		{ID: idgen.New(), Name: "Salary", Color: models.GetRandomCategoryColor(), Kinds: incomeRaw},
-		{ID: idgen.New(), Name: "Groceries", Color: models.GetRandomCategoryColor(), Kinds: expensesRaw},
-		{ID: idgen.New(), Name: "Transportation", Color: models.GetRandomCategoryColor(), Kinds: expensesRaw},
+		{ID: idgen.New(), Name: "Salary", Color: models.GetRandomCategoryColor(), Icon: models.GuessCategoryIcon("Salary"), Kinds: incomeRaw},
+		{ID: idgen.New(), Name: "Groceries", Color: models.GetRandomCategoryColor(), Icon: models.GuessCategoryIcon("Groceries"), Kinds: expensesRaw},
+		{ID: idgen.New(), Name: "Transportation", Color: models.GetRandomCategoryColor(), Icon: models.GuessCategoryIcon("Transportation"), Kinds: expensesRaw},
 	}
 
 	seedFn(ctx, q.GetCategories, seed, q.CreateCategory,

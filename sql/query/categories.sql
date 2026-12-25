@@ -25,6 +25,7 @@ INSERT INTO categories (
     id,
     name,
     color,
+    icon,
     kinds,
     budget_amount,
     budget_currency_id
@@ -33,6 +34,7 @@ VALUES (
     sqlc.arg(id),
     sqlc.arg(name),
     sqlc.arg(color),
+    sqlc.arg(icon),
     sqlc.arg(kinds),
     sqlc.arg(budget_amount),
     sqlc.arg(budget_currency_id)
@@ -43,6 +45,7 @@ UPDATE categories
 SET
     name = sqlc.arg(name),
     color = sqlc.arg(color),
+    icon = sqlc.arg(icon),
     kinds = sqlc.arg(kinds),
     budget_amount = sqlc.arg(budget_amount),
     budget_currency_id = sqlc.arg(budget_currency_id)

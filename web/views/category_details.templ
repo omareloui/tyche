@@ -59,7 +59,7 @@ templ CategoryDetails(d *CategoryDetailsData) {
 					class="grid place-items-center shrink-0 w-11 h-11 rounded-xl"
 					style={ fmt.Sprintf("background-color: color-mix(in oklab, %s 18%%, transparent); color: %s", hex, hex) }
 				>
-					@icons.Tag("20")
+					@icons.Category(cat.Icon, "20")
 				</div>
 				<div class="flex-1 min-w-0">
 					<h2 class="text-lg font-bold leading-snug break-words">{ cat.Name }</h2>

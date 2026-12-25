@@ -80,6 +80,23 @@
   @apply text-zinc-100;
 }
 
+/* A category icon picker's tile (form.SelectCategoryIcon), its radio hidden:
+   the picked one takes the category's color. */
+.icon-pick {
+  @apply grid place-items-center size-10 rounded-xl border border-zinc-800 text-zinc-400 cursor-pointer transition-colors hover:text-zinc-200 hover:border-zinc-600;
+}
+
+.icon-pick:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.icon-pick:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* The SQL console's editor (console.js): the textarea and its highlighted
    copy over it must lay the text out alike. */
 .sql-editor {

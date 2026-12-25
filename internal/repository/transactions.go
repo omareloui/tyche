@@ -1036,6 +1036,7 @@ func dbTransactionRowToTransaction[T queries.GetTransactionRow | queries.GetTran
 			BudgetAmount:     _dbTx.CategoryBudgetAmount,
 			BudgetCurrencyID: _dbTx.CategoryBudgetCurrencyID,
 			Color:            _dbTx.CategoryColor.String,
+			Icon:             _dbTx.CategoryIcon.String,
 			CreatedAt:        _dbTx.CategoryCreatedAt.Time,
 		}
 	}

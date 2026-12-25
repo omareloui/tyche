@@ -246,6 +246,7 @@ func (h Handler) QuickCreateCategory(w http.ResponseWriter, r *http.Request) (te
 		ID:        idgen.New(),
 		Name:      name,
 		Color:     models.GetRandomCategoryColor(),
+		Icon:      models.GuessCategoryIcon(name),
 		Kinds:     []models.TxKind{kind},
 		CreatedAt: time.Now(),
 	}
@@ -382,6 +383,7 @@ func (h Handler) mapCategoryToFD(cat *models.Category, kinds []models.TxKind, er
 	return &views.CategoryFD{
 		Name:  form.FDInput{Value: cat.Name, Error: err.Errors.MsgFor("Name")},
 		Color: form.FDInput{Value: cat.Color, Error: err.Errors.MsgFor("Color")},
+		Icon:  form.FDInput{Value: cat.Icon, Error: err.Errors.MsgFor("Icon")},
 		Kinds: knds,
 		BudgetAmountFD: &form.AmountFD{
 			Amount:     form.FDInput{Value: formatFloatIfNonZero(cat.BudgetAmount), Error: err.Errors.MsgFor("BudgetAmount")},
@@ -419,9 +421,16 @@ func (h Handler) mapFDToCategory(r *http.Request) (*models.Category, error) {
 		}
 	}
 
+	// "auto" (the new category form's default) guesses it from the name.
+	icon := r.FormValue("icon")
+	if icon == "auto" {
+		icon = models.GuessCategoryIcon(r.FormValue("name"))
+	}
+
 	return &models.Category{
 		Name:           r.FormValue("name"),
 		Color:          r.FormValue("color"),
+		Icon:           icon,
 		Kinds:          kinds,
 		BudgetAmount:   budget,
 		BudgetCurrency: cur,

@@ -81,6 +81,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,
@@ -475,6 +476,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,
@@ -784,6 +786,7 @@ SELECT
     cp.name AS counterparty_name,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     CAST((
         SELECT TOTAL(rt.amount) FROM transactions AS rt
         WHERE rt.reimburses_id = t.id AND rt.fulfilled_at IS NOT NULL
@@ -878,6 +881,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,
@@ -954,6 +958,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,
@@ -1062,6 +1067,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,
@@ -1140,6 +1146,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,
@@ -1228,6 +1235,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,
@@ -1295,6 +1303,7 @@ SELECT
     cp.name AS counterparty_name,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     CAST((
         SELECT TOTAL(bt.to_amount) FROM transactions AS bt WHERE bt.bought_for_id = t.id
     ) AS FLOAT) AS bought_by
@@ -1358,6 +1367,7 @@ SELECT
     cat.id AS category_id,
     cat.name AS category_name,
     cat.color AS category_color,
+    cat.icon AS category_icon,
     cat.budget_amount AS category_budget_amount,
     cat.budget_currency_id AS category_budget_currency_id,
     cat.created_at AS category_created_at,

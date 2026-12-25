@@ -50,7 +50,8 @@ SELECT
     cp.icon AS counterparty_icon,
     cp.color AS counterparty_color,
     cp.is_merchant AS counterparty_is_merchant,
-    cat.color AS category_color
+    cat.color AS category_color,
+    cat.icon AS category_icon
 FROM recurrent_txs_details AS rtd
 LEFT JOIN account_kinds AS ak ON rtd.account_kind_id = ak.id
 LEFT JOIN account_kinds AS tak ON rtd.to_account_kind_id = tak.id
@@ -67,7 +68,8 @@ SELECT
     cp.icon AS counterparty_icon,
     cp.color AS counterparty_color,
     cp.is_merchant AS counterparty_is_merchant,
-    cat.color AS category_color
+    cat.color AS category_color,
+    cat.icon AS category_icon
 FROM recurrent_txs_details AS rtd
 LEFT JOIN account_kinds AS ak ON rtd.account_kind_id = ak.id
 LEFT JOIN account_kinds AS tak ON rtd.to_account_kind_id = tak.id
@@ -124,7 +126,8 @@ SELECT
     cp.icon AS counterparty_icon,
     cp.color AS counterparty_color,
     cp.is_merchant AS counterparty_is_merchant,
-    cat.color AS category_color
+    cat.color AS category_color,
+    cat.icon AS category_icon
 FROM recurrent_txs_details AS rtd
 LEFT JOIN account_kinds AS ak ON rtd.account_kind_id = ak.id
 LEFT JOIN account_kinds AS tak ON rtd.to_account_kind_id = tak.id

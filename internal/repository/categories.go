@@ -57,6 +57,7 @@ func (r *Repository) UpdateCategory(ctx context.Context, cat *models.Category) e
 		ID:               cat.ID,
 		Name:             cat.Name,
 		Color:            cat.Color,
+		Icon:             cat.Icon,
 		Kinds:            kinds,
 		BudgetAmount:     sql.NullFloat64{Float64: cat.BudgetAmount, Valid: cat.BudgetAmount != 0},
 		BudgetCurrencyID: sql.NullString{String: curId, Valid: curId != ""},
@@ -83,6 +84,7 @@ func (r *Repository) CreateCategory(ctx context.Context, cat *models.Category) e
 		ID:               cat.ID,
 		Name:             cat.Name,
 		Color:            cat.Color,
+		Icon:             cat.Icon,
 		Kinds:            kinds,
 		BudgetAmount:     sql.NullFloat64{Float64: cat.BudgetAmount, Valid: cat.BudgetAmount != 0},
 		BudgetCurrencyID: sql.NullString{String: curId, Valid: curId != ""},
@@ -103,6 +105,7 @@ func dbCategoryToCategory(dbCat *queries.Category, cur *queries.Currency) *model
 		ID:           dbCat.ID,
 		Name:         dbCat.Name,
 		Color:        dbCat.Color,
+		Icon:         dbCat.Icon,
 		BudgetAmount: dbCat.BudgetAmount.Float64,
 		BudgetCurrency: &models.Currency{
 			ID: dbCat.BudgetCurrencyID.String,

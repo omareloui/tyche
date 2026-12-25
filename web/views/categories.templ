@@ -19,6 +19,7 @@ import (
 type CategoryFD struct {
 	Name           form.FDInput
 	Color          form.FDInput
+	Icon           form.FDInput
 	Kinds          form.TxKindFDInputs
 	BudgetAmountFD *form.AmountFD
 }
@@ -72,6 +73,7 @@ templ categoryFormBody(fd *CategoryFD, id string, knds []models.TxKind, curs []m
 		@form.Control("text", "name", "e.g. Groceries", id, fd.Name, nil)
 	}
 	@form.SelectCategoryColor("color", id, fd.Color)
+	@form.SelectCategoryIcon("icon", id, fd.Icon, id == "0")
 	@form.SelectTxKinds("Applies to", knds, fd.Kinds)
 	<div class="grid gap-3 rounded-2xl border border-zinc-800 bg-zinc-800/20 p-4">
 		<div>
@@ -332,7 +334,7 @@ templ Category(cat *models.Category) {
 					class="grid place-items-center shrink-0 w-12 h-12 rounded-xl"
 					style={ fmt.Sprintf("background-color: color-mix(in oklab, %s 18%%, transparent); color: %s", hex, hex) }
 				>
-					@icons.Tag("22")
+					@icons.Category(cat.Icon, "22")
 				</div>
 			}
 			<div class="flex-1 min-w-0">

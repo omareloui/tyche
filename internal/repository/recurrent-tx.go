@@ -580,6 +580,7 @@ func dbRecurrentTxRowToRecurrentTx(row queries.GetRecurrentTxsRow) *models.Recur
 	}
 	if rt.Category != nil {
 		rt.Category.Color = row.CategoryColor.String
+		rt.Category.Icon = row.CategoryIcon.String
 	}
 	return rt
 }

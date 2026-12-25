@@ -542,7 +542,7 @@ templ rtxChips(rt *models.RecurrentTx, title string) {
 		}
 		if rt.Category != nil && rt.Category.Name != "" && rt.Category.Name != title {
 			<span class="chip">
-				@icons.Tag("12")
+				@icons.Category(rt.Category.Icon, "12")
 				{ rt.Category.Name }
 			</span>
 		}
