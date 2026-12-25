@@ -559,6 +559,102 @@ function drawerBase() {
   };
 }
 
+// filterSheet runs a list's filters' sheet on phones (components.FilterSheet)
+// the way a drawer's sheet runs: sliding in and out, Back closing it, and
+// swiping it down too. It returns what follows the page's filtersOpen; close
+// sets that false.
+function filterSheet(root, close) {
+  const panel = root.querySelector(".filter-sheet-panel");
+  const backdrop = root.querySelector(".filter-sheet-backdrop");
+  let drag = null;
+  // closing is the running slide out, if any, reopening cancels.
+  let closing = 0;
+  const reset = () => {
+    panel.style.transform = panel.style.transition = "";
+    backdrop.style.opacity = backdrop.style.transition = "";
+  };
+
+  // A touch on the sheet, unless on a scrolled area (pulling it down scrolls
+  // it back) or an open listbox, may swipe it down.
+  panel.addEventListener("touchstart", (e) => {
+    drag = null;
+    if (!root.hasAttribute("data-open") || root.hasAttribute("data-closing")) return;
+    if (e.touches.length !== 1 || e.target.closest("[role=listbox]")) return;
+    for (let el = e.target; el && el !== panel; el = el.parentElement) if (el.scrollTop > 0) return;
+    const t = e.touches[0];
+    drag = { x0: t.clientX, y0: t.clientY, t0: e.timeStamp, dy: 0, speed: 0, moving: false };
+  });
+  panel.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!drag) return;
+      const t = e.touches[0];
+      const dx = t.clientX - drag.x0;
+      const dy = t.clientY - drag.y0;
+      if (!drag.moving) {
+        // Sideways or up first is scrolling.
+        if (Math.abs(dx) > Math.abs(dy) || dy <= 0) {
+          drag = null;
+          return;
+        }
+        drag.moving = true;
+        panel.style.transition = backdrop.style.transition = "none";
+      }
+      if (e.cancelable) e.preventDefault();
+      const y = Math.max(0, dy);
+      drag.speed = (y - drag.dy) / Math.max(1, e.timeStamp - (drag.t ?? drag.t0));
+      drag.dy = y;
+      drag.t = e.timeStamp;
+      panel.style.transform = `translateY(${y}px)`;
+      backdrop.style.opacity = String(Math.max(0, 1 - y / panel.offsetHeight));
+    },
+    { passive: false },
+  );
+  const end = () => {
+    const d = drag;
+    drag = null;
+    if (!d?.moving) return;
+    if (d.dy > panel.offsetHeight / 4 || (d.speed > 0.5 && d.dy > 40)) {
+      // Slides out from where it is instead of the closing animation's start.
+      root.setAttribute("data-dragged", "");
+      panel.style.transition = "transform 180ms ease-in";
+      panel.style.transform = "translateY(100%)";
+      close();
+      return;
+    }
+    panel.style.transition = "transform 200ms cubic-bezier(0.32, 0.72, 0, 1)";
+    backdrop.style.transition = "opacity 200ms";
+    panel.style.transform = backdrop.style.opacity = "";
+  };
+  panel.addEventListener("touchend", end);
+  panel.addEventListener("touchcancel", end);
+
+  return (open) => {
+    drawerHistory.overlay(root, open, close);
+    if (open) {
+      closing++;
+      root.removeAttribute("data-closing");
+      root.removeAttribute("data-dragged");
+      reset();
+      root.setAttribute("data-open", "");
+      return;
+    }
+    if (!root.hasAttribute("data-open")) return;
+    root.setAttribute("data-closing", "");
+    const id = ++closing;
+    const finish = () => {
+      if (id !== closing) return;
+      closing++;
+      root.removeAttribute("data-open");
+      root.removeAttribute("data-closing");
+      root.removeAttribute("data-dragged");
+      reset();
+    };
+    panel.addEventListener("animationend", (e) => e.target === panel && finish());
+    setTimeout(finish, 250);
+  };
+}
+
 document.addEventListener("alpine:init", () => {
   Alpine.data("drawer", drawerBase);
 });

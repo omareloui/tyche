@@ -230,6 +230,7 @@ input[type="number"] {
 }
 
 .filter-sheet-backdrop,
+.filter-sheet-handle,
 .filter-sheet-head,
 .filter-sheet-done {
   display: none;
@@ -278,18 +279,41 @@ input[type="number"] {
     animation: drawer-fade-in 200ms ease-out;
   }
   .filter-sheet-panel {
-    @apply relative flex flex-col max-h-[85dvh] rounded-t-3xl bg-zinc-900 ring-1 ring-zinc-800 shadow-2xl shadow-black/50;
+    @apply relative flex flex-col max-h-[92dvh] rounded-t-3xl bg-zinc-900 ring-1 ring-zinc-800 shadow-2xl shadow-black/50;
     animation: drawer-up-in 260ms cubic-bezier(0.32, 0.72, 0, 1);
   }
+  /* As a drawer's (components.Drawer). */
+  .filter-sheet-handle {
+    @apply block absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-zinc-700;
+  }
   .filter-sheet-head {
-    @apply flex items-center gap-2 px-5 pt-4 pb-3;
+    @apply flex items-center gap-3 px-5 pt-5 pb-4;
+  }
+  /* Sliding out (filterSheet, drawer.js), as a drawer's. */
+  .filter-sheet[data-closing] {
+    pointer-events: none;
+  }
+  .filter-sheet[data-closing] .filter-sheet-backdrop {
+    animation: drawer-fade-out 180ms ease-in forwards;
+  }
+  .filter-sheet[data-closing] .filter-sheet-panel {
+    animation: drawer-up-out 180ms ease-in forwards;
+  }
+  .filter-sheet[data-dragged] .filter-sheet-panel {
+    animation: none;
   }
   .filter-sheet-body {
     @apply flex flex-col gap-5 min-h-0 overflow-y-auto overscroll-contain px-5 py-1;
   }
+  /* Accented, as a drawer form's .btn-primary. */
   .filter-sheet-done {
-    @apply block shrink-0 h-12 mx-5 mt-4 rounded-full bg-zinc-100 text-base font-semibold text-zinc-900 cursor-pointer;
+    @apply block shrink-0 h-12 mx-5 mt-4 rounded-full text-base font-semibold text-zinc-950 cursor-pointer transition hover:brightness-110 active:scale-[.98];
+    background-color: var(--accent);
     margin-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+  .filter-sheet-done:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .filter-chips {
     @apply flex-col items-stretch gap-5;
@@ -305,7 +329,9 @@ input[type="number"] {
 
 @media (prefers-reduced-motion: reduce) {
   .filter-sheet-backdrop,
-  .filter-sheet-panel {
+  .filter-sheet-panel,
+  .filter-sheet[data-closing] .filter-sheet-backdrop,
+  .filter-sheet[data-closing] .filter-sheet-panel {
     animation-duration: 1ms !important;
   }
 }

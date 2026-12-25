@@ -32,17 +32,19 @@ templ FilterButton(count string) {
 
 // FilterSheet holds a list's filters: a bottom sheet on phones, opened by
 // FilterButton, and on wider screens just its children, laid out in the
-// toolbar around it (main.css). Escape, clicking outside and the browser's
+// toolbar around it (main.css). Like a drawer's sheet (filterSheet,
+// drawer.js), Escape, clicking outside, swiping it down and the browser's
 // Back close it.
 templ FilterSheet(p FilterSheetProps) {
 	<div
 		class="filter-sheet"
-		:data-open="filtersOpen"
-		x-init="$watch('filtersOpen', (v) => drawerHistory.overlay($el, v, () => filtersOpen = false))"
-		@keyup.escape.window="filtersOpen = false"
+		x-init="$watch('filtersOpen', filterSheet($el, () => filtersOpen = false))"
+		@keyup.escape.window="!$event.defaultPrevented && (filtersOpen = false)"
 	>
 		<div aria-hidden="true" class="filter-sheet-backdrop" @click="filtersOpen = false"></div>
 		<div class="filter-sheet-panel" :role="filtersOpen && 'dialog'" aria-label="Filters">
+			// The handle hints the sheet can be swiped down, like a drawer's.
+			<div aria-hidden="true" class="filter-sheet-handle"></div>
 			<div class="filter-sheet-head">
 				<h2 class="text-lg font-bold mr-auto">Filters</h2>
 				<button
