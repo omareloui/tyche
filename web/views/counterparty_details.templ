@@ -96,14 +96,14 @@ templ CounterpartyDetails(d *CounterpartyDetailsData) {
 				@counterpartyDetailsActions(cp)
 				if cp.IsMerchant {
 					<dl class="grid gap-px overflow-hidden rounded-2xl bg-zinc-800/60 ring-1 ring-zinc-800">
+						@txDetailsRow("Logo", icons.Image("15")) {
+							@counterpartyDetailsLogo(d)
+						}
 						@txDetailsRow("Category", icons.Tag("15")) {
 							@CounterpartyCategoryPick(cp)
 						}
 						@txDetailsRow("Return window", icons.RotateCcw("15")) {
 							@counterpartyDetailsReturnDays(cp, d.ReturnDaysError)
-						}
-						@txDetailsRow("Logo", icons.Image("15")) {
-							@counterpartyDetailsLogo(d)
 						}
 					</dl>
 				}
