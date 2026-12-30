@@ -10,10 +10,6 @@ import (
 	"github.com/omareloui/tyche/internal/models"
 )
 
-// txListUnitsMax is how many transactions a change may touch before only
-// the whole list will do.
-const txListUnitsMax = 30
-
 // txUpcomingGroupsID is the upcoming groups' wrapper, always in a list that
 // isn't empty: what the newest month comes after.
 const txUpcomingGroupsID = "tx-upcoming-groups"
@@ -41,7 +37,8 @@ func txUnit(after string) templ.Attributes {
 // filtered, the upcoming groups when touched, then for each month touched
 // its header and touched days (the whole month when all its rows are
 // touched), a gone marker for a month or day left empty. units is how many,
-// 0 when only the whole list will do.
+// 0 when only the whole list will do: it's empty, every row is touched, or
+// the units would hold most of its rows (e.g. a bulk edit of all of them).
 func TxListUnits(ctx context.Context, d TxListData, ids []string, before []*models.Transaction) (c templ.Component, units int) {
 	if d.Page == nil {
 		return nil, 0
@@ -85,11 +82,9 @@ func TxListUnits(ctx context.Context, d TxListData, ids []string, before []*mode
 		add(b.TransferPairID)
 		add(b.BoughtForID)
 	}
-	if len(touched) > txListUnitsMax {
-		return nil, 0
-	}
-	// A row shows (or nests) its relatives: touched when any of them is.
-	rowTouched := func(tx *models.Transaction) bool {
+	// A row shows (or nests) its relatives: linked when any of them is
+	// touched.
+	linked := func(tx *models.Transaction) bool {
 		if touched[tx.ID] || touched[tx.ParentID] || touched[tx.ReimbursesID] || touched[tx.TransferPairID] || touched[tx.BoughtForID] {
 			return true
 		}
@@ -101,6 +96,46 @@ func TxListUnits(ctx context.Context, d TxListData, ids []string, before []*mode
 				if touched[rs[i].ID] {
 					return true
 				}
+			}
+		}
+		return false
+	}
+	// A goal's rows show its progress, which any of them moves: touched
+	// when one of the goal's is (as it was, or is now).
+	goals := map[string]bool{}
+	addGoal := func(tx *models.Transaction) {
+		for _, t := range []*models.Transaction{tx, tx.TransferPair} {
+			if t != nil && t.Goal != nil {
+				goals[t.Goal.ID] = true
+			}
+		}
+	}
+	for _, b := range was {
+		addGoal(b)
+	}
+	for _, g := range []*txUpcomingGroup{&l.ThisMonth, &l.Later} {
+		for i := range g.Txs {
+			if linked(&g.Txs[i]) {
+				addGoal(&g.Txs[i])
+			}
+		}
+	}
+	for _, m := range l.Months {
+		for _, dd := range m.Days {
+			for i := range dd.Txs {
+				if linked(&dd.Txs[i]) {
+					addGoal(&dd.Txs[i])
+				}
+			}
+		}
+	}
+	rowTouched := func(tx *models.Transaction) bool {
+		if linked(tx) {
+			return true
+		}
+		for _, t := range []*models.Transaction{tx, tx.TransferPair} {
+			if t != nil && t.Goal != nil && goals[t.Goal.ID] {
+				return true
 			}
 		}
 		return false
@@ -146,6 +181,23 @@ func TxListUnits(ctx context.Context, d TxListData, ids []string, before []*mode
 		} else {
 			days[dateOf(b.ScheduledTo)] = true
 		}
+	}
+
+	// The units re-send whole days (and the upcoming groups): past half the
+	// list, the whole of it is about as big.
+	unitRows := 0
+	if upcoming {
+		unitRows += len(l.ThisMonth.Txs) + len(l.Later.Txs)
+	}
+	for _, m := range l.Months {
+		for _, dd := range m.Days {
+			if days[dd.Day] {
+				unitRows += len(dd.Txs)
+			}
+		}
+	}
+	if unitRows*2 > rows {
+		return nil, 0
 	}
 
 	var cs []templ.Component

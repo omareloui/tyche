@@ -35,7 +35,17 @@ func unitsScheduled(id string, days int) models.Transaction {
 	return models.Transaction{ID: id, Kind: models.ExpenseTxKind, Amount: 10, ScheduledTo: d, Account: models.Account{Currency: unitsCur}}
 }
 
+// unitsData is a list of upcoming and history, padded with an untouched
+// older month so the units of a change stay under half of it.
 func unitsData(upcoming []models.Transaction, history ...models.Transaction) TxListData {
+	for i := range 20 {
+		history = append(history, unitsTx(fmt.Sprint("pad", i), fmt.Sprintf("2026-01-%02d", 20-i)))
+	}
+	return unitsBare(upcoming, history...)
+}
+
+// unitsBare is a list of just upcoming and history.
+func unitsBare(upcoming []models.Transaction, history ...models.Transaction) TxListData {
 	return TxListData{
 		Page: &models.TxPage{Upcoming: upcoming, History: history, MonthStart: models.MonthStart(1)},
 		Def:  &unitsCur,
@@ -205,22 +215,41 @@ func TestTxListUnitsPartners(t *testing.T) {
 
 func TestTxListUnitsWholeList(t *testing.T) {
 	a, b := unitsTx("a", "2026-10-20"), unitsTx("b", "2026-10-12")
-	if _, n := renderUnits(t, unitsData(nil, a, b), []string{"a", "b"}, &a, &b); n != 0 {
+	if _, n := renderUnits(t, unitsBare(nil, a, b), []string{"a", "b"}, &a, &b); n != 0 {
 		t.Error("all rows touched: want the whole list")
 	}
-	if _, n := renderUnits(t, unitsData(nil), []string{"a"}); n != 0 {
+	if _, n := renderUnits(t, unitsBare(nil), []string{"a"}); n != 0 {
 		t.Error("empty list: want the whole list")
 	}
-	var many []string
+	// One row touched, but its day holds most of the list.
 	var rows []models.Transaction
-	for i := range 40 {
-		many = append(many, fmt.Sprint("t", i))
+	for i := range 10 {
 		rows = append(rows, unitsTx(fmt.Sprint("t", i), "2026-10-12"))
 	}
-	rows = append(rows, unitsTx("x", "2026-10-01"))
-	if _, n := renderUnits(t, unitsData(nil, rows...), many); n != 0 {
-		t.Error("over the max: want the whole list")
+	rows = append(rows, unitsTx("x", "2026-10-01"), unitsTx("y", "2026-09-01"))
+	if _, n := renderUnits(t, unitsBare(nil, rows...), []string{"t0"}); n != 0 {
+		t.Error("units holding most of the list: want the whole list")
 	}
+}
+
+// A bulk edit of many rows in a few days of a long list gets units.
+func TestTxListUnitsManyInFewDays(t *testing.T) {
+	var rows []models.Transaction
+	var ids []string
+	for i := range 40 {
+		rows = append(rows, unitsTx(fmt.Sprint("t", i), "2026-10-12"))
+		ids = append(ids, fmt.Sprint("t", i))
+	}
+	rows = append(rows, unitsTx("o", "2026-10-03"))
+	for i := range 60 {
+		rows = append(rows, unitsTx(fmt.Sprint("u", i), fmt.Sprintf("2026-09-%02d", 28-i*27/59)))
+	}
+	html, n := renderUnits(t, unitsBare(nil, rows...), ids)
+	if n == 0 {
+		t.Fatal("want units")
+	}
+	wantUnit(t, html, "tx-day-2026-10-12")
+	noUnit(t, html, "tx-month-head-2026-09-01")
 }
 
 func TestTxListUnitsSummarySlot(t *testing.T) {
@@ -241,4 +270,20 @@ func TestTxListEmptySlots(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
+}
+
+// A goal's rows show its progress: touching one touches the others.
+func TestTxListUnitsGoalRows(t *testing.T) {
+	gl := &models.Goal{ID: "g", Name: "Car"}
+	a, b, other := unitsTx("a", "2026-10-20"), unitsTx("b", "2026-10-12"), unitsTx("o", "2026-10-05")
+	a.Goal, b.Goal = gl, gl
+	html, _ := renderUnits(t, unitsData(nil, a, b, other), []string{"a"}, &a)
+	wantUnit(t, html, "tx-day-2026-10-20")
+	wantUnit(t, html, "tx-day-2026-10-12")
+	noUnit(t, html, "tx-day-2026-10-05")
+
+	// A deleted deposit (only its snapshot left) touches the goal's others.
+	html, _ = renderUnits(t, unitsData(nil, b, other), []string{"a"}, &a)
+	wantUnit(t, html, "tx-day-2026-10-12")
+	wantUnit(t, html, "tx-day-2026-10-20", "data-tx-gone")
 }

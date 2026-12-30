@@ -545,13 +545,14 @@ func (h Handler) MarkTransactionNeedsReview(w http.ResponseWriter, r *http.Reque
 func (h Handler) MarkAllTransactionsReviewed(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	l := logger.FromCtx(r.Context())
 
-	if err := h.repo.MarkAllTransactionsReviewed(r.Context()); err != nil {
+	ids, err := h.repo.MarkAllTransactionsReviewed(r.Context())
+	if err != nil {
 		return nil, err
 	}
-	l.Info("marked all transactions as reviewed")
+	l.Info("marked all transactions as reviewed", zap.Int("count", len(ids)))
 
-	hxRetargetTxList(w)
-	return h.transactionsList(r)
+	// They don't move: their ids are enough.
+	return h.txListChangedAnswer(w, r, nil, ids...)
 }
 
 // ReviewTransactionCategory sets the category of a transaction under review,
@@ -748,9 +749,6 @@ func (h Handler) deleteTransactions(w http.ResponseWriter, r *http.Request, txs 
 	return list, nil
 }
 
-// hxRetargetTxList swaps the response in place of the whole transactions
-// list, as changing a transaction moves its totals, sections and counts. Call
-// it before rendering anything, as it sets headers.
 // errAdjustmentNotEditable is returned for forms of adjustments, as their
 // amount is signed; they come from fixing balances.
 var errAdjustmentNotEditable = resperr.New(http.StatusUnprocessableEntity, "Balance corrections can't be edited, fix the balance again instead.")
@@ -762,11 +760,6 @@ var errTxLocked = resperr.New(http.StatusUnprocessableEntity, "Transactions of g
 // errGoalPurchaseDelete is returned deleting a goal's purchase, undone from
 // the goal.
 var errGoalPurchaseDelete = resperr.New(http.StatusUnprocessableEntity, "It's a goal's purchase, undo buying it from the goal instead.")
-
-func hxRetargetTxList(w http.ResponseWriter) {
-	w.Header().Set("HX-Retarget", "#tx-list")
-	w.Header().Set("HX-Reswap", "outerHTML")
-}
 
 func (h Handler) transactionsList(r *http.Request) (templ.Component, error) {
 	list, err := h.loadedTxListData(r)

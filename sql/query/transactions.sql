@@ -593,11 +593,12 @@ SET
     needs_review = TRUE
 WHERE id = sqlc.arg(id);
 
--- name: MarkAllTransactionsReviewed :exec
+-- name: MarkAllTransactionsReviewed :many
 UPDATE transactions
 SET
     needs_review = FALSE
-WHERE needs_review = TRUE;
+WHERE needs_review = TRUE
+RETURNING id;
 
 -- name: ReviewTransactionCategory :exec
 UPDATE transactions

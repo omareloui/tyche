@@ -1058,19 +1058,22 @@ func dbTransactionRowToTransaction[T queries.GetTransactionRow | queries.GetTran
 	return tx
 }
 
-func (r *Repository) MarkAllTransactionsReviewed(ctx context.Context) error {
+// MarkAllTransactionsReviewed marks every transaction needing review as
+// reviewed, answering the ids it marked.
+func (r *Repository) MarkAllTransactionsReviewed(ctx context.Context) ([]string, error) {
 	l := logger.FromCtx(ctx)
 
 	_, q, err := r.dbFromCtx(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	if err := q.MarkAllTransactionsReviewed(ctx); err != nil {
+	ids, err := q.MarkAllTransactionsReviewed(ctx)
+	if err != nil {
 		l.Error("marking all transactions as reviewed", zap.Error(err))
-		return err
+		return nil, err
 	}
-	return nil
+	return ids, nil
 }
 
 // ReviewTransactionCategory sets a transaction's category (empty clears it)

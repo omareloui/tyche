@@ -180,6 +180,24 @@ func TestTxListUnitsAnswers(t *testing.T) {
 		t.Error("off the page: list parts answered")
 	}
 
+	// A bulk edit of one of the three, moved to another day: units.
+	res, body = do("POST", "/transactions/bulk-edit", onPage, url.Values{"id": {id}, "scheduled_to": {today.AddDate(0, 0, -5).Format(time.DateOnly)}})
+	if got := res.Header.Get("HX-Reswap"); got != "none" {
+		t.Errorf("bulk edit: HX-Reswap = %q", got)
+	}
+	units("bulk edit", res, body)
+
+	// Mark all reviewed, one needing review: units.
+	do("DELETE", "/transactions/"+id+"/reviewed", onPage, nil)
+	res, body = do("PUT", "/transactions/reviewed", onPage, nil)
+	if got := res.Header.Get("HX-Reswap"); got != "none" {
+		t.Errorf("mark all reviewed: HX-Reswap = %q", got)
+	}
+	units("mark all reviewed", res, body)
+	if tx, err := repo.GetTransaction(ctx, id); err != nil || tx.NeedsReview {
+		t.Errorf("not reviewed: %v", err)
+	}
+
 	if _, body := do("GET", "/transactions/list", onPage, nil); !strings.Contains(body, `id="tx-list"`) || strings.Contains(body, "hx-swap-oob=\"outerHTML\"") {
 		t.Error("GET /transactions/list: not the list in place")
 	}

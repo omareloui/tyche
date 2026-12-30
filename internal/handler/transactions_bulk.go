@@ -349,15 +349,23 @@ func (h Handler) BulkEditTransactions(w http.ResponseWriter, r *http.Request) (t
 	}
 	l.Info("bulk updated transactions", zap.Int("count", len(news)), zap.Int("skipped", skipped))
 
-	hxRetargetTxList(w)
 	setHXTriggerJSON(w, map[string]any{
 		drawerSavedEvent: map[string]any{},
 		bulkDoneEvent:  map[string]any{"updated": len(news), "skipped": skipped},
 	})
+	ids := make([]string, len(news))
+	for i, tx := range news {
+		ids[i] = tx.ID
+	}
+	// Headers first (txListChangedAnswer), then the balances' body.
+	list, err := h.txListChangedAnswer(w, r, changed, ids...)
+	if err != nil {
+		return nil, err
+	}
 	if fulfilled || moved {
 		if err := h.getAndRenderBalancesOOB(w, r); err != nil {
 			return nil, err
 		}
 	}
-	return h.transactionsList(r)
+	return list, nil
 }
