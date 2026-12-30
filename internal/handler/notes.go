@@ -66,7 +66,7 @@ func (h Handler) SetTransactionNote(w http.ResponseWriter, r *http.Request) (tem
 	}
 	l.Info("set transaction note", zap.String("id", tx.ID))
 	// The row's note chip.
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	p.Note = note
@@ -94,7 +94,7 @@ func (h Handler) SetTransactionDescription(w http.ResponseWriter, r *http.Reques
 		}
 		l.Info("set transaction description", zap.String("id", tx.ID))
 		// The row's title.
-		if err := h.renderTransactionsListOOB(w, r); err != nil {
+		if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 			return nil, err
 		}
 	}

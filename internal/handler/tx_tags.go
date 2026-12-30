@@ -108,7 +108,7 @@ func (h Handler) SetTxTags(w http.ResponseWriter, r *http.Request) (templ.Compon
 	if tx, err = h.repo.GetTransaction(ctx, tx.ID); err != nil {
 		return nil, err
 	}
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	return views.TxDetailsTags(tx, h.tagSuggestions(ctx), ""), nil

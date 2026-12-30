@@ -285,8 +285,8 @@ func (h Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) (temp
 		return nil, nil
 	}
 
-	// Re-render the whole list so new transactions land in their day group.
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	// The new one lands in its day out of band.
+	if err := h.txListChangedOOB(w, r, nil, tx.ID); err != nil {
 		return nil, err
 	}
 
@@ -450,7 +450,7 @@ func (h Handler) EditTransaction(w http.ResponseWriter, r *http.Request) (templ.
 		return nil, err
 	}
 	addHXTrigger(w, drawerSavedEvent)
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{oldTx}, id); err != nil {
 		return nil, err
 	}
 	if !oldTx.FulfilledAt.IsZero() {
@@ -480,6 +480,7 @@ func (h Handler) FulfillTransaction(w http.ResponseWriter, r *http.Request) (tem
 		return nil, resperr.New(http.StatusUnprocessableEntity, models.ErrSubFollows.Error())
 	}
 
+	before := *tx
 	tx.FulfilledAt = time.Now()
 
 	if err := h.repo.FulfillTransaction(r.Context(), tx); err != nil {
@@ -487,13 +488,15 @@ func (h Handler) FulfillTransaction(w http.ResponseWriter, r *http.Request) (tem
 	}
 	l.Info("fulfilled transaction")
 
-	hxRetargetTxList(w)
-
+	// Headers first (txListChangedAnswer), then the balances' body.
+	list, err := h.txListChangedAnswer(w, r, []*models.Transaction{&before}, id)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.getAndRenderBalancesOOB(w, r); err != nil {
 		return nil, err
 	}
-
-	return h.transactionsList(r)
+	return list, nil
 }
 
 func (h Handler) MarkTransactionReviewed(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
@@ -504,13 +507,17 @@ func (h Handler) MarkTransactionReviewed(w http.ResponseWriter, r *http.Request)
 
 	l := logger.FromCtx(r.Context())
 
+	tx, err := h.repo.GetTransaction(r.Context(), id)
+	if err != nil {
+		l.Error("fetching transaction", zap.Error(err))
+		return nil, err
+	}
 	if err := h.repo.MarkTransactionReviewed(r.Context(), id); err != nil {
 		return nil, err
 	}
 	l.Info("marked transaction as reviewed")
 
-	hxRetargetTxList(w)
-	return h.transactionsList(r)
+	return h.txListChangedAnswer(w, r, []*models.Transaction{tx}, tx.ID)
 }
 
 // MarkTransactionNeedsReview sends a transaction back to review.
@@ -522,13 +529,17 @@ func (h Handler) MarkTransactionNeedsReview(w http.ResponseWriter, r *http.Reque
 
 	l := logger.FromCtx(r.Context())
 
+	tx, err := h.repo.GetTransaction(r.Context(), id)
+	if err != nil {
+		l.Error("fetching transaction", zap.Error(err))
+		return nil, err
+	}
 	if err := h.repo.MarkTransactionNeedsReview(r.Context(), id); err != nil {
 		return nil, err
 	}
 	l.Info("marked transaction as needing review")
 
-	hxRetargetTxList(w)
-	return h.transactionsList(r)
+	return h.txListChangedAnswer(w, r, []*models.Transaction{tx}, tx.ID)
 }
 
 func (h Handler) MarkAllTransactionsReviewed(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
@@ -578,8 +589,7 @@ func (h Handler) ReviewTransactionCategory(w http.ResponseWriter, r *http.Reques
 	}
 	l.Info("reviewed transaction category", zap.String("category_id", catID))
 
-	hxRetargetTxList(w)
-	return h.transactionsList(r)
+	return h.txListChangedAnswer(w, r, []*models.Transaction{tx}, tx.ID)
 }
 
 func (h Handler) GetReviewCategoryPicker(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
@@ -721,15 +731,21 @@ func (h Handler) deleteTransactions(w http.ResponseWriter, r *http.Request, txs 
 	}
 	l.Info("deleted transactions", zap.Int("count", len(txs)))
 
-	hxRetargetTxList(w)
-
+	ids := make([]string, len(txs))
+	for i, tx := range txs {
+		ids[i] = tx.ID
+	}
+	// Headers first (txListChangedAnswer), then the balances' body.
+	list, err := h.txListChangedAnswer(w, r, txs, ids...)
+	if err != nil {
+		return nil, err
+	}
 	if fulfilled {
 		if err := h.getAndRenderBalancesOOB(w, r); err != nil {
 			return nil, err
 		}
 	}
-
-	return h.transactionsList(r)
+	return list, nil
 }
 
 // hxRetargetTxList swaps the response in place of the whole transactions

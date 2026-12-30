@@ -220,7 +220,7 @@ func (h Handler) txItemsAnswer(w http.ResponseWriter, r *http.Request, id string
 	}
 	rec.Enabled = h.ocr != nil
 	if add == nil {
-		if err := h.renderTransactionsListOOB(w, r); err != nil {
+		if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 			return nil, err
 		}
 	}

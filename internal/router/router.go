@@ -98,6 +98,7 @@ func New(h *handler.Handler) Router {
 	mux.Handle("GET /transactions", handle(h.Transactions))
 	mux.Handle("POST /transactions", handle(h.CreateTransaction))
 	mux.Handle("GET /transactions/more", handle(h.TransactionsMore))
+	mux.Handle("GET /transactions/list", handle(h.TransactionsLoadedList))
 	mux.Handle("GET /transactions/{id}", handle(h.CancelTxPicker))
 	mux.Handle("GET /transactions/{id}/details", handle(h.TransactionDetails))
 	mux.Handle("GET /transactions/{id}/edit", handle(h.GetEditTransaction))

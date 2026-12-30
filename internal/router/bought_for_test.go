@@ -48,6 +48,8 @@ func TestBoughtForMe(t *testing.T) {
 		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("HX-Request", "true")
+		// From the transactions page, which the list answers go to.
+		req.Header.Set("HX-Current-URL", "https://x/transactions")
 		req.AddCookie(&http.Cookie{Name: "access_token", Value: pair.Access.Encoded})
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {

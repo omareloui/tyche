@@ -385,8 +385,9 @@ func TestDeleteTransactionsBatch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.Header().Get("HX-Retarget"); got != "#tx-list" {
-		t.Errorf("HX-Retarget = %q, want #tx-list", got)
+	// The list's parts go out of band (on the transactions page).
+	if got := w.Header().Get("HX-Reswap"); got != "none" {
+		t.Errorf("HX-Reswap = %q, want none", got)
 	}
 	for _, tx := range []*models.Transaction{a, b} {
 		if _, err := repo.GetTransaction(ctx, tx.ID); err == nil {

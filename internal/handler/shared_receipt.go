@@ -109,7 +109,7 @@ func (h Handler) AttachReceiptToTx(w http.ResponseWriter, r *http.Request) (temp
 		"tx-open":             tx.ID,
 	})
 	w.Header().Set("HX-Reswap", "none")
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	logger.FromCtx(ctx).Info("attached a shared receipt", zap.String("receipt_id", rec.ID), zap.String("tx_id", tx.ID), zap.Int("items", len(items)))

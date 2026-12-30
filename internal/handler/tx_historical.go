@@ -6,6 +6,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/omareloui/tyche/internal/logger"
+	"github.com/omareloui/tyche/internal/models"
 	"github.com/omareloui/tyche/internal/repository"
 	"github.com/omareloui/tyche/internal/resperr"
 	"github.com/omareloui/tyche/web/views"
@@ -40,7 +41,7 @@ func (h Handler) SetTransactionHistorical(w http.ResponseWriter, r *http.Request
 	}
 	l.Info("set transaction historical", zap.String("id", tx.ID), zap.Bool("on", on))
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	if err := h.getAndRenderBalancesOOB(w, r); err != nil {

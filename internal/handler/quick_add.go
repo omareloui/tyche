@@ -173,10 +173,20 @@ func (h Handler) QuickAdd(w http.ResponseWriter, r *http.Request) (templ.Compone
 	for i, s := range skipped {
 		skips[i] = map[string]string{"text": s.Text, "reason": s.Reason}
 	}
-	hxRetargetTxList(w)
 	setHXTriggerJSON(w, map[string]any{
 		txQuickDoneEvent: map[string]any{"created": len(added), "merged": merged, "ids": ids, "skipped": skips},
 	})
+	// Headers first (txListChangedAnswer), then the bodies. A merge changes
+	// rows already there, unknown where they were: the whole list then.
+	var list templ.Component
+	if merged > 0 {
+		list, err = h.txListWholeAnswer(w, r)
+	} else {
+		list, err = h.txListChangedAnswer(w, r, nil, ids...)
+	}
+	if err != nil {
+		return nil, err
+	}
 	if err := h.getAndRenderBalancesOOB(w, r); err != nil {
 		return nil, err
 	}
@@ -186,7 +196,7 @@ func (h Handler) QuickAdd(w http.ResponseWriter, r *http.Request) (templ.Compone
 	if err := renderToBody(w, r, views.QuickAddQuotaOOB(quota)); err != nil {
 		return nil, err
 	}
-	return h.transactionsList(r)
+	return list, nil
 }
 
 func describeSkipped(skipped []txguess.Skipped) string {

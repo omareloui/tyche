@@ -64,9 +64,7 @@ templ txList(d TxListData, oob bool) {
 		class="grid grid-cols-1 gap-8"
 	>
 		@txUntil(d.Page, false)
-		if d.Page.NeedsReview > 0 {
-			@txReviewBanner(d.Page.NeedsReview, &d.Filter)
-		}
+		@txReviewSlot(&d, nil)
 		if l.Empty {
 			if d.Filter.IsZero() {
 				@txEmptyState()
@@ -74,14 +72,10 @@ templ txList(d TxListData, oob bool) {
 				@txNoMatches()
 			}
 		} else {
-			if d.Summary != nil {
-				@txSummary(d.Summary, d.Def)
-			}
-			if len(l.ThisMonth.Txs) > 0 || len(l.Later.Txs) > 0 {
-				@txUpcoming(&l, &d)
-			}
+			@txSummarySlot(&d, nil)
+			@txUpcoming(&l, &d, nil)
 			for _, m := range l.Months {
-				@txMonthSection(&m, d.Def)
+				@txMonthSection(&m, d.Def, nil)
 			}
 			@txMore(&d)
 		}
@@ -93,7 +87,7 @@ templ txList(d TxListData, oob bool) {
 templ TxListChunk(d TxListData) {
 	{{ l := buildTxList(ctx, d.Page, d.Def) }}
 	for _, m := range l.Months {
-		@txMonthSection(&m, d.Def)
+		@txMonthSection(&m, d.Def, nil)
 	}
 	@txMore(&d)
 	@txUntil(d.Page, true)
@@ -179,6 +173,27 @@ templ txEmptyState() {
 			@icons.Plus("18")
 			Add a transaction
 		</button>
+	</div>
+}
+
+// txReviewSlot holds the review banner, empty (hidden: no gap in the
+// list's grid) when none needs review. unit makes it an out of band unit
+// (TxListUnits), as are the other slots and sections taking one.
+templ txReviewSlot(d *TxListData, unit templ.Attributes) {
+	<div id="tx-review-slot" class="empty:hidden" { unit... }>
+		if d.Page.NeedsReview > 0 {
+			@txReviewBanner(d.Page.NeedsReview, &d.Filter)
+		}
+	</div>
+}
+
+// txSummarySlot holds the filters' summary (txSummary), empty when
+// unfiltered.
+templ txSummarySlot(d *TxListData, unit templ.Attributes) {
+	<div id="tx-summary-slot" class="empty:hidden" { unit... }>
+		if d.Summary != nil {
+			@txSummary(d.Summary, d.Def)
+		}
 	</div>
 }
 
@@ -271,8 +286,8 @@ templ txSummary(s *models.TxSummary, def *models.Currency) {
 // by the end of the user's month (the overdue ones too), open when some are
 // overdue. Re-rendering the list keeps each as
 // the page has it (open).
-templ txUpcoming(l *txListView, d *TxListData) {
-	<div class="grid grid-cols-1 gap-3">
+templ txUpcoming(l *txListView, d *TxListData, unit templ.Attributes) {
+	<div id="tx-upcoming-groups" class="grid grid-cols-1 gap-3 empty:hidden" { unit... }>
 		if g := &l.Later; len(g.Txs) > 0 {
 			<details
 				id="tx-upcoming-later"
@@ -390,59 +405,68 @@ func isOpen(open *bool, def bool) bool {
 	return *open
 }
 
-// txMonthSection is a month of the list under its header, the month's name
-// narrowing the list to it on click (out of the keyboard's way: j/k and Tab
-// go row to row).
-templ txMonthSection(m *txMonth, def *models.Currency) {
-	<section data-tx-month class="grid grid-cols-1 gap-5">
-		<header data-tx-month-head class="sticky top-16 z-10 -mx-2 px-2 py-2">
-			<div class="flex items-center justify-between gap-3 sm:gap-4 px-3 py-2.5 sm:px-4 sm:py-3 rounded-2xl bg-zinc-900/60 ring-1 ring-zinc-800 backdrop-blur-sm">
-				<div class="min-w-0">
-					<h2 class="text-base sm:text-lg font-bold leading-tight truncate font-(family-name:--font-biorhyme-expanded)">
-						<button
-							type="button"
-							@click={ fmt.Sprintf("filterBy({%q: %q, %q: %q})",
-								models.TxFilterFrom, m.Period.From.Format(time.DateOnly),
-								models.TxFilterTo, m.Period.Last().Format(time.DateOnly)) }
-							title={ "Show only " + formatTxMonth(m.Month) + " (" + m.Period.RangeLabel() + ")" }
-							tabindex="-1"
-							class="cursor-pointer outline-none transition-colors hover:text-(--accent)"
-						>{ formatTxMonth(m.Month) }</button>
-					</h2>
-					<p class="hidden sm:block text-xs text-zinc-500">{ fmt.Sprint(m.Count) } { plural(m.Count, "transaction", "transactions") }</p>
-					// Mobile: in/out on one line under the month, the net stays on the
-					// right (alone when money only went one way).
-					if m.In > 0 && m.Out != 0 {
-						<p class="sensitive sm:hidden flex gap-2 text-xs tabular-nums whitespace-nowrap overflow-hidden">
-							if m.In > 0 {
-								<span class="text-emerald-400" title="In">{ "+" + def.Format(m.In) }</span>
-							}
-							if m.Out != 0 {
-								<span class="text-zinc-400" title="Out">{ formatSignedAmount(-m.Out, def) }</span>
-							}
-						</p>
-					} else {
-						<p class="sm:hidden text-xs text-zinc-500">{ fmt.Sprint(m.Count) } { plural(m.Count, "transaction", "transactions") }</p>
-					}
-				</div>
-				@txInOutNet(m.In, m.Out, def)
-			</div>
-		</header>
-		for _, d := range m.Days {
-			// Hidden once all its transactions get deleted.
-			<section data-tx-day class="hidden has-[[data-tx]]:grid grid-cols-1 gap-2">
-				// Sticks under the month's header (--tx-month-h, transactions.js)
-				// while its day is in view.
-				<h3 class="sticky top-[calc(4rem+var(--tx-month-h,4.5rem))] z-[9] flex items-baseline justify-between gap-4 -mx-1 px-2 py-1 rounded-lg bg-zinc-950/80 backdrop-blur-sm text-sm">
-					<span class="font-semibold text-zinc-300">{ formatTxDay(d.Day) }</span>
-					if d.In != 0 || d.Out != 0 {
-						<span class="sensitive tabular-nums text-zinc-500">{ formatSignedAmount(d.In-d.Out, def) }</span>
-					}
-				</h3>
-				for _, t := range d.Txs {
-					@Transaction(&t, def)
+// txMonthSection is a month of the list under its header.
+templ txMonthSection(m *txMonth, def *models.Currency, unit templ.Attributes) {
+	<section id={ txMonthID(m.Period.From) } data-tx-month class="grid grid-cols-1 gap-5" { unit... }>
+		@txMonthHead(m, def, nil)
+		for i := range m.Days {
+			@txDaySection(&m.Days[i], def, nil)
+		}
+	</section>
+}
+
+// txMonthHead is a month's header, the month's name narrowing the list to
+// it on click (out of the keyboard's way: j/k and Tab go row to row).
+templ txMonthHead(m *txMonth, def *models.Currency, unit templ.Attributes) {
+	<header id={ txMonthHeadID(m.Period.From) } data-tx-month-head class="sticky top-16 z-10 -mx-2 px-2 py-2" { unit... }>
+		<div class="flex items-center justify-between gap-3 sm:gap-4 px-3 py-2.5 sm:px-4 sm:py-3 rounded-2xl bg-zinc-900/60 ring-1 ring-zinc-800 backdrop-blur-sm">
+			<div class="min-w-0">
+				<h2 class="text-base sm:text-lg font-bold leading-tight truncate font-(family-name:--font-biorhyme-expanded)">
+					<button
+						type="button"
+						@click={ fmt.Sprintf("filterBy({%q: %q, %q: %q})",
+							models.TxFilterFrom, m.Period.From.Format(time.DateOnly),
+							models.TxFilterTo, m.Period.Last().Format(time.DateOnly)) }
+						title={ "Show only " + formatTxMonth(m.Month) + " (" + m.Period.RangeLabel() + ")" }
+						tabindex="-1"
+						class="cursor-pointer outline-none transition-colors hover:text-(--accent)"
+					>{ formatTxMonth(m.Month) }</button>
+				</h2>
+				<p class="hidden sm:block text-xs text-zinc-500">{ fmt.Sprint(m.Count) } { plural(m.Count, "transaction", "transactions") }</p>
+				// Mobile: in/out on one line under the month, the net stays on the
+				// right (alone when money only went one way).
+				if m.In > 0 && m.Out != 0 {
+					<p class="sensitive sm:hidden flex gap-2 text-xs tabular-nums whitespace-nowrap overflow-hidden">
+						if m.In > 0 {
+							<span class="text-emerald-400" title="In">{ "+" + def.Format(m.In) }</span>
+						}
+						if m.Out != 0 {
+							<span class="text-zinc-400" title="Out">{ formatSignedAmount(-m.Out, def) }</span>
+						}
+					</p>
+				} else {
+					<p class="sm:hidden text-xs text-zinc-500">{ fmt.Sprint(m.Count) } { plural(m.Count, "transaction", "transactions") }</p>
 				}
-			</section>
+			</div>
+			@txInOutNet(m.In, m.Out, def)
+		</div>
+	</header>
+}
+
+// txDaySection is a day of a month, hidden once all its transactions get
+// deleted.
+templ txDaySection(d *txDay, def *models.Currency, unit templ.Attributes) {
+	<section id={ txDayID(d.Day) } data-tx-day class="hidden has-[[data-tx]]:grid grid-cols-1 gap-2" { unit... }>
+		// Sticks under the month's header (--tx-month-h, transactions.js)
+		// while its day is in view.
+		<h3 class="sticky top-[calc(4rem+var(--tx-month-h,4.5rem))] z-[9] flex items-baseline justify-between gap-4 -mx-1 px-2 py-1 rounded-lg bg-zinc-950/80 backdrop-blur-sm text-sm">
+			<span class="font-semibold text-zinc-300">{ formatTxDay(d.Day) }</span>
+			if d.In != 0 || d.Out != 0 {
+				<span class="sensitive tabular-nums text-zinc-500">{ formatSignedAmount(d.In-d.Out, def) }</span>
+			}
+		</h3>
+		for i := range d.Txs {
+			@Transaction(&d.Txs[i], def)
 		}
 	</section>
 }
@@ -2042,4 +2066,9 @@ func txMeta(v *txView) string {
 
 func debtPartyName(acc *models.Account) string {
 	return models.DebtPartyName(acc)
+}
+
+// txGoneUnit removes a month or day the list no longer has (TxListUnits).
+templ txGoneUnit(id string) {
+	<section id={ id } data-tx-unit data-tx-gone hidden hx-swap-oob="true"></section>
 }

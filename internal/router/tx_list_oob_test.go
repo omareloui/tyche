@@ -93,3 +93,94 @@ func TestTxListOOBOnTxPage(t *testing.T) {
 		}
 	}
 }
+
+// TestTxListUnitsAnswers answers a change to one transaction with the parts
+// of the list it made stale (its day, month header, the review banner), not
+// the whole list.
+func TestTxListUnitsAnswers(t *testing.T) {
+	repo, ctx, usr := setupTenant(t)
+	egp, err := repo.GetCurrencyByString(ctx, "EGP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usr.Email, usr.DefaultCurrency = "e2e@example.com", *egp
+	if err := repo.CreateUser(ctx, usr); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := jwt.NewPair(usr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank := newTestAccount(t, repo, ctx, "Bank", "EGP", models.AccKindBankAcc, 1000)
+
+	srv := httptest.NewServer(router.New(handler.New(repo, valid.New(), sanitizer.New(), nil, sharedTemplates(t), nil)))
+	t.Cleanup(srv.Close)
+	do := func(method, path, from string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("X-Tx-Until", "all")
+		if from != "" {
+			req.Header.Set("HX-Current-URL", from)
+		}
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: pair.Access.Encoded})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: status %d: %s", method, path, res.StatusCode, b)
+		}
+		return res, string(b)
+	}
+
+	const onPage, offPage = "https://x/transactions", "https://x/accounts"
+	today := time.Now()
+	for i, name := range []string{"Coffee", "Lunch", "Books"} {
+		do("POST", "/transactions", offPage, url.Values{
+			"kind": {models.ExpenseTxKind.String()}, "account_id": {bank.ID}, "amount": {"100"},
+			"scheduled_to": {today.AddDate(0, 0, -10*i-1).Format(time.DateOnly)}, "description": {name}, "is_recurrent": {""},
+		})
+	}
+	page, err := repo.GetTransactionsPage(ctx, models.TxFilter{}, time.Time{}, &time.Time{})
+	if err != nil || len(page.History) != 3 {
+		t.Fatalf("history = %v, %v", len(page.History), err)
+	}
+	id := page.History[0].ID
+
+	units := func(what string, res *http.Response, body string) {
+		t.Helper()
+		if strings.Contains(body, `id="tx-list"`) {
+			t.Errorf("%s: the whole list answered", what)
+		}
+		for _, want := range []string{`id="tx-day-`, `id="tx-month-head-`, `id="tx-review-slot"`, "data-tx-unit"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no %s", what, want)
+			}
+		}
+	}
+	for _, method := range []string{"PUT", "DELETE"} {
+		res, body := do(method, "/transactions/"+id+"/reviewed", onPage, nil)
+		if got := res.Header.Get("HX-Reswap"); got != "none" {
+			t.Errorf("%s reviewed: HX-Reswap = %q", method, got)
+		}
+		units(method+" reviewed", res, body)
+	}
+
+	res, body := do("PUT", "/transactions/"+id+"/pick/date", onPage, url.Values{"scheduled_to": {today.AddDate(0, 0, -3).Format(time.DateOnly)}})
+	units("date pick", res, body)
+	if !strings.Contains(body, "Coffee") {
+		t.Error("date pick: details not answered")
+	}
+
+	if _, body := do("PUT", "/transactions/"+id+"/reviewed", offPage, nil); strings.Contains(body, "data-tx-unit") || strings.Contains(body, `id="tx-list"`) {
+		t.Error("off the page: list parts answered")
+	}
+
+	if _, body := do("GET", "/transactions/list", onPage, nil); !strings.Contains(body, `id="tx-list"`) || strings.Contains(body, "hx-swap-oob=\"outerHTML\"") {
+		t.Error("GET /transactions/list: not the list in place")
+	}
+}

@@ -235,7 +235,7 @@ func (h Handler) SetTxPick(w http.ResponseWriter, r *http.Request) (templ.Compon
 	}
 	l.Info("picked transaction ref", zap.String("id", tx.ID), zap.String("field", field))
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	d, err := h.txDetails(ctx, tx.ID)
@@ -276,7 +276,7 @@ func (h Handler) setTxTimePick(w http.ResponseWriter, r *http.Request, tx *model
 	}
 	l.Info("picked transaction time", zap.String("id", tx.ID))
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	d, err := h.txDetails(ctx, tx.ID)
@@ -525,7 +525,7 @@ func (h Handler) setTxAccountPick(w http.ResponseWriter, r *http.Request, tx *mo
 		l.Info("picked transaction account", zap.String("id", tx.ID))
 	}
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	if !tx.FulfilledAt.IsZero() {

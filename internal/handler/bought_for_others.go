@@ -136,7 +136,7 @@ func (h Handler) SetTxForOthers(w http.ResponseWriter, r *http.Request) (templ.C
 	}
 	l.Info("set bought for others", zap.Bool("on", on), zap.Bool("payback", payback))
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID); err != nil {
 		return nil, err
 	}
 	d, err := h.txDetails(ctx, tx.ID)

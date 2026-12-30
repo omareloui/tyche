@@ -1321,11 +1321,63 @@ const txStamp = (el) => patchStamp(el, txLeaf);
 
 if (document.getElementById("tx-list")) txStamp(document.getElementById("tx-list"));
 
+// TX_UNIT_ATTRS are what makes a list unit one (views.txUnit), dropped
+// before stamping it so its stamp is the page's element's.
+const TX_UNIT_ATTRS = ["data-tx-unit", "data-tx-after", "hx-swap-oob"];
+
+// txApplyUnits patches the list's out of band units (views.TxListUnits) of
+// an answer into the page, in order: a gone one removes its element, one the
+// page has is diffed into it, a new one goes after its data-tx-after
+// element. One that can't be placed re-fetches the whole loaded list.
+function txApplyUnits(tpl) {
+  const units = [...tpl.content.children].filter((el) => el.hasAttribute("data-tx-unit"));
+  if (!units.length) return;
+  for (const u of units) u.remove();
+  const list = document.getElementById("tx-list");
+  if (!list) return;
+  let fallback = false;
+  for (const u of units) {
+    const gone = u.hasAttribute("data-tx-gone");
+    const after = u.getAttribute("data-tx-after");
+    for (const a of TX_UNIT_ATTRS) u.removeAttribute(a);
+    const cur = document.getElementById(u.id);
+    if (gone) {
+      cur?.remove();
+      continue;
+    }
+    txStamp(u);
+    if (cur) {
+      // A leaf the same as the page's: nothing to do.
+      if (cur.dataset.src === u.dataset.src && u.dataset.src[0] === "l") continue;
+      const ops = [];
+      if (!patchDiff(cur, u, ops)) ops.push([cur, u]);
+      patchApply(ops);
+      continue;
+    }
+    const anchor = after && document.getElementById(after);
+    if (!anchor || !list.contains(anchor)) {
+      fallback = true;
+      break;
+    }
+    anchor.after(u);
+    htmx.process(u);
+    htmx.trigger(u, "htmx:load");
+  }
+  if (fallback) htmx.ajax("GET", "/transactions/list", { target: "#tx-list", swap: "outerHTML" });
+  txObserveMonthHead();
+}
+
 document.addEventListener("htmx:beforeSwap", (e) => {
   const res = e.detail.serverResponse;
-  if (!e.detail.shouldSwap || typeof res !== "string" || !res.includes("data-sel-top")) return;
+  if (!e.detail.shouldSwap || typeof res !== "string") return;
+  const units = res.includes("data-tx-unit");
+  if (!units && !res.includes("data-sel-top")) return;
   const tpl = document.createElement("template");
   tpl.innerHTML = res;
+  if (units) {
+    txApplyUnits(tpl);
+    e.detail.serverResponse = tpl.innerHTML;
+  }
   // Stamped whatever is done with it (a page, the filters' tx-body, a chunk
   // loaded by scrolling): what the page will hold.
   // Details answered in place (data-patch) are patch.js' own.
