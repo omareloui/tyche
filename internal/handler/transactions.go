@@ -118,12 +118,20 @@ func (h Handler) txListData(r *http.Request, f models.TxFilter, before time.Time
 	return d, nil
 }
 
+// onTxPage tells whether the request comes from the transactions page, the
+// only one holding #tx-list.
+func onTxPage(r *http.Request) bool {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	return err == nil && u.Path == "/transactions"
+}
+
 // loadedTxListData is the list as the page shows it, to re-render it after
 // changing a transaction: filtered by the page's query string, loaded back
 // to the X-Tx-Until header (transactions.js).
 func (h Handler) loadedTxListData(r *http.Request) (*views.TxListData, error) {
 	var f models.TxFilter
-	if u, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil && u.Path == "/transactions" {
+	if onTxPage(r) {
+		u, _ := url.Parse(r.Header.Get("HX-Current-URL"))
 		f = models.ParseTxFilter(u.Query())
 	}
 
@@ -752,7 +760,13 @@ func (h Handler) transactionsList(r *http.Request) (templ.Component, error) {
 	return views.TxList(*list), nil
 }
 
+// renderTransactionsListOOB answers the loaded list out of band, only to the
+// transactions page: elsewhere (a details drawer on another page) there's no
+// #tx-list to swap it into.
 func (h Handler) renderTransactionsListOOB(w http.ResponseWriter, r *http.Request) error {
+	if !onTxPage(r) {
+		return nil
+	}
 	l := logger.FromCtx(r.Context())
 	list, err := h.loadedTxListData(r)
 	if err != nil {
