@@ -13,13 +13,13 @@ import (
 const BudgetChangedEvent = "budget-changed"
 
 // categoriesBudgetLazy loads the budget summary, with the categories hidden
-// in this browser (main.js).
+// in this browser and whether it counts the unbudgeted ones (main.js).
 templ categoriesBudgetLazy() {
 	<div
 		id="categories-budget"
 		hx-get="/categories/budget"
 		hx-trigger="load"
-		hx-vals="js:{hide: budgetHidden().join(',')}"
+		hx-vals="js:{...budgetParams()}"
 		hx-swap="outerHTML"
 		hx-on::response-error="this.classList.remove('animate-pulse'); this.classList.add('grid', 'place-items-center', 'text-sm', 'text-zinc-500'); this.textContent = 'Couldn’t load the budget summary, refresh to try again'"
 		aria-busy="true"
@@ -38,7 +38,7 @@ templ CategoriesBudget(bs *models.BudgetSummary) {
 		data-month={ bs.Month.Format("2006-01") }
 		hx-get={ "/categories/budget?month=" + bs.Month.Format("2006-01") }
 		hx-trigger={ BudgetChangedEvent + " from:body" }
-		hx-vals="js:{hide: budgetHidden().join(',')}"
+		hx-vals="js:{...budgetParams()}"
 		hx-swap="outerHTML"
 	>
 		@components.GlassCard("grid content-start gap-5 p-5 sm:p-6", "bg-amber-400/10", "bg-violet-400/10") {
@@ -50,10 +50,15 @@ templ CategoriesBudget(bs *models.BudgetSummary) {
 						<span class="font-normal normal-case tracking-normal text-zinc-500">· { bs.Period.RangeLabel() }</span>
 					}
 				</h2>
-				<div class="flex items-center gap-1 rounded-full bg-zinc-900/60 ring-1 ring-zinc-800 px-2 py-1 shrink-0 text-base">
-					@budgetMonthNav(bs.Prev, "Previous month", "M3.828 7l4.95 4.95-1.414 1.414L1 7 7.364.636 8.778 2.05z")
-					<span class="min-w-20 text-center" title={ bs.Period.RangeLabel() }>{ shortMonth(bs.Month) }</span>
-					@budgetMonthNav(bs.Next, "Next month", "M6.172 7L1.222 2.05 2.636.636 9 7l-6.364 6.364-1.414-1.414z")
+				<div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+					if bs.Budget() > 0 && (bs.HasUnbudgeted() || bs.IncludeUnbudgeted) {
+						@budgetUnbudgetedToggle(bs.IncludeUnbudgeted)
+					}
+					<div class="flex items-center gap-1 rounded-full bg-zinc-900/60 ring-1 ring-zinc-800 px-2 py-1 shrink-0 text-base">
+						@budgetMonthNav(bs.Prev, "Previous month", "M3.828 7l4.95 4.95-1.414 1.414L1 7 7.364.636 8.778 2.05z")
+						<span class="min-w-20 text-center" title={ bs.Period.RangeLabel() }>{ shortMonth(bs.Month) }</span>
+						@budgetMonthNav(bs.Next, "Next month", "M6.172 7L1.222 2.05 2.636.636 9 7l-6.364 6.364-1.414-1.414z")
+					</div>
 				</div>
 			</div>
 			if len(bs.Items) == 0 {
@@ -94,6 +99,29 @@ templ CategoriesBudget(bs *models.BudgetSummary) {
 	</div>
 }
 
+// budgetUnbudgetedToggle counts the categories without a budget against the
+// budgets, or not (main.js).
+templ budgetUnbudgetedToggle(on bool) {
+	<button
+		type="button"
+		data-budget-unbudgeted
+		aria-pressed={ fmt.Sprint(on) }
+		title="Count the spending of the categories without a budget against the budgets"
+		class={
+			"flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ring-1 cursor-pointer transition-colors",
+			templ.KV("ring-amber-300/60 bg-amber-300/15 text-amber-200", on),
+			templ.KV("ring-zinc-800 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200", !on),
+		}
+	>
+		if on {
+			@icons.Check("12")
+		} else {
+			@icons.Plus("12")
+		}
+		No budget
+	</button>
+}
+
 templ budgetMonthNav(month, label, path string) {
 	<button
 		type="button"
@@ -112,21 +140,26 @@ templ budgetMonthNav(month, label, path string) {
 	</button>
 }
 
-// budgetTotalBar is the visible budgets as one bar, each category's spending
-// a segment, with the month's pace marked.
+// budgetTotalBar is the visible budgets as one bar, each counted category's
+// spending a segment (the unbudgeted ones dimmed), with the month's pace
+// marked.
 templ budgetTotalBar(bs *models.BudgetSummary) {
 	{{ budget := bs.Budget() }}
-	{{ scale := max(budget, bs.BudgetedSpent()) }}
+	{{ spent := bs.CountedSpent() }}
+	{{ scale := max(budget, spent) }}
 	<div class="grid gap-2.5">
 		<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
 			if budget > 0 {
 				<p>
-					<span class="sensitive text-2xl font-bold tabular-nums font-(family-name:--font-biorhyme-expanded)">{ bs.Currency.Format(bs.BudgetedSpent()) }</span>
+					<span class="sensitive text-2xl font-bold tabular-nums font-(family-name:--font-biorhyme-expanded)">{ bs.Currency.Format(spent) }</span>
 					<span class="text-sm text-zinc-500">
 						of <span class="sensitive">{ bs.Currency.Format(budget) }</span>
 						{ fmt.Sprintf("· %.0f%% used", bs.Pct()) }
 						if bs.IsCurrent() {
 							{ fmt.Sprintf("· %.0f%% of the month", bs.MonthPct()) }
+						}
+						if bs.IncludeUnbudgeted && bs.UnbudgetedSpent() > 0 {
+							· <span class="sensitive">{ bs.Currency.Format(bs.UnbudgetedSpent()) }</span> without a budget
 						}
 					</span>
 				</p>
@@ -156,15 +189,15 @@ templ budgetTotalBar(bs *models.BudgetSummary) {
 		</div>
 		if budget > 0 {
 			<div class="relative flex h-3 rounded-full bg-zinc-800" title={ fmt.Sprintf("%.0f%% used, %.0f%% of the month passed", bs.Pct(), bs.MonthPct()) }>
-				<div class="flex gap-0.5 h-full overflow-hidden rounded-full" style={ fmt.Sprintf("width:%.2f%%", bs.BudgetedSpent()/scale*100) }>
-					for _, it := range bs.Budgeted() {
+				<div class="flex gap-0.5 h-full overflow-hidden rounded-full" style={ fmt.Sprintf("width:%.2f%%", spent/scale*100) }>
+					for _, it := range bs.Counted() {
 						if it.Spent > 0 {
 							<button
 								type="button"
 								data-budget-toggle={ it.Key() }
 								title={ fmt.Sprintf("%s: %s, click to hide", it.Name, bs.Currency.Format(it.Spent)) }
 								data-hidden-title={ it.Name + ", click to hide" }
-								class="h-full cursor-pointer hover:opacity-80"
+								class={ "h-full cursor-pointer", templ.KV("hover:opacity-80", it.HasBudget()), templ.KV("opacity-50 hover:opacity-70", !it.HasBudget()) }
 								style={ fmt.Sprintf("flex:%.4f 1 0;background-color:%s", it.Spent, budgetFill(models.CategoryColorToHex(it.Color), it.Over())) }
 							></button>
 						}
@@ -194,8 +227,8 @@ templ budgetStatus(left float64, ahead bool, cur *models.Currency) {
 	}
 }
 
-// budgetBurnUp is the running spending of the visible budgets against
-// spending them evenly over the month.
+// budgetBurnUp is the running spending of the counted categories against
+// spending the visible budgets evenly over the month.
 templ budgetBurnUp(bs *models.BudgetSummary) {
 	{{ days := bs.Days() }}
 	{{ cum := bs.Cumulative() }}
@@ -205,7 +238,13 @@ templ budgetBurnUp(bs *models.BudgetSummary) {
 	{{ line := budgetLineClass(bs) }}
 	<div class="grid content-start gap-3 min-w-0">
 		<div class="flex flex-wrap items-center justify-between gap-3">
-			<h3 class="text-sm text-zinc-400">Budgeted spending vs on pace</h3>
+			<h3 class="text-sm text-zinc-400">
+				if bs.IncludeUnbudgeted {
+					Spending vs on pace
+				} else {
+					Budgeted spending vs on pace
+				}
+			</h3>
 			if budget > 0 {
 				<div class="flex gap-3">
 					@dashLegendItem("Spent", line.dot, false)

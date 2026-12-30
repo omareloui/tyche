@@ -137,7 +137,8 @@ func (h *Handler) DashboardNetWorth(w http.ResponseWriter, r *http.Request) (tem
 }
 
 // DashboardBudgetPace is this month's budgeted spending against spending the
-// budgets evenly, without the categories hidden from the budget summary.
+// budgets evenly, without the categories hidden from the budget summary, and
+// with the unbudgeted ones when it includes them.
 func (h *Handler) DashboardBudgetPace(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	_, hidden, err := summaryParams(r)
 	if err != nil {
@@ -147,6 +148,7 @@ func (h *Handler) DashboardBudgetPace(w http.ResponseWriter, r *http.Request) (t
 	if err != nil {
 		return nil, err
 	}
+	bs.IncludeUnbudgeted = includeUnbudgeted(r)
 	return views.DashBudgetPace(bs), nil
 }
 

@@ -72,6 +72,9 @@ type BudgetSummary struct {
 	// unbudgeted ones, most spent first, then the hidden ones.
 	Items   []BudgetSummaryItem
 	Partial bool
+	// IncludeUnbudgeted counts the spending of the visible items without a
+	// budget against the budgets (Pct, Left, SafePerDay, Cumulative).
+	IncludeUnbudgeted bool
 }
 
 // NewBudgetSummary is month's spending of every expense category with a
@@ -209,6 +212,30 @@ func (bs *BudgetSummary) Unbudgeted() []BudgetSummaryItem {
 	return slices.DeleteFunc(bs.Visible(), func(it BudgetSummaryItem) bool { return it.HasBudget() })
 }
 
+// HasUnbudgeted tells whether some visible item has no budget.
+func (bs *BudgetSummary) HasUnbudgeted() bool {
+	return slices.ContainsFunc(bs.Items, func(it BudgetSummaryItem) bool { return !it.Hidden && !it.HasBudget() })
+}
+
+// Counted are the visible items whose spending counts against the budgets:
+// the budgeted ones, then the unbudgeted ones when IncludeUnbudgeted.
+func (bs *BudgetSummary) Counted() []BudgetSummaryItem {
+	if bs.IncludeUnbudgeted {
+		return bs.Visible()
+	}
+	return bs.Budgeted()
+}
+
+// CountedSpent is the spending of the counted items, the one compared with
+// Budget.
+func (bs *BudgetSummary) CountedSpent() float64 {
+	var total float64
+	for _, it := range bs.Counted() {
+		total += it.Spent
+	}
+	return total
+}
+
 // UnbudgetedSpent is the spending of the visible items without a budget.
 func (bs *BudgetSummary) UnbudgetedSpent() float64 {
 	var total float64
@@ -236,8 +263,7 @@ func (bs *BudgetSummary) Budget() float64 {
 	return total
 }
 
-// BudgetedSpent is the spending of the visible budgeted items, the one
-// compared with Budget.
+// BudgetedSpent is the spending of the visible budgeted items.
 func (bs *BudgetSummary) BudgetedSpent() float64 {
 	var total float64
 	for _, it := range bs.Budgeted() {
@@ -246,17 +272,18 @@ func (bs *BudgetSummary) BudgetedSpent() float64 {
 	return total
 }
 
-// Pct is how much of the visible budgets is spent.
+// Pct is how much of the visible budgets is spent by the counted items.
 func (bs *BudgetSummary) Pct() float64 {
 	if b := bs.Budget(); b > 0 {
-		return bs.BudgetedSpent() / b * 100
+		return bs.CountedSpent() / b * 100
 	}
 	return 0
 }
 
-// Left is what's left of the visible budgets, negative when over.
+// Left is what the counted items leave of the visible budgets, negative
+// when over.
 func (bs *BudgetSummary) Left() float64 {
-	return bs.Budget() - bs.BudgetedSpent()
+	return bs.Budget() - bs.CountedSpent()
 }
 
 // Unspent is what the visible budgets have left, each category's on its
@@ -292,26 +319,26 @@ func (bs *BudgetSummary) Over() int {
 }
 
 // SafePerDay is what's left of the visible budgets per day left, only for
-// the current month.
+// the current month. The unbudgeted spending, when included, takes from
+// what's left.
 func (bs *BudgetSummary) SafePerDay() (float64, bool) {
 	if !bs.IsCurrent() {
 		return 0, false
 	}
-	var left float64
-	for _, it := range bs.Budgeted() {
-		left += max(0, it.Left())
+	left := bs.Unspent()
+	if bs.IncludeUnbudgeted {
+		left = max(0, left-bs.UnbudgetedSpent())
 	}
 	return left / float64(bs.DaysLeft()), true
 }
 
-// Cumulative is the running spending of the visible budgeted items per day
-// passed.
+// Cumulative is the running spending of the counted items per day passed.
 func (bs *BudgetSummary) Cumulative() []float64 {
 	res := make([]float64, bs.Elapsed())
 	var total float64
-	budgeted := bs.Budgeted()
+	counted := bs.Counted()
 	for d := range res {
-		for _, it := range budgeted {
+		for _, it := range counted {
 			total += it.Daily[d]
 		}
 		res[d] = total

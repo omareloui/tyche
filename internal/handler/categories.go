@@ -121,7 +121,14 @@ func (h Handler) CategoriesBudget(w http.ResponseWriter, r *http.Request) (templ
 	if err != nil {
 		return nil, err
 	}
+	bs.IncludeUnbudgeted = includeUnbudgeted(r)
 	return views.CategoriesBudget(bs), nil
+}
+
+// includeUnbudgeted tells whether the budget summary counts the categories
+// without a budget against the budgets (toggled per browser, main.js).
+func includeUnbudgeted(r *http.Request) bool {
+	return r.URL.Query().Get("unbudgeted") == "1"
 }
 
 // summaryParams are a summary's month (zero for the current one) and hidden

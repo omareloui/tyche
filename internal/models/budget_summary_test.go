@@ -101,3 +101,47 @@ func TestBudgetSummaryPastMonth(t *testing.T) {
 		t.Errorf("pace at last day = %v", bs.PaceAt(30))
 	}
 }
+
+func TestBudgetSummaryIncludeUnbudgeted(t *testing.T) {
+	bs := budgetSummaryFixture("2026-10-10", nil)
+	bs.IncludeUnbudgeted = true
+	if !bs.HasUnbudgeted() {
+		t.Error("has unbudgeted = false, want true")
+	}
+	if got, want := keys(bs.Counted()), []string{"rent", "food", "fun", UncategorizedKey}; !slices.Equal(got, want) {
+		t.Errorf("counted = %v, want %v", got, want)
+	}
+	if bs.CountedSpent() != 1100 || bs.Left() != 400 || !near(bs.Pct(), 1100.0/1500*100) {
+		t.Errorf("counted spent = %v, left = %v, pct = %v", bs.CountedSpent(), bs.Left(), bs.Pct())
+	}
+	// Food's 600 left, less the 100 spent without a budget.
+	if safe, ok := bs.SafePerDay(); !ok || !near(safe, 500.0/22) {
+		t.Errorf("safe per day = %v %v", safe, ok)
+	}
+	cum := bs.Cumulative()
+	if cum[2] != 900 || cum[3] != 1000 || cum[4] != 1100 || cum[9] != 1100 {
+		t.Errorf("cumulative = %v", cum)
+	}
+	// Budget and over stay the budgeted categories'.
+	if bs.Budget() != 1500 || bs.BudgetedSpent() != 1000 || bs.Over() != 1 {
+		t.Errorf("budget = %v, budgeted spent = %v, over = %d", bs.Budget(), bs.BudgetedSpent(), bs.Over())
+	}
+
+	// The unbudgeted spending alone can put the budgets over.
+	bs = budgetSummaryFixture("2026-10-10", []string{"food"})
+	if bs.Left() != -100 {
+		t.Errorf("left without unbudgeted = %v, want -100", bs.Left())
+	}
+	bs.IncludeUnbudgeted = true
+	if bs.Left() != -200 || bs.Ahead() {
+		t.Errorf("left = %v, ahead = %v", bs.Left(), bs.Ahead())
+	}
+	if safe, ok := bs.SafePerDay(); !ok || safe != 0 {
+		t.Errorf("safe per day = %v %v, want 0", safe, ok)
+	}
+
+	bs = budgetSummaryFixture("2026-10-10", []string{"fun", UncategorizedKey})
+	if bs.HasUnbudgeted() {
+		t.Error("has unbudgeted = true with them all hidden")
+	}
+}

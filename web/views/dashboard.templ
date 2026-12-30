@@ -70,7 +70,7 @@ templ Dashboard(d DashboardData) {
 				</div>
 				<div class="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
 					@dashLazyWith("/dashboard/net-worth", "h-80", "revealed", "js:{...accSummaryParams()}")
-					@dashLazyWith("/dashboard/budget-pace", "h-80", "revealed", "js:{hide: budgetHidden().join(',')}")
+					@dashLazyWith("/dashboard/budget-pace", "h-80", "revealed", "js:{...budgetParams()}")
 				</div>
 				<div class="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
 					@dashLazy("/dashboard/budgets", "h-72", "load")
@@ -579,7 +579,8 @@ templ DashNetWorth(s *models.AccountsSummary) {
 }
 
 // DashBudgetPace is this month's budgeted spending against spending the
-// budgets evenly, without the categories hidden on the categories page.
+// budgets evenly, without the categories hidden on the categories page, and
+// with the unbudgeted ones when it includes them.
 templ DashBudgetPace(bs *models.BudgetSummary) {
 	@components.GlassCard("grid content-start gap-4 p-5 sm:p-6", "bg-amber-400/10") {
 		@dashCardHeader("Budget pace · "+bs.Month.Format("January"), "text-amber-300", "/categories", icons.Hourglass("14"))
@@ -591,7 +592,7 @@ templ DashBudgetPace(bs *models.BudgetSummary) {
 		} else {
 			<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
 				<p>
-					<span class="sensitive text-2xl font-bold tabular-nums font-(family-name:--font-biorhyme-expanded)">{ bs.Currency.Format(bs.BudgetedSpent()) }</span>
+					<span class="sensitive text-2xl font-bold tabular-nums font-(family-name:--font-biorhyme-expanded)">{ bs.Currency.Format(bs.CountedSpent()) }</span>
 					<span class="text-sm text-zinc-500">
 						of <span class="sensitive">{ bs.Currency.Format(bs.Budget()) }</span>
 						{ fmt.Sprintf("· %.0f%% used", bs.Pct()) }

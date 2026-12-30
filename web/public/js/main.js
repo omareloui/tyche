@@ -285,8 +285,26 @@ function setBudgetSectionOpen(key, open) {
   } catch {}
 }
 
+// It counts the categories without a budget against the budgets or not, as
+// last toggled in this browser.
+const budgetUnbudgetedKey = "tyche:budget-unbudgeted";
+
+function budgetUnbudgeted() {
+  try {
+    return localStorage.getItem(budgetUnbudgetedKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+// budgetParams are the budget summary's (and the dashboard's budget pace)
+// per-browser options, as query params.
+function budgetParams() {
+  return { hide: budgetHidden().join(","), unbudgeted: budgetUnbudgeted() ? "1" : "" };
+}
+
 function loadBudgetSummary(month) {
-  const params = new URLSearchParams({ month, hide: budgetHidden().join(",") });
+  const params = new URLSearchParams({ month, ...budgetParams() });
   htmx.ajax("GET", `/categories/budget?${params}`, {
     target: "#categories-budget",
     swap: "outerHTML",
@@ -300,6 +318,14 @@ document.addEventListener("click", (e) => {
   const nav = e.target.closest("[data-budget-month]");
   if (nav) {
     loadBudgetSummary(nav.dataset.budgetMonth);
+    return;
+  }
+
+  if (e.target.closest("[data-budget-unbudgeted]")) {
+    try {
+      localStorage.setItem(budgetUnbudgetedKey, budgetUnbudgeted() ? "0" : "1");
+    } catch {}
+    loadBudgetSummary(summary.dataset.month);
     return;
   }
 
