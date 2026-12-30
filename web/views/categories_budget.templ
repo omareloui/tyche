@@ -190,16 +190,28 @@ templ budgetTotalBar(bs *models.BudgetSummary) {
 		if budget > 0 {
 			<div class="relative flex h-3 rounded-full bg-zinc-800" title={ fmt.Sprintf("%.0f%% used, %.0f%% of the month passed", bs.Pct(), bs.MonthPct()) }>
 				<div class="flex gap-0.5 h-full overflow-hidden rounded-full" style={ fmt.Sprintf("width:%.2f%%", spent/scale*100) }>
+					{{ before := 0.0 }}
 					for _, it := range bs.Counted() {
 						if it.Spent > 0 {
+							{{ mid := (before + it.Spent/2) / scale * 100 }}
+							{{ before += it.Spent }}
 							<button
 								type="button"
 								data-budget-toggle={ it.Key() }
-								title={ fmt.Sprintf("%s: %s, click to hide", it.Name, bs.Currency.Format(it.Spent)) }
-								data-hidden-title={ it.Name + ", click to hide" }
-								class={ "h-full cursor-pointer", templ.KV("hover:opacity-80", it.HasBudget()), templ.KV("opacity-50 hover:opacity-70", !it.HasBudget()) }
-								style={ fmt.Sprintf("flex:%.4f 1 0;background-color:%s", it.Spent, budgetFill(models.CategoryColorToHex(it.Color), it.Over())) }
-							></button>
+								title=""
+								aria-label={ "Hide " + it.Name }
+								class="group h-full cursor-pointer outline-none"
+								style={ fmt.Sprintf("flex:%.4f 1 0", it.Spent) }
+							>
+								// The fill fades, not the button: an opacity under 1 on the
+								// tooltip's ancestor would fade it too and keep its backdrop
+								// blur from seeing the page.
+								<span
+									class={ "block h-full", templ.KV("group-hover:opacity-80", it.HasBudget()), templ.KV("opacity-50 group-hover:opacity-70", !it.HasBudget()) }
+									style={ "background-color:" + budgetFill(models.CategoryColorToHex(it.Color), it.Over()) }
+								></span>
+								@budgetSegmentTip(it, &bs.Currency, mid)
+							</button>
 						}
 					}
 				</div>
@@ -212,6 +224,31 @@ templ budgetTotalBar(bs *models.BudgetSummary) {
 			</div>
 		}
 	</div>
+}
+
+// budgetSegmentTip is a hero bar segment's tooltip, placed over the bar at mid
+// (the segment's middle, % of the bar) and slid by as much so it stays inside
+// the bar at its edges. Nothing between it and the bar is positioned, so the
+// segments' overflow-hidden wrapper doesn't clip it.
+templ budgetSegmentTip(it models.BudgetSummaryItem, cur *models.Currency, mid float64) {
+	<span
+		class="absolute bottom-full mb-2 hidden group-hover:block group-focus-visible:block z-10 pointer-events-none"
+		style={ fmt.Sprintf("left:%.2f%%;transform:translateX(-%.2f%%)", mid, mid) }
+	>
+		<span class="glass-tooltip grid gap-0.5 text-left">
+			<span class="flex items-center gap-1.5 text-zinc-200">
+				<span class="size-1.5 rounded-full" style={ "background-color:" + models.CategoryColorToHex(it.Color) }></span>
+				{ it.Name }
+			</span>
+			<span class="tabular-nums text-zinc-300">
+				<span class="sensitive">{ cur.Format(it.Spent) }</span>
+				if it.HasBudget() {
+					<span class="text-zinc-500">of</span> <span class="sensitive">{ cur.Format(it.Budget) }</span>
+				}
+			</span>
+			<span class="text-xs text-zinc-500">Click to hide</span>
+		</span>
+	</span>
 }
 
 templ budgetStatus(left float64, ahead bool, cur *models.Currency) {
