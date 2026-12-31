@@ -184,13 +184,18 @@ func (h Handler) LinkBoughtBy(w http.ResponseWriter, r *http.Request) (templ.Com
 	if id == "" || debtID == "" {
 		return nil, errs.ErrInvalidID
 	}
+	// The expense, the debt and the expense it was linked to before.
+	before, err := h.txSnapshots(r, id, debtID)
+	if err != nil {
+		return nil, err
+	}
 	if msg, err := h.linkBoughtFor(r, debtID, id); err != nil || msg != "" {
 		if msg != "" {
 			return h.renderBoughtByPicker(r, msg)
 		}
 		return nil, err
 	}
-	return h.answerBoughtForLink(w, r)
+	return h.answerBoughtForLink(w, r, before, id, debtID)
 }
 
 // GetBoughtForPicker lists the expenses a debt could have bought.
@@ -205,13 +210,18 @@ func (h Handler) LinkBoughtFor(w http.ResponseWriter, r *http.Request) (templ.Co
 	if id == "" || expenseID == "" {
 		return nil, errs.ErrInvalidID
 	}
+	// The debt, the expense and the expense it was linked to before.
+	before, err := h.txSnapshots(r, id, expenseID)
+	if err != nil {
+		return nil, err
+	}
 	if msg, err := h.linkBoughtFor(r, id, expenseID); err != nil || msg != "" {
 		if msg != "" {
 			return h.renderBoughtForPicker(r, msg)
 		}
 		return nil, err
 	}
-	return h.answerBoughtForLink(w, r)
+	return h.answerBoughtForLink(w, r, before, id, expenseID)
 }
 
 // UnlinkBoughtFor makes the debt in the path a plain debt again.
@@ -220,11 +230,16 @@ func (h Handler) UnlinkBoughtFor(w http.ResponseWriter, r *http.Request) (templ.
 	if id == "" {
 		return nil, errs.ErrInvalidID
 	}
+	// The debt and the expense it leaves.
+	before, err := h.txSnapshots(r, id)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.repo.UnlinkBoughtFor(r.Context(), id); err != nil {
 		return nil, err
 	}
 	logger.FromCtx(r.Context()).Info("unlinked bought for")
-	return h.answerBoughtForLink(w, r)
+	return h.answerBoughtForLink(w, r, before, id)
 }
 
 // linkBoughtFor links debtID to expenseID, returning the refusal to show.
@@ -243,11 +258,13 @@ func (h Handler) linkBoughtFor(r *http.Request, debtID, expenseID string) (strin
 	return "", nil
 }
 
-// answerBoughtForLink re-renders the list (the debt moves under its expense
-// or back to its own day), and the open details when asked from them.
-func (h Handler) answerBoughtForLink(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+// answerBoughtForLink re-renders the list's parts a link between ids made
+// stale (before: their snapshots from before it; the debt moves under its
+// expense or back to its own day), and the open details when asked from
+// them.
+func (h Handler) answerBoughtForLink(w http.ResponseWriter, r *http.Request, before []*models.Transaction, ids ...string) (templ.Component, error) {
 	if r.Header.Get("HX-Target") == txDetailsPanel {
-		if err := h.renderTransactionsListOOB(w, r); err != nil {
+		if err := h.txListChangedOOB(w, r, before, ids...); err != nil {
 			return nil, err
 		}
 		d, err := h.txDetails(r.Context(), r.FormValue("details_id"))
@@ -256,7 +273,7 @@ func (h Handler) answerBoughtForLink(w http.ResponseWriter, r *http.Request) (te
 		}
 		return views.TxDetailsPanel(d, &getClaims(r.Context()).DefaultCurrency), nil
 	}
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, ids...); err != nil {
 		return nil, err
 	}
 	return nil, nil
@@ -301,13 +318,15 @@ func (h Handler) renderBoughtForPicker(r *http.Request, errMsg string) (templ.Co
 }
 
 // CancelTxPicker answers a row's picker's Cancel (reimburses, transfer pair,
-// recurrent match, bought by / for): the loaded list again, out of band, so
-// the row comes back as the list shows it (nested ones, chips).
+// recurrent match, bought by / for): the row's day again, out of band, so
+// the row comes back as the list shows it (nested ones, chips). Nothing
+// changed: no snapshot.
 func (h Handler) CancelTxPicker(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
-	if r.PathValue("id") == "" {
+	id := r.PathValue("id")
+	if id == "" {
 		return nil, errs.ErrInvalidID
 	}
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, nil, id); err != nil {
 		return nil, err
 	}
 	return nil, nil

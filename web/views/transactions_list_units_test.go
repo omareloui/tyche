@@ -287,3 +287,63 @@ func TestTxListUnitsGoalRows(t *testing.T) {
 	wantUnit(t, html, "tx-day-2026-10-12")
 	wantUnit(t, html, "tx-day-2026-10-20", "data-tx-gone")
 }
+
+// Unpairing a transfer: the incoming leg, nested in the outgoing one's row
+// before, gets a row of its own on its day.
+func TestTxListUnitsPairSplit(t *testing.T) {
+	out, in, other := unitsTx("o", "2026-10-12"), unitsTx("n", "2026-10-20"), unitsTx("x", "2026-10-05")
+	in.Kind = models.IncomeTxKind
+	was := out
+	was.TransferPairID, was.TransferPair = "n", &models.Transaction{ID: "n", Kind: models.IncomeTxKind, TransferPairID: "o", ScheduledTo: in.ScheduledTo, FulfilledAt: in.FulfilledAt}
+	html, n := renderUnits(t, unitsData(nil, in, out, other), []string{"o"}, &was)
+	if n == 0 {
+		t.Fatal("want units")
+	}
+	wantUnit(t, html, "tx-day-2026-10-12")
+	wantUnit(t, html, "tx-day-2026-10-20", `data-tx-after="tx-month-head-2026-10-01"`)
+	noUnit(t, html, "tx-day-2026-10-05")
+}
+
+// Pairing a transfer: the incoming leg leaves its day for the outgoing
+// one's row.
+func TestTxListUnitsPairLinked(t *testing.T) {
+	out, in, other := unitsTx("o", "2026-10-12"), unitsTx("n", "2026-10-20"), unitsTx("x", "2026-10-05")
+	in.Kind = models.IncomeTxKind
+	wasOut, wasIn := out, in
+	paired := out
+	paired.TransferPairID = "n"
+	nested := in
+	nested.TransferPairID = "o"
+	paired.TransferPair = &nested
+	html, _ := renderUnits(t, unitsData(nil, paired, other), []string{"o", "n"}, &wasOut, &wasIn)
+	wantUnit(t, html, "tx-day-2026-10-12")
+	wantUnit(t, html, "tx-day-2026-10-20", "data-tx-gone")
+	noUnit(t, html, "tx-day-2026-10-05")
+}
+
+// A sub made of a purchase's lines: the purchase's day.
+func TestTxListUnitsSubCreated(t *testing.T) {
+	p, other := unitsTx("p", "2026-10-12"), unitsTx("x", "2026-10-05")
+	was := p
+	s := unitsTx("s", "2026-10-12")
+	s.ParentID = "p"
+	p.Subs = []models.Transaction{s}
+	html, _ := renderUnits(t, unitsData(nil, p, other), []string{"p", "s"}, &was)
+	wantUnit(t, html, "tx-day-2026-10-12")
+	noUnit(t, html, "tx-day-2026-10-05")
+	noUnit(t, html, "tx-upcoming-groups")
+}
+
+// Split payments requested: paybacks pending under the expense, scheduled
+// on another day (upcoming), new ids only known by what they reimburse.
+func TestTxListUnitsPaybackCreated(t *testing.T) {
+	e, other := unitsTx("e", "2026-10-12"), unitsTx("x", "2026-10-05")
+	was := e
+	pb := unitsScheduled("pb", 3)
+	pb.Kind, pb.ReimbursesID = models.IncomeTxKind, "e"
+	e.Reimbursements = []models.Transaction{pb}
+	html, _ := renderUnits(t, unitsData([]models.Transaction{pb}, e, other), []string{"e"}, &was)
+	wantUnit(t, html, "tx-upcoming-groups")
+	wantUnit(t, html, "tx-day-2026-10-12")
+	noUnit(t, html, "tx-day-2026-10-05")
+}

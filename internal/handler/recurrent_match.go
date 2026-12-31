@@ -43,13 +43,17 @@ func (h Handler) MatchRecurrentOccurrence(w http.ResponseWriter, r *http.Request
 		return nil, resperr.New(http.StatusUnprocessableEntity, "It can't be the payment of that one.")
 	}
 
+	// The SMS one (deleted) and the occurrence as they were: the repository
+	// changes occ in place.
+	was := *occ
+	before := []*models.Transaction{tx, &was}
 	if err := h.repo.MatchSMSToOccurrence(r.Context(), tx, occ); err != nil {
 		logger.FromCtx(r.Context()).Error("matching an sms to an occurrence", zap.Error(err))
 		return nil, err
 	}
 	logger.FromCtx(r.Context()).Info("matched an sms to an occurrence by hand", zap.String("id", occ.ID), zap.String("sms_tx_id", tx.ID))
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, tx.ID, occ.ID); err != nil {
 		return nil, err
 	}
 	if err := h.getAndRenderBalancesOOB(w, r); err != nil {

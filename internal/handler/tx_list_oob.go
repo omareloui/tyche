@@ -30,6 +30,27 @@ func (h Handler) txListChangedOOB(w http.ResponseWriter, r *http.Request, before
 	return nil
 }
 
+// txSnapshots are the transactions ids as they are, with their relatives
+// (GetTransaction), to give txListChangedOOB as they were before a change
+// to them; none off the transactions page, where the list isn't answered.
+func (h Handler) txSnapshots(r *http.Request, ids ...string) ([]*models.Transaction, error) {
+	if !onTxPage(r) {
+		return nil, nil
+	}
+	txs := make([]*models.Transaction, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		tx, err := h.repo.GetTransaction(r.Context(), id)
+		if err != nil {
+			return nil, err
+		}
+		txs = append(txs, tx)
+	}
+	return txs, nil
+}
+
 // txListChangedAnswer is txListChangedOOB as the whole answer of an action
 // on a row: nothing swapped in place (HX-Reswap none), all out of band. As
 // it sets a header, call it before writing anything (e.g. balances OOB).

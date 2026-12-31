@@ -34,6 +34,11 @@ func (h Handler) LinkReimbursement(w http.ResponseWriter, r *http.Request) (temp
 
 	l := logger.FromCtx(r.Context())
 
+	// The income, the expense it now pays back and the one it did before.
+	before, err := h.txSnapshots(r, id, expenseID)
+	if err != nil {
+		return nil, err
+	}
 	settle := r.FormValue("settle") == "1"
 	if err := h.repo.LinkReimbursement(r.Context(), id, expenseID, settle); err != nil {
 		for _, e := range linkReimbursementErrs {
@@ -44,8 +49,8 @@ func (h Handler) LinkReimbursement(w http.ResponseWriter, r *http.Request) (temp
 		l.Error("linking reimbursement", zap.Error(err))
 		return nil, err
 	}
-	// The income moves under its expense.
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	// The income moves under its expense, the paybacks it takes go.
+	if err := h.txListChangedOOB(w, r, before, id, expenseID); err != nil {
 		return nil, err
 	}
 	return nil, nil
@@ -59,13 +64,18 @@ func (h Handler) UnlinkReimbursement(w http.ResponseWriter, r *http.Request) (te
 
 	l := logger.FromCtx(r.Context())
 
+	// The income and its expense: the paybacks it took come back under it.
+	before, err := h.txSnapshots(r, id)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.repo.UnlinkReimbursement(r.Context(), id); err != nil {
 		return nil, err
 	}
 	l.Info("unlinked reimbursement")
 
 	// The income goes back to its own day, the paybacks it took pending.
-	return h.answerBoughtForLink(w, r)
+	return h.answerBoughtForLink(w, r, before, id)
 }
 
 func (h Handler) renderReimbursePicker(r *http.Request, errMsg string) (templ.Component, error) {
@@ -99,7 +109,7 @@ func (h Handler) GetPaybackMatchPicker(w http.ResponseWriter, r *http.Request) (
 // id: it reimburses the expense in its place (settle=1 drops the rest when
 // it pays less).
 func (h Handler) MatchPayment(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
-	tx, p, _, err := h.pendingPayback(r)
+	tx, p, expense, err := h.pendingPayback(r)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +118,15 @@ func (h Handler) MatchPayment(w http.ResponseWriter, r *http.Request) (templ.Com
 		return nil, errs.ErrInvalidID
 	}
 	l := logger.FromCtx(r.Context())
+	// The payback (dropped or lowered) and its expense loaded, the income
+	// moving under it.
+	before, err := h.txSnapshots(r, incomeID)
+	if err != nil {
+		return nil, err
+	}
+	if onTxPage(r) {
+		before = append(before, tx, expense)
+	}
 	if err := h.repo.MatchPayment(r.Context(), tx.ID, p.ExpenseID, incomeID, r.FormValue("settle") == "1"); err != nil {
 		for _, e := range linkReimbursementErrs {
 			if errors.Is(err, e) {
@@ -117,7 +136,7 @@ func (h Handler) MatchPayment(w http.ResponseWriter, r *http.Request) (templ.Com
 		l.Error("matching a payment", zap.Error(err))
 		return nil, err
 	}
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, tx.ID, expense.ID, incomeID); err != nil {
 		return nil, err
 	}
 	return nil, nil

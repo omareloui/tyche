@@ -254,7 +254,8 @@ func (h Handler) CreateSub(w http.ResponseWriter, r *http.Request) (templ.Compon
 	}
 	l.Info("moved lines to a sub transaction", zap.String("sub_id", subID), zap.Int("lines", len(picks)))
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	// The purchase as it was (its subs with it), and the sub made or added to.
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{tx}, tx.ID, subID); err != nil {
 		return nil, err
 	}
 	d, err := h.txDetails(ctx, tx.ID)
@@ -315,6 +316,14 @@ func (h Handler) MoveSubLineBack(w http.ResponseWriter, r *http.Request) (templ.
 	if id == "" || itemID == "" {
 		return nil, errs.ErrInvalidID
 	}
+	// The sub (dropped once it has no line left), and its purchase.
+	before, err := h.txSnapshots(r, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, resperr.New(http.StatusNotFound, "Transaction not found")
+	}
+	if err != nil {
+		return nil, err
+	}
 	parentID, gone, err := h.repo.MoveSubLinesBack(ctx, id, []string{itemID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, resperr.New(http.StatusNotFound, "Transaction not found")
@@ -326,7 +335,7 @@ func (h Handler) MoveSubLineBack(w http.ResponseWriter, r *http.Request) (templ.
 		logger.FromCtx(ctx).Error("moving a line back", zap.Error(err))
 		return nil, err
 	}
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, id, parentID); err != nil {
 		return nil, err
 	}
 	show := id
@@ -416,7 +425,7 @@ func (h Handler) editSub(w http.ResponseWriter, r *http.Request, old *models.Tra
 		return nil, err
 	}
 	addHXTrigger(w, drawerSavedEvent)
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, []*models.Transaction{old}, old.ID); err != nil {
 		return nil, err
 	}
 	return views.TxDetailsPanel(d, &getClaims(ctx).DefaultCurrency), nil

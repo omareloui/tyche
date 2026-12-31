@@ -205,7 +205,9 @@ func TestBoughtForMe(t *testing.T) {
 		if res.StatusCode != http.StatusOK || !strings.Contains(body, debtID) || !strings.Contains(body, "Likely") {
 			t.Fatalf("picker status %d: %s", res.StatusCode, body)
 		}
-		if res, body := do("GET", "/transactions/"+expense.ID, nil); res.StatusCode != http.StatusOK || !strings.Contains(body, `id="tx-list"`) {
+		// Cancelled: the expense's row again (its day, or the whole list).
+		if res, body := do("GET", "/transactions/"+expense.ID, nil); res.StatusCode != http.StatusOK ||
+			!strings.Contains(body, expense.ID) || !(strings.Contains(body, "data-tx-unit") || strings.Contains(body, `id="tx-list"`)) {
 			t.Fatalf("cancel status %d: %s", res.StatusCode, body)
 		}
 		res, body = do("GET", "/transactions/"+debtID+"/bought-for", nil)

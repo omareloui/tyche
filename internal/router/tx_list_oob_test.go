@@ -202,3 +202,104 @@ func TestTxListUnitsAnswers(t *testing.T) {
 		t.Error("GET /transactions/list: not the list in place")
 	}
 }
+
+// TestTxListRelationUnits answers a change to the links between
+// transactions (transfer pair, reimbursement, a picker cancelled) with the
+// days of every side, not the whole list.
+func TestTxListRelationUnits(t *testing.T) {
+	repo, ctx, usr := setupTenant(t)
+	egp, err := repo.GetCurrencyByString(ctx, "EGP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usr.Email, usr.DefaultCurrency = "e2e@example.com", *egp
+	if err := repo.CreateUser(ctx, usr); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := jwt.NewPair(usr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank := newTestAccount(t, repo, ctx, "Bank", "EGP", models.AccKindBankAcc, 1000)
+	wallet := newTestAccount(t, repo, ctx, "Wallet", "EGP", models.AccKindCash, 1000)
+
+	srv := httptest.NewServer(router.New(handler.New(repo, valid.New(), sanitizer.New(), nil, sharedTemplates(t), nil)))
+	t.Cleanup(srv.Close)
+	const onPage = "https://x/transactions"
+	do := func(method, path string, form url.Values) string {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("X-Tx-Until", "all")
+		req.Header.Set("HX-Current-URL", onPage)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: pair.Access.Encoded})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: status %d: %s", method, path, res.StatusCode, b)
+		}
+		return string(b)
+	}
+
+	today := time.Now()
+	dayOf := func(daysAgo int) string { return today.AddDate(0, 0, -daysAgo).Format(time.DateOnly) }
+	create := func(kind models.TxKind, acc *models.Account, daysAgo int, name string) string {
+		t.Helper()
+		do("POST", "/transactions", url.Values{
+			"kind": {kind.String()}, "account_id": {acc.ID}, "amount": {"100"},
+			"scheduled_to": {dayOf(daysAgo)}, "description": {name}, "is_recurrent": {""},
+		})
+		page, err := repo.GetTransactionsPage(ctx, models.TxFilter{}, time.Time{}, &time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tx := range page.History {
+			if tx.Description == name {
+				return tx.ID
+			}
+		}
+		t.Fatalf("%s not created", name)
+		return ""
+	}
+	out := create(models.ExpenseTxKind, bank, 1, "Out")
+	in := create(models.IncomeTxKind, wallet, 3, "In")
+	exp := create(models.ExpenseTxKind, bank, 5, "Dinner")
+	back := create(models.IncomeTxKind, bank, 7, "Back")
+	for i, name := range []string{"Pad A", "Pad B", "Pad C", "Pad D", "Pad E", "Pad F"} {
+		create(models.ExpenseTxKind, bank, 40+i*3, name)
+	}
+
+	units := func(what, body string, days ...int) {
+		t.Helper()
+		if strings.Contains(body, `id="tx-list"`) {
+			t.Errorf("%s: the whole list answered", what)
+		}
+		if !strings.Contains(body, "data-tx-unit") {
+			t.Errorf("%s: no units", what)
+		}
+		for _, d := range days {
+			if !strings.Contains(body, `id="tx-day-`+dayOf(d)+`"`) {
+				t.Errorf("%s: no day %s", what, dayOf(d))
+			}
+		}
+	}
+
+	units("pair link", do("PUT", "/transactions/"+out+"/transfer-pair", url.Values{"other_id": {in}}), 1, 3)
+	if tx, _ := repo.GetTransaction(ctx, out); tx.TransferPairID != in {
+		t.Fatal("not paired")
+	}
+	units("pair unlink", do("DELETE", "/transactions/"+out+"/transfer-pair", nil), 1, 3)
+
+	units("reimbursement link", do("PUT", "/transactions/"+back+"/reimburses", url.Values{"expense_id": {exp}}), 5, 7)
+	if tx, _ := repo.GetTransaction(ctx, back); tx.ReimbursesID != exp {
+		t.Fatal("not linked")
+	}
+	units("reimbursement unlink", do("DELETE", "/transactions/"+back+"/reimburses", nil), 5, 7)
+
+	units("picker cancel", do("GET", "/transactions/"+exp, nil), 5)
+}

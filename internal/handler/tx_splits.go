@@ -159,6 +159,11 @@ func (h Handler) RequestTxSplitPayments(w http.ResponseWriter, r *http.Request) 
 
 	fromDetails := r.FormValue("from") == "details"
 	res := s.Compute()
+	// The expense with its paybacks as they were; the new ones are under it.
+	before, err := h.txSnapshots(r, s.Tx.ID)
+	if err != nil {
+		return nil, err
+	}
 	n, err := h.repo.RequestSplitPayments(r.Context(), s.Tx, res.ToRequest(), h.userToday(r.Context()))
 	if errors.Is(err, models.ErrReimbursementExceeds) {
 		const msg = "The shares add up to more than the expense's amount: check its items."
@@ -172,7 +177,7 @@ func (h Handler) RequestTxSplitPayments(w http.ResponseWriter, r *http.Request) 
 		return nil, err
 	}
 
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, s.Tx.ID); err != nil {
 		return nil, err
 	}
 	// From the details' "Update payments": the details again.
@@ -201,6 +206,11 @@ func (h Handler) syncSplitPaybacks(w http.ResponseWriter, r *http.Request, txID 
 		return nil, err
 	}
 	res := s.Compute()
+	// The expense with its paybacks as they were (raised, lowered or dropped).
+	before, err := h.txSnapshots(r, txID)
+	if err != nil {
+		return nil, err
+	}
 	changes, err := h.repo.SyncSplitPaybacks(r.Context(), s.Tx, res.Others())
 	if errors.Is(err, models.ErrReimbursementExceeds) {
 		return s, nil
@@ -216,7 +226,7 @@ func (h Handler) syncSplitPaybacks(w http.ResponseWriter, r *http.Request, txID 
 	setHXTriggerJSON(w, map[string]any{components.ToastEvent: map[string]any{
 		"lines": views.SplitSyncedLines(changes, s.People, &s.Tx.Account.Currency),
 	}})
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, txID); err != nil {
 		return nil, err
 	}
 	return h.repo.GetTxSplit(r.Context(), txID)

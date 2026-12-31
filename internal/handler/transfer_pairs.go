@@ -35,6 +35,11 @@ func (h Handler) LinkTransferPair(w http.ResponseWriter, r *http.Request) (templ
 
 	l := logger.FromCtx(r.Context())
 
+	// Both legs, and what they were paired with before.
+	before, err := h.txSnapshots(r, id, otherID)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.repo.LinkTransferPair(r.Context(), id, otherID); err != nil {
 		for _, e := range linkTransferPairErrs {
 			if errors.Is(err, e) {
@@ -47,7 +52,7 @@ func (h Handler) LinkTransferPair(w http.ResponseWriter, r *http.Request) (templ
 	l.Info("paired transfer by hand")
 
 	// The income moves under the expense.
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, id, otherID); err != nil {
 		return nil, err
 	}
 	return nil, nil
@@ -80,13 +85,18 @@ func (h Handler) UnlinkTransferPair(w http.ResponseWriter, r *http.Request) (tem
 		return nil, errs.ErrInvalidID
 	}
 
+	// The pair as it was: its other leg goes back to its own row.
+	before, err := h.txSnapshots(r, id)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.repo.UnlinkTransferPair(r.Context(), id); err != nil {
 		return nil, err
 	}
 	logger.FromCtx(r.Context()).Info("unlinked transfer pair")
 
 	// The income goes back to its own row.
-	if err := h.renderTransactionsListOOB(w, r); err != nil {
+	if err := h.txListChangedOOB(w, r, before, id); err != nil {
 		return nil, err
 	}
 	return nil, nil
