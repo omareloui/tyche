@@ -159,16 +159,37 @@ func (h Handler) TagDays(w http.ResponseWriter, r *http.Request) (templ.Componen
 }
 
 // tagAnswer answers a tag's action from its details with them again, in the
-// drawer, the list re-rendered.
+// drawer, its card and the hero out of band.
 func (h Handler) tagAnswer(w http.ResponseWriter, r *http.Request, id string) (templ.Component, error) {
 	w.Header().Set("HX-Retarget", "#"+components.DrawerSlot)
 	w.Header().Set("HX-Reswap", "innerHTML")
-	addHXTrigger(w, views.TagsChangedEvent)
 	t, err := h.repo.GetTag(r.Context(), id)
 	if err != nil {
 		return nil, err
 	}
-	return h.tagDetails(r.Context(), t)
+	oob, err := h.tagChangedOOB(r, id, true)
+	if err != nil {
+		return nil, err
+	}
+	details, err := h.tagDetails(r.Context(), t)
+	if err != nil {
+		return nil, err
+	}
+	return joinComponents(details, oob), nil
+}
+
+// tagChangedOOB moves the tag's card to its place out of band (removing it
+// first when existed; only removing it when deleted), with the hero and the
+// counts, when on the tags page.
+func (h Handler) tagChangedOOB(r *http.Request, id string, existed bool) (templ.Component, error) {
+	if !onPage(r, "/tags") {
+		return templ.NopComponent, nil
+	}
+	d, err := h.tagsData(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return views.TagChangedOOB(d, id, existed), nil
 }
 
 // mapFDToTag reads the tag form; fd has what couldn't be read.
@@ -283,7 +304,7 @@ func (h Handler) saveTagForm(r *http.Request, id string) (*models.Tag, *views.Ta
 }
 
 // CreateTag creates a tag from the page's create form, answering the fresh
-// form (the list re-rendered).
+// form (its card out of band).
 func (h Handler) CreateTag(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	ctx := r.Context()
 	curs, err := h.repo.GetCurrencies(ctx)
@@ -299,9 +320,12 @@ func (h Handler) CreateTag(w http.ResponseWriter, r *http.Request) (templ.Compon
 		return views.CreateTagForm(fd, curs, def), nil
 	}
 	logger.FromCtx(ctx).Info("created tag", zap.String("tag_id", t.ID))
+	oob, err := h.tagChangedOOB(r, t.ID, false)
+	if err != nil {
+		return nil, err
+	}
 	drawerCreated(w)
-	addHXTrigger(w, views.TagsChangedEvent)
-	return views.CreateTagForm(mapTagToFD(&models.Tag{}, nil), curs, def), nil
+	return joinComponents(views.CreateTagForm(mapTagToFD(&models.Tag{}, nil), curs, def), oob), nil
 }
 
 // GetEditTag is the tag's edit form, in a drawer.
@@ -348,10 +372,9 @@ func (h Handler) ArchiveTag(w http.ResponseWriter, r *http.Request) (templ.Compo
 		return nil, err
 	}
 	if r.URL.Query().Get("from") == "card" {
-		// From the card's menu: only the list re-rendered.
+		// From the card's menu: only the card moved to its section.
 		w.Header().Set("HX-Reswap", "none")
-		addHXTrigger(w, views.TagsChangedEvent)
-		return templ.NopComponent, nil
+		return h.tagChangedOOB(r, t.ID, true)
 	}
 	return h.tagAnswer(w, r, t.ID)
 }
@@ -369,8 +392,7 @@ func (h Handler) DeleteTag(w http.ResponseWriter, r *http.Request) (templ.Compon
 	}
 	logger.FromCtx(r.Context()).Info("deleted tag", zap.String("tag_id", t.ID))
 	addHXTrigger(w, drawerSavedEvent)
-	addHXTrigger(w, views.TagsChangedEvent)
-	return templ.NopComponent, nil
+	return h.tagChangedOOB(r, t.ID, true)
 }
 
 // TagRange previews tagging everything in a trip's days.

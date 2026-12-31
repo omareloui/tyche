@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -132,4 +133,11 @@ func formatBooleanIfNonZero(b bool) string {
 		return ""
 	}
 	return "on"
+}
+
+// onPage tells the request comes from the page at path (its HX-Current-URL),
+// e.g. to swap a list's parts out of band only where the list is.
+func onPage(r *http.Request, path string) bool {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	return err == nil && u.Path == path
 }

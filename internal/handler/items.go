@@ -102,15 +102,38 @@ func (h Handler) itemRowsOOB(r *http.Request, ids ...string) (templ.Component, e
 }
 
 func (h Handler) itemsOOB(r *http.Request, ids []string, sums bool) (templ.Component, error) {
-	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
-	if err != nil || u.Path != "/items" {
-		return templ.NopComponent, nil
-	}
-	d, err := h.itemsListOf(r, u.Query(), false)
-	if err != nil {
-		return nil, err
+	d, err := h.itemsOnPage(r)
+	if err != nil || d == nil {
+		return templ.NopComponent, err
 	}
 	return views.ItemsChangedOOB(d, ids, sums), nil
+}
+
+// itemsOnPage is the items page's list (in its range, without its charges),
+// or nil when the request isn't from the items page.
+func (h Handler) itemsOnPage(r *http.Request) (*views.ItemsData, error) {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil || u.Path != "/items" {
+		return nil, nil
+	}
+	return h.itemsListOf(r, u.Query(), false)
+}
+
+// itemsGoneOOB answers, on the items page, rows leaving the list: what sums
+// the items, out of band, or ItemsChangedEvent when the list went empty (its
+// empty state replaces the hero and the rows).
+func (h Handler) itemsGoneOOB(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
+	d, err := h.itemsOnPage(r)
+	switch {
+	case err != nil:
+		return nil, err
+	case d == nil:
+		return templ.NopComponent, nil
+	case len(d.Items) == 0:
+		addHXTrigger(w, views.ItemsChangedEvent)
+		return templ.NopComponent, nil
+	}
+	return views.ItemsChangedOOB(d, nil, true), nil
 }
 
 // answerItemDetailsRowOOB answers the item's details (answerItemDetails)
@@ -443,9 +466,13 @@ func (h Handler) DeleteItem(w http.ResponseWriter, r *http.Request) (templ.Compo
 		return nil, err
 	}
 	logger.FromCtx(r.Context()).Info("deleted item", zap.String("id", it.Item.ID))
-	addHXTrigger(w, views.ItemsChangedEvent)
+	// The answer (nothing) takes the row's place.
+	oob, err := h.itemsGoneOOB(w, r)
+	if err != nil {
+		return nil, err
+	}
 	drawerSaved(w, "#"+views.ItemRowID(it.Item.ID), "outerHTML")
-	return templ.NopComponent, nil
+	return oob, nil
 }
 
 // ItemSuggestions are the items offered while typing a line's name (q),
@@ -522,6 +549,7 @@ func (h Handler) EditItemCategory(w http.ResponseWriter, r *http.Request) (templ
 
 func (h Handler) saveItemCategory(w http.ResponseWriter, r *http.Request, c *models.ItemCategory) (templ.Component, error) {
 	l := logger.FromCtx(r.Context())
+	isNew := c.ID == ""
 	c.Name, c.Color = r.FormValue("name"), r.FormValue("color")
 	fd := &views.ItemCategoryFD{Name: form.FDInput{Value: c.Name}, Color: form.FDInput{Value: c.Color}}
 	if err := c.SanitizeAndValidate(h.sani, h.valid); err != nil {
@@ -541,7 +569,29 @@ func (h Handler) saveItemCategory(w http.ResponseWriter, r *http.Request, c *mod
 		return nil, err
 	}
 	l.Info("saved item category", zap.String("id", c.ID))
-	return h.answerItemCategories(w, r)
+	// A new category is on no item yet.
+	var oob templ.Component = templ.NopComponent
+	if !isNew {
+		d, err := h.itemsOnPage(r)
+		if err != nil {
+			return nil, err
+		}
+		if d != nil {
+			oob = views.ItemsChangedOOB(d, itemsInCategory(d, c.ID), true)
+		}
+	}
+	return h.answerItemCategories(w, r, oob)
+}
+
+// itemsInCategory are the ids of the items of d in the category.
+func itemsInCategory(d *views.ItemsData, id string) []string {
+	var ids []string
+	for _, it := range d.Items {
+		if it.Item.Category != nil && it.Item.Category.ID == id {
+			ids = append(ids, it.Item.ID)
+		}
+	}
+	return ids
 }
 
 // DeleteItemCategory deletes the item category (its items keep going,
@@ -551,20 +601,38 @@ func (h Handler) DeleteItemCategory(w http.ResponseWriter, r *http.Request) (tem
 	if err != nil {
 		return nil, err
 	}
+	// The page's items before, to know which rows lose it.
+	d, err := h.itemsOnPage(r)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.repo.DeleteItemCategory(r.Context(), c.ID); err != nil {
 		return nil, err
 	}
 	logger.FromCtx(r.Context()).Info("deleted item category", zap.String("id", c.ID))
-	return h.answerItemCategories(w, r)
+	var oob templ.Component = templ.NopComponent
+	if d != nil {
+		ids := itemsInCategory(d, c.ID)
+		for i := range d.Items {
+			if slices.Contains(ids, d.Items[i].Item.ID) {
+				d.Items[i].Item.Category = nil
+			}
+		}
+		oob = views.ItemsChangedOOB(d, ids, true)
+	}
+	return h.answerItemCategories(w, r, oob)
 }
 
 // answerItemCategories answers the categories' drawer in place of the form,
-// the items page's list re-rendered.
-func (h Handler) answerItemCategories(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
-	addHXTrigger(w, views.ItemsChangedEvent)
+// with oob (the items page's changed rows and sums).
+func (h Handler) answerItemCategories(w http.ResponseWriter, r *http.Request, oob templ.Component) (templ.Component, error) {
 	w.Header().Set("HX-Retarget", "#"+components.DrawerSlot)
 	w.Header().Set("HX-Reswap", "innerHTML")
-	return h.ItemCategories(w, r)
+	cats, err := h.ItemCategories(w, r)
+	if err != nil {
+		return nil, err
+	}
+	return joinComponents(cats, oob), nil
 }
 
 // QuickCreateItemCategory answers the item form's category combobox

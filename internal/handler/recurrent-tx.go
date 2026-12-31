@@ -173,12 +173,20 @@ func (h Handler) CreateRecurrentTx(w http.ResponseWriter, r *http.Request) (temp
 		addHXTrigger(w, views.RecurrentChangedEvent)
 	}
 
-	rts, err := h.repo.GetRecurrentTxs(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	if err := renderToBody(w, r, views.RecurrentTxsListOOB(rts, &claims.DefaultCurrency)); err != nil {
-		return nil, err
+	if onPage(r, "/recurrent-tx") {
+		rts, err := h.repo.GetRecurrentTxs(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		// The new card in its place; the whole list when it was empty (its
+		// hints show from the first one).
+		oob := views.RecurrentTxsListOOB(rts, &claims.DefaultCurrency)
+		if len(rts) > 1 {
+			oob = joinComponents(views.RecurrentTxInsertOOB(rts, rt.ID), views.RecurrentTxsSummaryOOB(rts, &claims.DefaultCurrency))
+		}
+		if err := renderToBody(w, r, oob); err != nil {
+			return nil, err
+		}
 	}
 
 	if !tx.FulfilledAt.IsZero() {
@@ -304,12 +312,16 @@ func (h Handler) EditRecurrentTx(w http.ResponseWriter, r *http.Request) (templ.
 	}
 	l.Info("updated recurrent tx", zap.String("id", rt.ID))
 	drawerSaved(w, "#"+views.RecurrentTxID(id), "outerHTML")
-	addHXTrigger(w, views.RecurrentChangedEvent)
 
 	rt, err = h.repo.GetRecurrentTx(r.Context(), id)
 	if err != nil {
 		l.Error("fetching recurrent tx", zap.Error(err))
 		return nil, err
+	}
+	// The "Looks recurring" card reads two years of expenses: re-rendered
+	// only when what it matches recurring transactions on changed.
+	if today := h.userToday(r.Context()); rtxSuggestionKey(old, today) != rtxSuggestionKey(rt, today) {
+		addHXTrigger(w, views.RecurrentChangedEvent)
 	}
 
 	if err := h.renderRecurrentTxsSummaryOOB(w, r); err != nil {
@@ -317,6 +329,17 @@ func (h Handler) EditRecurrentTx(w http.ResponseWriter, r *http.Request) (templ.
 	}
 
 	return views.RecurrentTx(rt), nil
+}
+
+// rtxSuggestionKey is what the subscription suggestions match a recurrent
+// tx on (repository.GetSubscriptionCandidates): its counterparty, currency,
+// amount and whether it ended.
+func rtxSuggestionKey(rt *models.RecurrentTx, today time.Time) string {
+	cp := ""
+	if rt.Counterparty != nil {
+		cp = rt.Counterparty.ID
+	}
+	return fmt.Sprintf("%s|%s|%v|%t", cp, rt.Account.Currency.ID, rt.Amount, rt.HasEnded(today))
 }
 
 // nextOccurrence is the day of rt's next transaction: its first scheduled

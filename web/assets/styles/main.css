@@ -1183,6 +1183,11 @@ input[type="number"] {
   display: grid;
 }
 
+#tags:not(:has([data-tag])) .tags-empty,
+#shipments:not(:has([data-shipment])) .shipments-empty {
+  display: grid;
+}
+
 /* ============ RECURRING ============ */
 #rtx-list:not(:has([data-rtx])) .rtx-empty {
   display: grid;

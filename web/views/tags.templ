@@ -82,7 +82,9 @@ var tagsListPage = components.ListPage{
 // TagRowID is the id of the tag's card in the list.
 func TagRowID(id string) string { return "tag-" + id }
 
-// TagsList is every tag's card, re-rendered on TagsChangedEvent.
+// TagsList is every tag's card, re-rendered on TagsChangedEvent (many
+// changed); one tag's change moves its card out of band (TagChangedOOB). The
+// sections are always there, hidden while empty, for cards to land in.
 templ TagsList(d *TagsData) {
 	<div
 		id="tags"
@@ -91,36 +93,70 @@ templ TagsList(d *TagsData) {
 		hx-swap="outerHTML"
 		class="grid gap-8"
 	>
-		if len(d.Live) == 0 && len(d.Archived) == 0 {
-			<div class="grid place-items-center gap-3 py-16 text-center text-zinc-400">
-				@icons.Tag("32", &templ.Attributes{"class": "text-zinc-600"})
-				<p>No tags yet. Add one, e.g. your next trip.</p>
-			</div>
-		}
-		if len(d.Live) > 0 || len(d.Archived) > 0 {
-			@tagsHero(d)
-		}
-		if len(d.Live) > 0 {
-			<div { components.ListSectionAttrs()... } class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-				for _, s := range d.Live {
+		<div class="tags-empty hidden place-items-center gap-3 py-16 text-center text-zinc-400">
+			@icons.Tag("32", &templ.Attributes{"class": "text-zinc-600"})
+			<p>No tags yet. Add one, e.g. your next trip.</p>
+		</div>
+		@tagsHeroSlot(d, false)
+		<div id={ tagsLiveID } { components.ListSectionAttrs()... } class="hidden has-[[data-tag]]:grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+			for _, s := range d.Live {
+				@tagCard(s)
+			}
+		</div>
+		<details { components.ListSectionAttrs()... } class="group hidden has-[[data-tag]]:block">
+			<summary class="flex items-center gap-2 cursor-pointer text-sm font-semibold uppercase tracking-wider text-zinc-500 list-none">
+				@icons.ChevronDown("16", &templ.Attributes{"class": "-rotate-90 group-open:rotate-0 transition-transform"})
+				Archived ·
+				@tagsArchivedCount(d, false)
+			</summary>
+			<div id={ tagsArchivedID } class="grid grid-cols-1 gap-4 mt-4 sm:grid-cols-2 xl:grid-cols-3 opacity-80">
+				for _, s := range d.Archived {
 					@tagCard(s)
 				}
 			</div>
-		}
-		if len(d.Archived) > 0 {
-			<details { components.ListSectionAttrs()... } class="group">
-				<summary class="flex items-center gap-2 cursor-pointer text-sm font-semibold uppercase tracking-wider text-zinc-500 list-none">
-					@icons.ChevronDown("16", &templ.Attributes{"class": "-rotate-90 group-open:rotate-0 transition-transform"})
-					Archived · { fmt.Sprint(len(d.Archived)) }
-				</summary>
-				<div class="grid grid-cols-1 gap-4 mt-4 sm:grid-cols-2 xl:grid-cols-3 opacity-80">
-					for _, s := range d.Archived {
-						@tagCard(s)
-					}
-				</div>
-			</details>
+		</details>
+	</div>
+}
+
+// The tags list's sections' cards, and its parts summing them.
+const (
+	tagsLiveID          = "tags-live"
+	tagsArchivedID      = "tags-archived"
+	tagsHeroID          = "tags-hero"
+	tagsArchivedCountID = "tags-archived-count"
+)
+
+templ tagsHeroSlot(d *TagsData, oob bool) {
+	<div id={ tagsHeroID } class="contents" { oobAttrs(oob)... }>
+		if len(d.Live) > 0 || len(d.Archived) > 0 {
+			@tagsHero(d)
 		}
 	</div>
+}
+
+templ tagsArchivedCount(d *TagsData, oob bool) {
+	<span id={ tagsArchivedCountID } { oobAttrs(oob)... }>{ fmt.Sprint(len(d.Archived)) }</span>
+}
+
+// TagChangedOOB moves the tag of id's card to its place in d out of band
+// (removing it first when existed; only removing it when it's gone), with
+// the hero and the counts.
+func TagChangedOOB(d *TagsData, id string, existed bool) templ.Component {
+	secs := []components.OOBSection{{ID: tagsLiveID}, {ID: tagsArchivedID}}
+	var card templ.Component = templ.NopComponent
+	for i, list := range [][]*models.TagSummary{d.Live, d.Archived} {
+		for _, s := range list {
+			secs[i].Cards = append(secs[i].Cards, TagRowID(s.Tag.ID))
+			if s.Tag.ID == id {
+				card = tagCard(s)
+			}
+		}
+	}
+	return templ.Join(
+		components.OOBMove(secs, TagRowID(id), card, existed),
+		tagsHeroSlot(d, true),
+		tagsArchivedCount(d, true),
+	)
 }
 
 // tagsHero sums the tags up: what they spent this month and on which, the
@@ -280,6 +316,7 @@ templ tagCard(s *models.TagSummary) {
 		if t.IsArchived() {
 			data-archived
 		}
+		data-tag
 		data-details={ tagDetailsURL(t.ID) }
 		x-data={ tagCardData }
 		:class="openMenu && 'z-30'"

@@ -33,13 +33,22 @@ func TestCreateRecurrentTx(t *testing.T) {
 		"unit":         {strconv.Itoa(int(models.RecurrentUnitMonth))},
 	}
 
-	w := httptest.NewRecorder()
-	if _, err := callHandler(ctx, hd.CreateRecurrentTx)(w, "POST", "/recurrent-tx", "", form); err != nil {
-		t.Fatal(err)
+	create := func(form url.Values, cur string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/recurrent-tx", strings.NewReader(form.Encode())).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("HX-Current-URL", cur)
+		if _, err := hd.CreateRecurrentTx(w, r); err != nil {
+			t.Fatal(err)
+		}
+		return w
 	}
+	w := create(form, "http://localhost/recurrent-tx")
 	if !strings.Contains(w.Header().Get("HX-Trigger"), "drawer-saved") {
 		t.Fatalf("HX-Trigger = %q, want drawer-saved", w.Header().Get("HX-Trigger"))
 	}
+	// The first one: the whole list, out of its empty state.
 	if !strings.Contains(w.Body.String(), `id="rtx-list"`) {
 		t.Error("answer misses the list out of band")
 	}
@@ -79,6 +88,26 @@ func TestCreateRecurrentTx(t *testing.T) {
 		t.Errorf("bank balance = %v, want 900", bank.Amount)
 	}
 
+	// The next ones: the card alone, in its place (due sooner: before the
+	// first one's card), and the summary.
+	soon := url.Values{}
+	for k, v := range form {
+		soon[k] = v
+	}
+	soon.Set("description", "Gym")
+	soon.Set("scheduled_to", tenantToday().AddDate(0, 0, 1).Format(time.DateOnly))
+	w = create(soon, "http://localhost/recurrent-tx")
+	body := w.Body.String()
+	if strings.Contains(body, `id="rtx-list"`) || !strings.Contains(body, `hx-swap-oob="beforebegin:#rtx-`+rt.ID+`"`) ||
+		!strings.Contains(body, `id="rtx-summary" hx-swap-oob="true"`) || !strings.Contains(w.Header().Get("HX-Trigger"), "recurrent-changed") {
+		t.Errorf("HX-Trigger = %q, body = %q: want the card before rent's and the summary out of band", w.Header().Get("HX-Trigger"), body)
+	}
+	// Off the page: no list parts.
+	soon.Set("description", "Pool")
+	if w = create(soon, "http://localhost/transactions"); strings.Contains(w.Body.String(), "rtx-") {
+		t.Error("list parts answered off the recurring page")
+	}
+
 	// Its details list them.
 	c, err := callHandler(ctx, hd.RecurrentTxDetails)(httptest.NewRecorder(), "GET", "/recurrent-tx/"+rt.ID+"/details", rt.ID, nil)
 	if err != nil {
@@ -103,7 +132,7 @@ func TestCreateRecurrentTx(t *testing.T) {
 	if strings.Contains(w.Header().Get("HX-Trigger"), "drawer-saved") {
 		t.Error("invalid form closed the drawer")
 	}
-	if rts, _ = repo.GetRecurrentTxs(ctx); len(rts) != 1 {
-		t.Errorf("recurrent txs = %d, want still 1", len(rts))
+	if rts, _ = repo.GetRecurrentTxs(ctx); len(rts) != 3 {
+		t.Errorf("recurrent txs = %d, want still 3", len(rts))
 	}
 }

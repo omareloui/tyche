@@ -136,20 +136,36 @@ func (h Handler) ShipmentDetails(w http.ResponseWriter, r *http.Request) (templ.
 }
 
 // shipmentAnswer answers a shipment's action from its details with them
-// again, in the drawer, the list re-rendered, with ev's events (nil: none).
+// again, in the drawer, its card out of band, with ev's events (nil: none).
 func (h Handler) shipmentAnswer(w http.ResponseWriter, r *http.Request, id string, ev hxEvents) (templ.Component, error) {
 	w.Header().Set("HX-Retarget", "#"+components.DrawerSlot)
 	w.Header().Set("HX-Reswap", "innerHTML")
-	if ev == nil {
-		ev = hxEvents{}
+	if len(ev) > 0 {
+		ev.set(w)
 	}
-	ev[views.ShipmentsChangedEvent] = map[string]any{}
-	ev.set(w)
 	s, err := h.repo.GetShipment(r.Context(), id)
 	if err != nil {
 		return nil, err
 	}
-	return views.ShipmentDetails(s), nil
+	oob, err := h.shipmentChangedOOB(r, id, true)
+	if err != nil {
+		return nil, err
+	}
+	return joinComponents(views.ShipmentDetails(s), oob), nil
+}
+
+// shipmentChangedOOB moves the shipment's card to its place out of band
+// (removing it first when existed; only removing it when deleted), with the
+// sections' counts, when on the shipments page.
+func (h Handler) shipmentChangedOOB(r *http.Request, id string, existed bool) (templ.Component, error) {
+	if !onPage(r, "/shipments") {
+		return templ.NopComponent, nil
+	}
+	d, err := h.shipmentsData(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return views.ShipmentChangedOOB(d, id, existed), nil
 }
 
 func (h Handler) newShipmentFD() *views.ShipmentFD {
@@ -230,21 +246,24 @@ func cmpOr(a, b string) string {
 }
 
 // CreateShipment tracks a new parcel from the page's create form, answering
-// the fresh form (the list re-rendered).
+// the fresh form (its card out of band).
 func (h Handler) CreateShipment(w http.ResponseWriter, r *http.Request) (templ.Component, error) {
 	if err := h.shipmentsOn(); err != nil {
 		return nil, err
 	}
-	_, fd, err := h.createShipment(r, "")
+	s, fd, err := h.createShipment(r, "")
 	if err != nil {
 		return nil, err
 	}
 	if fd != nil {
 		return views.CreateShipmentForm(fd, h.carriers()), nil
 	}
+	oob, err := h.shipmentChangedOOB(r, s.ID, false)
+	if err != nil {
+		return nil, err
+	}
 	drawerCreated(w)
-	addHXTrigger(w, views.ShipmentsChangedEvent)
-	return views.CreateShipmentForm(h.newShipmentFD(), h.carriers()), nil
+	return joinComponents(views.CreateShipmentForm(h.newShipmentFD(), h.carriers()), oob), nil
 }
 
 // GetEditShipment is the shipment's edit form, in a drawer.
@@ -328,9 +347,9 @@ func (h Handler) ArchiveShipment(w http.ResponseWriter, r *http.Request) (templ.
 		return nil, err
 	}
 	if r.URL.Query().Get("from") == "card" {
+		// From the card's menu: only the card moved to its section.
 		w.Header().Set("HX-Reswap", "none")
-		addHXTrigger(w, views.ShipmentsChangedEvent)
-		return templ.NopComponent, nil
+		return h.shipmentChangedOOB(r, s.ID, true)
 	}
 	return h.shipmentAnswer(w, r, s.ID, nil)
 }
@@ -346,8 +365,7 @@ func (h Handler) DeleteShipment(w http.ResponseWriter, r *http.Request) (templ.C
 	}
 	logger.FromCtx(r.Context()).Info("deleted shipment", zap.String("shipment_id", s.ID))
 	addHXTrigger(w, drawerSavedEvent)
-	addHXTrigger(w, views.ShipmentsChangedEvent)
-	return templ.NopComponent, nil
+	return h.shipmentChangedOOB(r, s.ID, true)
 }
 
 // DeleteShipments deletes the selected shipments (bulkIDs) after the undo

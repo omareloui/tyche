@@ -268,7 +268,7 @@ templ rtxsList(rtxs []models.RecurrentTx, def *models.Currency, oob bool) {
 				@icons.Repeat("16")
 				Active
 			</h2>
-			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+			<div id={ rtxActiveID } class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 				for _, rt := range active {
 					@RecurrentTx(&rt)
 				}
@@ -280,7 +280,7 @@ templ rtxsList(rtxs []models.RecurrentTx, def *models.Currency, oob bool) {
 				<h2 class="text-sm font-semibold uppercase tracking-wider">Ended</h2>
 				@icons.ChevronDown("16", &templ.Attributes{"class": "transition-transform group-open:rotate-180"})
 			</summary>
-			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+			<div id={ rtxEndedID } class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 				for _, rt := range ended {
 					@RecurrentTx(&rt)
 				}
@@ -561,6 +561,32 @@ templ rtxChips(rt *models.RecurrentTx, title string) {
 // place.
 templ RecurrentTxsListOOB(rtxs []models.RecurrentTx, def *models.Currency) {
 	@rtxsList(rtxs, def, true)
+}
+
+// The list's sections' cards.
+const (
+	rtxActiveID = "rtx-active"
+	rtxEndedID  = "rtx-ended"
+)
+
+// RecurrentTxInsertOOB inserts the card of id (one of rtxs, the whole list)
+// out of band, in its section at its place in the list's order.
+func RecurrentTxInsertOOB(rtxs []models.RecurrentTx, id string) templ.Component {
+	active, ended := splitRecurrentTxs(rtxs)
+	secs := []components.OOBSection{{ID: rtxActiveID}, {ID: rtxEndedID}}
+	var card *models.RecurrentTx
+	for i, list := range [][]models.RecurrentTx{active, ended} {
+		for j := range list {
+			secs[i].Cards = append(secs[i].Cards, RecurrentTxID(list[j].ID))
+			if list[j].ID == id {
+				card = &list[j]
+			}
+		}
+	}
+	if card == nil {
+		return templ.NopComponent
+	}
+	return components.OOBMove(secs, RecurrentTxID(id), RecurrentTx(card), false)
 }
 
 templ RecurrentTxsSummaryOOB(rtxs []models.RecurrentTx, def *models.Currency) {

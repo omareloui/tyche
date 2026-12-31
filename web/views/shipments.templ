@@ -160,7 +160,9 @@ var shipmentsListPage = components.ListPage{
 }
 
 // ShipmentsList is every shipment's card, re-rendered on
-// ShipmentsChangedEvent.
+// ShipmentsChangedEvent (many changed); one shipment's change moves its card
+// out of band (ShipmentChangedOOB). The sections are always there, hidden
+// while empty, for cards to land in.
 templ ShipmentsList(d *ShipmentsData) {
 	<div
 		id="shipments"
@@ -169,46 +171,77 @@ templ ShipmentsList(d *ShipmentsData) {
 		hx-swap="outerHTML"
 		class="grid gap-8"
 	>
-		if len(d.Active) == 0 && len(d.Done) == 0 && len(d.Archived) == 0 {
-			<div class="grid place-items-center gap-3 py-16 text-center text-zinc-400">
-				@icons.Package("32", &templ.Attributes{"class": "text-zinc-600"})
-				<p>No packages tracked yet. Add a tracking number to follow it here and on the dashboard.</p>
+		<div class="shipments-empty hidden place-items-center gap-3 py-16 text-center text-zinc-400">
+			@icons.Package("32", &templ.Attributes{"class": "text-zinc-600"})
+			<p>No packages tracked yet. Add a tracking number to follow it here and on the dashboard.</p>
+		</div>
+		for _, sec := range shipmentSections(d)[:2] {
+			<section { components.ListSectionAttrs()... } class="hidden has-[[data-shipment]]:grid gap-3">
+				<h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500">
+					{ sec.title } ·
+					@shipmentsCount(sec, false)
+				</h2>
+				<div id={ sec.id } class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					for i := range sec.list {
+						@shipmentCard(&sec.list[i])
+					}
+				</div>
+			</section>
+		}
+		{{ arch := shipmentSections(d)[2] }}
+		<details { components.ListSectionAttrs()... } class="group hidden has-[[data-shipment]]:block">
+			<summary class="flex items-center gap-2 cursor-pointer text-sm font-semibold uppercase tracking-wider text-zinc-500 list-none">
+				@icons.ChevronDown("16", &templ.Attributes{"class": "-rotate-90 group-open:rotate-0 transition-transform"})
+				{ arch.title } ·
+				@shipmentsCount(arch, false)
+			</summary>
+			<div id={ arch.id } class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+				for i := range arch.list {
+					@shipmentCard(&arch.list[i])
+				}
 			</div>
-		}
-		if len(d.Active) > 0 {
-			<section { components.ListSectionAttrs()... } class="grid gap-3">
-				<h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500">On the way · { fmt.Sprint(len(d.Active)) }</h2>
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-					for i := range d.Active {
-						@shipmentCard(&d.Active[i])
-					}
-				</div>
-			</section>
-		}
-		if len(d.Done) > 0 {
-			<section { components.ListSectionAttrs()... } class="grid gap-3">
-				<h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500">Arrived · { fmt.Sprint(len(d.Done)) }</h2>
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-					for i := range d.Done {
-						@shipmentCard(&d.Done[i])
-					}
-				</div>
-			</section>
-		}
-		if len(d.Archived) > 0 {
-			<details { components.ListSectionAttrs()... } class="group">
-				<summary class="flex items-center gap-2 cursor-pointer text-sm font-semibold uppercase tracking-wider text-zinc-500 list-none">
-					@icons.ChevronDown("16", &templ.Attributes{"class": "-rotate-90 group-open:rotate-0 transition-transform"})
-					Archived · { fmt.Sprint(len(d.Archived)) }
-				</summary>
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-					for i := range d.Archived {
-						@shipmentCard(&d.Archived[i])
-					}
-				</div>
-			</details>
-		}
+		</details>
 	</div>
+}
+
+// shipmentSection is one of the list's sections: the element holding its
+// cards and its title.
+type shipmentSection struct {
+	id, title string
+	list      []models.Shipment
+}
+
+func shipmentSections(d *ShipmentsData) []shipmentSection {
+	return []shipmentSection{
+		{"shipments-active", "On the way", d.Active},
+		{"shipments-done", "Arrived", d.Done},
+		{"shipments-archived", "Archived", d.Archived},
+	}
+}
+
+templ shipmentsCount(sec shipmentSection, oob bool) {
+	<span id={ sec.id + "-count" } { oobAttrs(oob)... }>{ fmt.Sprint(len(sec.list)) }</span>
+}
+
+// ShipmentChangedOOB moves the shipment of id's card to its place in d out
+// of band (removing it first when existed; only removing it when it's gone),
+// with the sections' counts.
+func ShipmentChangedOOB(d *ShipmentsData, id string, existed bool) templ.Component {
+	var secs []components.OOBSection
+	var card templ.Component = templ.NopComponent
+	counts := make([]templ.Component, 0, 3)
+	for _, sec := range shipmentSections(d) {
+		os := components.OOBSection{ID: sec.id}
+		for i := range sec.list {
+			os.Cards = append(os.Cards, ShipmentRowID(sec.list[i].ID))
+			if sec.list[i].ID == id {
+				card = shipmentCard(&sec.list[i])
+			}
+		}
+		secs = append(secs, os)
+		counts = append(counts, shipmentsCount(sec, true))
+	}
+	return templ.Join(append([]templ.Component{components.OOBMove(secs, ShipmentRowID(id), card, existed)}, counts...)...)
 }
 
 templ shipmentCard(s *models.Shipment) {
@@ -219,6 +252,7 @@ templ shipmentCard(s *models.Shipment) {
 		if s.IsArchived() {
 			data-archived
 		}
+		data-shipment
 		data-details={ shipmentDetailsURL(s.ID) }
 		class={ "relative", templ.KV("opacity-60 hover:opacity-100 transition-opacity", s.IsArchived()) }
 		x-data={ accountCardData }

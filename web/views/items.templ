@@ -401,11 +401,6 @@ func max2(a, b float64) float64 {
 // itemsHero sums what was bought in the range, its picker on top, then the
 // most spent on items and the categories, like the other pages' summaries.
 templ itemsHero(d *ItemsData) {
-	{{ spent, times := 0.0, 0 }}
-	for _, it := range d.Items {
-		{{ spent += it.Stats.Spent }}
-		{{ times += it.Stats.Times }}
-	}
 	@components.GlassCard("grid content-start gap-5 p-5 sm:p-6", "bg-amber-400/10", "bg-emerald-400/10") {
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
@@ -417,15 +412,7 @@ templ itemsHero(d *ItemsData) {
 			</h2>
 			@itemsRangePicker(d.Range)
 		</div>
-		<p>
-			<span class="sensitive text-2xl font-bold tabular-nums font-(family-name:--font-biorhyme-expanded)">{ d.Def.Format(spent) }</span>
-			<span class="text-sm text-zinc-500">
-				on { strconv.Itoa(len(d.Items)) } { plural(len(d.Items), "item", "items") }
-				if times > 0 {
-					· { itemTimes(times) }
-				}
-			</span>
-		</p>
+		@itemsTotal(d, false)
 		@itemsTopSpent(d, false)
 		@itemsCategorySpending(d, false)
 		<p class="text-xs text-zinc-500">
@@ -434,9 +421,29 @@ templ itemsHero(d *ItemsData) {
 	}
 }
 
+// itemsTotal is the hero's total: what was spent, on how many items (oob:
+// swapped in out of band after an item changed or left).
+templ itemsTotal(d *ItemsData, oob bool) {
+	{{ spent, times := 0.0, 0 }}
+	for _, it := range d.Items {
+		{{ spent += it.Stats.Spent }}
+		{{ times += it.Stats.Times }}
+	}
+	<p id={ itemsTotalID } { oobAttrs(oob)... }>
+		<span class="sensitive text-2xl font-bold tabular-nums font-(family-name:--font-biorhyme-expanded)">{ d.Def.Format(spent) }</span>
+		<span class="text-sm text-zinc-500">
+			on { strconv.Itoa(len(d.Items)) } { plural(len(d.Items), "item", "items") }
+			if times > 0 {
+				· { itemTimes(times) }
+			}
+		</span>
+	</p>
+}
+
 // itemsTopSpent and itemsCategorySpending are the hero's rankings (oob:
 // swapped in out of band after an item changed).
 const (
+	itemsTotalID            = "items-total"
 	itemsTopSpentID         = "items-top-spent"
 	itemsCategorySpendingID = "items-category-spending"
 )
@@ -506,6 +513,7 @@ templ ItemsChangedOOB(d *ItemsData, ids []string, sums bool) {
 		}
 	}
 	if sums && len(d.Items) > 0 {
+		@itemsTotal(d, true)
 		@itemsCategoryFilters(d.Items, true)
 		@itemsTopSpent(d, true)
 		@itemsCategorySpending(d, true)

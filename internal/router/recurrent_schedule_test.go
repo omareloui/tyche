@@ -140,8 +140,13 @@ func TestRecurrentEditPauseSkip(t *testing.T) {
 		"unit":         {strconv.Itoa(int(models.RecurrentUnitDay))},
 		"next_on":      {sched[len(sched)-1].ScheduledTo.Format(time.DateOnly)},
 	}
-	if _, err := callHandler(ctx, hd.EditRecurrentTx)(httptest.NewRecorder(), "PUT", "/recurrent-tx/"+rt.ID, rt.ID, editForm); err != nil {
+	ew := httptest.NewRecorder()
+	if _, err := callHandler(ctx, hd.EditRecurrentTx)(ew, "PUT", "/recurrent-tx/"+rt.ID, rt.ID, editForm); err != nil {
 		t.Fatal(err)
+	}
+	// A new amount can match a suggestion: they're re-read.
+	if !strings.Contains(ew.Header().Get("HX-Trigger"), "recurrent-changed") {
+		t.Errorf("amount edit HX-Trigger = %q, want recurrent-changed", ew.Header().Get("HX-Trigger"))
 	}
 	after, _ := occurrences(t, ctx, repo, rt.ID)
 	if len(after) != len(sched) {
@@ -161,8 +166,13 @@ func TestRecurrentEditPauseSkip(t *testing.T) {
 	// stays.
 	next := sched[len(sched)-1].ScheduledTo.AddDate(0, 0, 2)
 	editForm.Set("next_on", next.Format(time.DateOnly))
-	if _, err := callHandler(ctx, hd.EditRecurrentTx)(httptest.NewRecorder(), "PUT", "/recurrent-tx/"+rt.ID, rt.ID, editForm); err != nil {
+	ew = httptest.NewRecorder()
+	if _, err := callHandler(ctx, hd.EditRecurrentTx)(ew, "PUT", "/recurrent-tx/"+rt.ID, rt.ID, editForm); err != nil {
 		t.Fatal(err)
+	}
+	// Its days alone don't change the suggestions: not re-read.
+	if strings.Contains(ew.Header().Get("HX-Trigger"), "recurrent-changed") {
+		t.Errorf("schedule edit HX-Trigger = %q, want no recurrent-changed", ew.Header().Get("HX-Trigger"))
 	}
 	moved, _ := occurrences(t, ctx, repo, rt.ID)
 	for _, tx := range moved {

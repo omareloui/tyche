@@ -75,7 +75,7 @@ func TestItemsBulk(t *testing.T) {
 	oob := sb.String()
 	if strings.Contains(w.Header().Get("HX-Trigger"), "items-changed") ||
 		!strings.Contains(oob, `id="item-`+items[2].ID+`"`) || strings.Contains(oob, `id="item-`+items[0].ID+`"`) ||
-		!strings.Contains(oob, `id="items-category-filters"`) || strings.Count(oob, "hx-swap-oob") != 4 {
+		!strings.Contains(oob, `id="items-category-filters"`) || strings.Count(oob, "hx-swap-oob") != 5 {
 		t.Errorf("HX-Trigger = %q, body = %q: want cheese's row and the sums out of band", w.Header().Get("HX-Trigger"), oob)
 	}
 	if it, _ := repo.GetItem(ctx, items[2].ID); it.Item.Category != nil {

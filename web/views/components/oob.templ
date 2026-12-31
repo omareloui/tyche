@@ -1,0 +1,56 @@
+package components
+
+// OOBInsert inserts its children out of band, swap being an htmx swap and a
+// target, e.g. "beforebegin:#card-1" (the wrapper itself isn't inserted).
+templ OOBInsert(swap string) {
+	<div hx-swap-oob={ swap }>
+		{ children... }
+	</div>
+}
+
+// OOBDelete removes the element of id out of band.
+templ OOBDelete(id string) {
+	<div id={ id } hx-swap-oob="delete"></div>
+}
+
+// OOBSection is a list's section: the id of the element holding its cards,
+// and its cards' element ids in the list's order.
+type OOBSection struct {
+	ID    string
+	Cards []string
+}
+
+// OOBPlace is OOBInsert's swap putting the card of id in its place among
+// secs: before the card after it, else after the one before it, else at the
+// end of its (empty) section; "" when it's in none.
+func OOBPlace(secs []OOBSection, id string) string {
+	for _, s := range secs {
+		for i, c := range s.Cards {
+			if c != id {
+				continue
+			}
+			switch {
+			case i+1 < len(s.Cards):
+				return "beforebegin:#" + s.Cards[i+1]
+			case i > 0:
+				return "afterend:#" + s.Cards[i-1]
+			}
+			return "beforeend:#" + s.ID
+		}
+	}
+	return ""
+}
+
+// OOBMove puts card (its element id id) in its place among secs out of band
+// (OOBPlace), removing it first when existed (e.g. edited, or moved to
+// another section); only removing it when it's in none (deleted).
+templ OOBMove(secs []OOBSection, id string, card templ.Component, existed bool) {
+	if existed {
+		@OOBDelete(id)
+	}
+	if swap := OOBPlace(secs, id); swap != "" {
+		@OOBInsert(swap) {
+			@card
+		}
+	}
+}

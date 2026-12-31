@@ -68,10 +68,20 @@ func TestShipments(t *testing.T) {
 	e := newPickEnv(t)
 	f := e.withParcels(t)
 
-	// a new number: normalized, checked once right away
+	// a new number: normalized, checked once right away, its card answered
+	// out of band (not the list re-rendered)
+	onPage := func(r *http.Request) *http.Request {
+		r.Header.Set("HX-Current-URL", "http://localhost/shipments")
+		return r
+	}
 	w, r := e.put("/shipments", url.Values{"number": {" lx 804102378de "}, "label": {"Headphones"}}, nil)
-	if _, err := e.h.CreateShipment(w, r); err != nil {
+	c, err := e.h.CreateShipment(w, onPage(r))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if html := renderComp(t, e, c); !strings.Contains(html, `hx-swap-oob="beforeend:#shipments-active"`) ||
+		!strings.Contains(html, `<span id="shipments-active-count" hx-swap-oob="true">1</span>`) {
+		t.Errorf("create answer misses the card out of band: %s", html)
 	}
 	ss := e.shipments(t)
 	if len(ss) != 1 {
@@ -84,8 +94,8 @@ func TestShipments(t *testing.T) {
 	if f.count() != 1 || s.Status() != parceltrack.StatusInTransit || s.Parcel.Latest() == nil {
 		t.Fatalf("checked %d times, parcel %+v", f.count(), s.Parcel)
 	}
-	if !strings.Contains(w.Header().Get("HX-Trigger"), views.ShipmentsChangedEvent) {
-		t.Errorf("trigger = %q", w.Header().Get("HX-Trigger"))
+	if strings.Contains(w.Header().Get("HX-Trigger"), views.ShipmentsChangedEvent) {
+		t.Errorf("trigger = %q, want no list re-render", w.Header().Get("HX-Trigger"))
 	}
 
 	// tracked already, or not a tracking number: the form says so
@@ -114,7 +124,7 @@ func TestShipments(t *testing.T) {
 		t.Fatal(err)
 	}
 	w, r = e.put("/dashboard/shipments", nil, nil)
-	c, err := e.h.DashboardShipments(w, r)
+	c, err = e.h.DashboardShipments(w, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,11 +137,18 @@ func TestShipments(t *testing.T) {
 
 	// checking again right after: refused, the carrier left alone
 	w, r = e.put("/shipments/x/refresh", nil, id)
-	if _, err := e.h.RefreshShipment(w, r); err != nil {
+	c, err = e.h.RefreshShipment(w, onPage(r))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if f.count() != 1 || !strings.Contains(w.Header().Get("HX-Trigger"), "try again in") {
+	if f.count() != 1 || !strings.Contains(w.Header().Get("HX-Trigger"), "try again in") ||
+		strings.Contains(w.Header().Get("HX-Trigger"), views.ShipmentsChangedEvent) {
 		t.Errorf("refresh right after: %d checks, trigger %q", f.count(), w.Header().Get("HX-Trigger"))
+	}
+	// its card alone, in place
+	if html := renderComp(t, e, c); !strings.Contains(html, `id="shipment-`+s.ID+`" hx-swap-oob="delete"`) ||
+		!strings.Contains(html, `hx-swap-oob="beforeend:#shipments-active"`) {
+		t.Errorf("refresh answer misses its card out of band: %s", html)
 	}
 
 	// bought in an expense, then not
@@ -176,16 +193,27 @@ func TestShipments(t *testing.T) {
 
 	// archived then deleted, the carrier never asked
 	calls := f.count()
-	w, r = e.put("/shipments/x/archive?archived=true", nil, id)
-	if _, err := e.h.ArchiveShipment(w, r); err != nil {
+	w, r = e.put("/shipments/x/archive?archived=true&from=card", nil, id)
+	c, err = e.h.ArchiveShipment(w, onPage(r))
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := e.repo.GetShipment(e.ctx, s.ID); !got.IsArchived() {
 		t.Fatal("not archived")
 	}
+	// moved to the archived ones
+	if html := renderComp(t, e, c); strings.Contains(w.Header().Get("HX-Trigger"), views.ShipmentsChangedEvent) ||
+		!strings.Contains(html, `hx-swap-oob="beforeend:#shipments-archived"`) {
+		t.Errorf("archive answer: trigger %q, %s", w.Header().Get("HX-Trigger"), html)
+	}
 	w, r = e.put("/shipments/x", nil, id)
-	if _, err := e.h.DeleteShipment(w, r); err != nil {
+	c, err = e.h.DeleteShipment(w, onPage(r))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if html := renderComp(t, e, c); strings.Contains(w.Header().Get("HX-Trigger"), views.ShipmentsChangedEvent) ||
+		!strings.Contains(html, `id="shipment-`+s.ID+`" hx-swap-oob="delete"`) || strings.Contains(html, "beforeend:") {
+		t.Errorf("delete answer: trigger %q, %s", w.Header().Get("HX-Trigger"), html)
 	}
 	if len(e.shipments(t)) != 1 || f.count() != calls {
 		t.Errorf("after delete: %d shipments, %d new checks", len(e.shipments(t)), f.count()-calls)
