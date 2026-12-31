@@ -1354,7 +1354,10 @@ function txApplyUnits(tpl) {
       patchApply(ops);
       continue;
     }
-    const anchor = after && document.getElementById(after);
+    // Nothing to place it by (the depth, txUntil, of an empty list): no
+    // part of the list to put back.
+    if (!after) continue;
+    const anchor = document.getElementById(after);
     if (!anchor || !list.contains(anchor)) {
       fallback = true;
       break;

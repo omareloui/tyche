@@ -111,9 +111,8 @@ func TestTxListUnitsReviewToggled(t *testing.T) {
 	if strings.Contains(html, `id="tx-list"`) {
 		t.Error("units hold the whole list")
 	}
-	if !strings.Contains(html, `id="tx-until"`) {
-		t.Error("no tx-until")
-	}
+	// The depth goes as a unit, patched in without hx-swap-oob.
+	wantUnit(t, html, "tx-until")
 }
 
 func TestTxListUnitsDateMovedInMonth(t *testing.T) {

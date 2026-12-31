@@ -31,6 +31,16 @@ func txUnit(after string) templ.Attributes {
 	return a
 }
 
+// txUntilAttrs make the list's depth (txUntil) sent out of band a unit,
+// which transactions.js patches in without the swap's attributes (htmx
+// leaves hx-swap-oob on what it swaps in).
+func txUntilAttrs(oob bool) templ.Attributes {
+	if !oob {
+		return nil
+	}
+	return txUnit("")
+}
+
 // TxListUnits are the parts of the loaded list made stale by a change to
 // the transactions ids (before: their snapshots from before it, nil for new
 // ones), out of band: the review banner's slot, the summary's when

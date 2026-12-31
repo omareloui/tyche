@@ -115,9 +115,7 @@ templ txUntil(p *models.TxPage, oob bool) {
 	<span
 		id="tx-until"
 		hidden
-		if oob {
-			hx-swap-oob="true"
-		}
+		{ txUntilAttrs(oob)... }
 		if p.HasMore {
 			data-until={ p.Until.Format("2006-01-02") }
 		} else {
