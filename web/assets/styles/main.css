@@ -1088,6 +1088,47 @@ input[type="number"] {
     @apply bg-zinc-100 text-zinc-950 border-zinc-100 hover:text-zinc-950;
   }
 
+  /* components.PopupSurface. */
+  .popup-surface {
+    @apply border border-white/10 bg-zinc-800/40 text-zinc-100 shadow-lg backdrop-blur-md;
+  }
+
+  /* components.EntryMenuItem and co.: classes, not utilities, as the menus
+     repeat on every row of long lists (the transactions). */
+  .menu-item {
+    @apply flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-md text-left text-base whitespace-nowrap cursor-pointer outline-none transition-colors text-zinc-200 hover:bg-white/8 hover:text-white focus-visible:bg-white/8 focus-visible:text-white;
+  }
+
+  .menu-item-icon {
+    @apply grid place-items-center shrink-0 w-4 text-zinc-500 transition-colors;
+  }
+
+  .menu-item:focus-visible .menu-item-icon {
+    @apply text-zinc-200;
+  }
+
+  @media (hover: hover) {
+    .menu-item:hover .menu-item-icon {
+      @apply text-zinc-200;
+    }
+  }
+
+  .menu-item.menu-item-danger {
+    @apply text-red-400 hover:bg-red-500/12 hover:text-red-300 focus-visible:bg-red-500/12 focus-visible:text-red-300;
+  }
+
+  .menu-item.menu-item-danger .menu-item-icon {
+    color: inherit;
+  }
+
+  .menu-kbd {
+    @apply hidden md:[@media(pointer:fine)]:inline ml-4 min-w-5 px-1 rounded border border-white/10 text-center font-sans text-xs text-zinc-500;
+  }
+
+  .menu-sep {
+    @apply my-1 mx-1 h-px bg-white/8;
+  }
+
   .chip {
     @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800 text-xs text-zinc-400 whitespace-nowrap;
   }

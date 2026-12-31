@@ -1082,7 +1082,7 @@ templ transferPair(out *models.Transaction, def *models.Currency) {
 		@components.EntryMenuAt("openMenu", txMenuBig, []templ.Component{
 			txMenuDetails(out.ID),
 			components.EntryMenuSeparator(),
-			txMenuItem("Unlink transfer", "delete", fmt.Sprintf("/transactions/%s/transfer-pair", out.ID), icons.Unlink("16")),
+			txMenuItem("Unlink transfer", "delete", fmt.Sprintf("/transactions/%s/transfer-pair", out.ID), icons.Use("unlink", "16")),
 			components.EntryMenuSeparator(),
 			txMenuSelect(),
 		})
@@ -1414,7 +1414,7 @@ func txMenuItem(label, action, url string, icon templ.Component, opts ...compone
 func txMenuDelete() templ.Component {
 	return components.EntryMenuItem("Delete",
 		templ.Attributes{"@click": "openMenu = false; $store.txs.remove($el.closest('[data-tx]'))"},
-		components.WithEntryMenuItemIcon(icons.Trash("16")),
+		components.WithEntryMenuItemIcon(icons.Use("trash", "16")),
 		components.WithEntryMenuItemShortcut("Del"),
 		components.WithEntryMenuItemDanger(),
 	)
@@ -1424,7 +1424,7 @@ func txMenuDelete() templ.Component {
 func txMenuSelect() templ.Component {
 	return components.EntryMenuItem("Select",
 		templ.Attributes{"@click": "openMenu = false; $store.txSel.toggle($el.closest('[data-sel-ids]'))"},
-		components.WithEntryMenuItemIcon(icons.CheckCheck("16")),
+		components.WithEntryMenuItemIcon(icons.Use("check-check", "16")),
 		components.WithEntryMenuItemShortcut("X"),
 	)
 }
@@ -1439,7 +1439,7 @@ func txMenuDuplicate(id string) templ.Component {
 			"hx-swap":   "innerHTML",
 			"@click":    "openMenu = false; openCreateForm = true",
 		},
-		components.WithEntryMenuItemIcon(icons.Copy("16")),
+		components.WithEntryMenuItemIcon(icons.Use("copy", "16")),
 	)
 }
 
@@ -1448,23 +1448,23 @@ func txMenuDuplicate(id string) templ.Component {
 func txMenuDetails(id string) templ.Component {
 	return components.EntryMenuItem("Details",
 		templ.Attributes{"@click": fmt.Sprintf("openMenu = false; openDetails(%q)", id)},
-		components.WithEntryMenuItemIcon(icons.ExternalLink("16")),
+		components.WithEntryMenuItemIcon(icons.Use("external-link", "16")),
 		components.WithEntryMenuItemShortcut("↵"),
 	)
 }
 
 func txMenuFulfill(tx *models.Transaction) templ.Component {
-	return txMenuItem("Fulfill", "put", fmt.Sprintf("/transactions/%s/fulfill", tx.ID), icons.Check("16"),
+	return txMenuItem("Fulfill", "put", fmt.Sprintf("/transactions/%s/fulfill", tx.ID), icons.Use("check", "16"),
 		components.WithEntryMenuItemShortcut("F"))
 }
 
 func txMenuReviewed(tx *models.Transaction) templ.Component {
-	return txMenuItem("Mark reviewed", "put", fmt.Sprintf("/transactions/%s/reviewed", tx.ID), icons.CheckCheck("16"),
+	return txMenuItem("Mark reviewed", "put", fmt.Sprintf("/transactions/%s/reviewed", tx.ID), icons.Use("check-check", "16"),
 		components.WithEntryMenuItemShortcut("R"))
 }
 
 func txMenuNeedsReview(tx *models.Transaction) templ.Component {
-	return txMenuItem("Send to review", "delete", fmt.Sprintf("/transactions/%s/reviewed", tx.ID), icons.RotateCcw("16"),
+	return txMenuItem("Send to review", "delete", fmt.Sprintf("/transactions/%s/reviewed", tx.ID), icons.Use("rotate-ccw", "16"),
 		components.WithEntryMenuItemShortcut("R"))
 }
 
@@ -1481,7 +1481,7 @@ func txMenuReview(tx *models.Transaction) templ.Component {
 func txMenuEdit(tx *models.Transaction) templ.Component {
 	return components.EntryMenuItem("Edit",
 		templ.Attributes{"@click": fmt.Sprintf("openMenu = false; openEdit(%q)", tx.ID)},
-		components.WithEntryMenuItemIcon(icons.Pencil("16")),
+		components.WithEntryMenuItemIcon(icons.Use("pencil", "16")),
 		components.WithEntryMenuItemShortcut("E"),
 	)
 }
@@ -1516,37 +1516,37 @@ func getTransactionMenuItems(tx *models.Transaction) []templ.Component {
 	links := []templ.Component{}
 	if tx.Kind == models.IncomeTxKind && !tx.IsTransferLeg() {
 		links = append(links,
-			txMenuItem("Reimburses…", "get", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.RotateCcw("16")))
+			txMenuItem("Reimburses…", "get", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Use("rotate-ccw", "16")))
 	}
 	if p := pendingPaybackOf(tx); p != nil {
 		links = append(links,
-			txMenuItem("Match a payment…", "get", fmt.Sprintf("/transactions/%s/payback-match", p.ID), icons.Link("16")))
+			txMenuItem("Match a payment…", "get", fmt.Sprintf("/transactions/%s/payback-match", p.ID), icons.Use("link", "16")))
 	}
 	if tx.IsTransferLeg() {
 		links = append(links,
-			txMenuItem("Unlink transfer", "delete", fmt.Sprintf("/transactions/%s/transfer-pair", tx.ID), icons.Unlink("16")))
+			txMenuItem("Unlink transfer", "delete", fmt.Sprintf("/transactions/%s/transfer-pair", tx.ID), icons.Use("unlink", "16")))
 	} else if canPairTransfer(tx) {
 		links = append(links,
-			txMenuItem("Pair transfer…", "get", fmt.Sprintf("/transactions/%s/transfer-pair", tx.ID), icons.Transfer("16")))
+			txMenuItem("Pair transfer…", "get", fmt.Sprintf("/transactions/%s/transfer-pair", tx.ID), icons.Use("transfer", "16")))
 	}
 	if tx.CanBeBoughtBy() && !tx.IsReimbursement() {
 		links = append(links,
-			txMenuItem("Bought by someone…", "get", fmt.Sprintf("/transactions/%s/bought-by", tx.ID), icons.Gift("16")))
+			txMenuItem("Bought by someone…", "get", fmt.Sprintf("/transactions/%s/bought-by", tx.ID), icons.Use("gift", "16")))
 	}
 	if tx.IsBoughtFor() {
 		links = append(links,
-			txMenuItem("Unlink bought for", "delete", fmt.Sprintf("/transactions/%s/bought-for", tx.ID), icons.Unlink("16")))
+			txMenuItem("Unlink bought for", "delete", fmt.Sprintf("/transactions/%s/bought-for", tx.ID), icons.Use("unlink", "16")))
 	} else if tx.CanPayFor() {
 		links = append(links,
-			txMenuItem("Bought for…", "get", fmt.Sprintf("/transactions/%s/bought-for", tx.ID), icons.Gift("16")))
+			txMenuItem("Bought for…", "get", fmt.Sprintf("/transactions/%s/bought-for", tx.ID), icons.Use("gift", "16")))
 	}
 	if CanMatchRecurrent(tx) {
 		links = append(links,
-			txMenuItem("Match to scheduled…", "get", fmt.Sprintf("/transactions/%s/recurrent-match", tx.ID), icons.Repeat("16")))
+			txMenuItem("Match to scheduled…", "get", fmt.Sprintf("/transactions/%s/recurrent-match", tx.ID), icons.Use("repeat", "16")))
 	}
 	if tx.CanMergeImported() {
 		links = append(links,
-			txMenuItem("Merge into…", "get", fmt.Sprintf("/transactions/%s/merge", tx.ID), icons.Merge("16"),
+			txMenuItem("Merge into…", "get", fmt.Sprintf("/transactions/%s/merge", tx.ID), icons.Use("merge", "16"),
 				components.WithEntryMenuItemShortcut("J")))
 	}
 
@@ -1578,7 +1578,7 @@ func getSubMenuItems(tx *models.Transaction) []templ.Component {
 		edit,
 		[]templ.Component{txMenuSelect(), components.EntryMenuItem("Merge back",
 			templ.Attributes{"@click": "openMenu = false; $store.txs.remove($el.closest('[data-tx]'))"},
-			components.WithEntryMenuItemIcon(icons.Merge("16")),
+			components.WithEntryMenuItemIcon(icons.Use("merge", "16")),
 			components.WithEntryMenuItemShortcut("Del"),
 		)},
 	)
@@ -1599,7 +1599,7 @@ func getTransferLegMenuItems(tx *models.Transaction) []templ.Component {
 		[]templ.Component{txMenuDetails(tx.ID)},
 		status,
 		[]templ.Component{
-			txMenuItem("Unlink transfer", "delete", fmt.Sprintf("/transactions/%s/transfer-pair", tx.ID), icons.Unlink("16")),
+			txMenuItem("Unlink transfer", "delete", fmt.Sprintf("/transactions/%s/transfer-pair", tx.ID), icons.Use("unlink", "16")),
 		},
 		[]templ.Component{txMenuEdit(tx)},
 		[]templ.Component{txMenuSelect(), txMenuDelete()},
@@ -1621,7 +1621,7 @@ func getBoughtByMenuItems(tx *models.Transaction) []templ.Component {
 		[]templ.Component{txMenuDetails(tx.ID)},
 		status,
 		[]templ.Component{
-			txMenuItem("Unlink bought for", "delete", fmt.Sprintf("/transactions/%s/bought-for", tx.ID), icons.Unlink("16")),
+			txMenuItem("Unlink bought for", "delete", fmt.Sprintf("/transactions/%s/bought-for", tx.ID), icons.Use("unlink", "16")),
 		},
 		edit,
 		[]templ.Component{txMenuSelect(), txMenuDelete()},
@@ -1639,14 +1639,14 @@ func getReimbursementMenuItems(tx *models.Transaction) []templ.Component {
 	if tx.FulfilledAt.IsZero() {
 		// A payback still pending: the payment came in as its own income.
 		links = append(links,
-			txMenuItem("Match a payment…", "get", fmt.Sprintf("/transactions/%s/payback-match", tx.ID), icons.Link("16")))
+			txMenuItem("Match a payment…", "get", fmt.Sprintf("/transactions/%s/payback-match", tx.ID), icons.Use("link", "16")))
 	}
 	if tx.MatchedPayback != nil {
 		links = append(links,
-			txMenuItem("Wrong match", "delete", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Unlink("16")))
+			txMenuItem("Wrong match", "delete", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Use("unlink", "16")))
 	} else {
 		links = append(links,
-			txMenuItem("Unlink reimbursement", "delete", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Unlink("16")))
+			txMenuItem("Unlink reimbursement", "delete", fmt.Sprintf("/transactions/%s/reimburses", tx.ID), icons.Use("unlink", "16")))
 	}
 
 	return txMenuGroups(

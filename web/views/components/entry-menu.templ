@@ -18,18 +18,14 @@ type entryMenuItemOpts struct {
 type EntryMenuItemOpt func(o *entryMenuItemOpts)
 
 // EntryMenuItem is a menu row running whatever attrs say on click (htmx,
-// Alpine, ...).
+// Alpine, ...). Its look is in main.css (.menu-item and co.): menus repeat on
+// every row of long lists, so their markup stays short.
 templ EntryMenuItem(label string, attrs templ.Attributes, opts ...EntryMenuItemOpt) {
 	{{ o := getEntryMenuItemOptions(opts) }}
 	<button
 		type="button"
 		role="menuitem"
-		class={
-			"group/item flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-md text-left text-base whitespace-nowrap cursor-pointer outline-none transition-colors",
-			templ.KV("text-zinc-200 hover:bg-white/8 hover:text-white focus-visible:bg-white/8 focus-visible:text-white", !o.danger),
-			templ.KV("text-red-400 hover:bg-red-500/12 hover:text-red-300 focus-visible:bg-red-500/12 focus-visible:text-red-300", o.danger),
-			strings.Join(o.classes, " "),
-		}
+		class={ "menu-item", templ.KV("menu-item-danger", o.danger), strings.Join(o.classes, " ") }
 		if o.confirmMessage != "" {
 			hx-confirm={ o.confirmMessage }
 			data-confirm-label={ label }
@@ -43,18 +39,13 @@ templ EntryMenuItem(label string, attrs templ.Attributes, opts ...EntryMenuItemO
 		}
 	>
 		if o.icon != nil {
-			<span
-				class={
-					"grid place-items-center shrink-0 w-4 transition-colors",
-					templ.KV("text-zinc-500 group-hover/item:text-zinc-200 group-focus-visible/item:text-zinc-200", !o.danger),
-				}
-			>
+			<span class="menu-item-icon">
 				@o.icon
 			</span>
 		}
 		<span class="flex-1">{ label }</span>
 		if o.shortcut != "" {
-			<kbd class="hidden md:[@media(pointer:fine)]:inline ml-4 min-w-5 px-1 rounded border border-white/10 text-center font-sans text-xs text-zinc-500">{ o.shortcut }</kbd>
+			<kbd class="menu-kbd">{ o.shortcut }</kbd>
 		}
 	</button>
 }
@@ -94,7 +85,7 @@ templ EntryMenuDeleteItem(url string, opts ...EntryMenuItemOpt) {
 // EntryMenuSeparator splits a menu's items into groups, e.g. before the
 // destructive ones.
 templ EntryMenuSeparator() {
-	<div role="separator" class="my-1 mx-1 h-px bg-white/8"></div>
+	<div role="separator" class="menu-sep"></div>
 }
 
 // EntryMenuAt is an entry's actions menu, placed by position (absolute offsets

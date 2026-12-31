@@ -3,6 +3,7 @@ package layouts
 import "github.com/omareloui/tyche/internal/models"
 import "github.com/omareloui/tyche/internal/jwt"
 import "github.com/omareloui/tyche/web/views/components"
+import "github.com/omareloui/tyche/web/views/icons"
 
 templ Main(
 	claims *jwt.AccessClaims, pageTitle string,
@@ -14,6 +15,8 @@ templ Main(
 			@head(pageTitle)
 		</head>
 		<body class="font-(family-name:--font-afacad) text-lg bg-zinc-950 text-white">
+			// The icons rows' menus draw with icons.Use.
+			@icons.Sprite()
 			@components.Navbar(claims, balances)
 			<main class="pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
 				{ children... }
